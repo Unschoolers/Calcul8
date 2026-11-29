@@ -23,3 +23,5 @@ import "./functions/syncImportUser";
 import "./functions/billingCheckoutSession";
 import "./functions/billingWebhook";
 import "./functions/buyerProfiles";
+
+import "./functions/trackForge";
