@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import type { WorkspaceUiHelperContext } from "../../../context/workspace.ts";
 import type { WorkspaceSummary } from "../../../../types/app.ts";
 import { getScopedLastLotStorageKey, getScopedLastSyncedPayloadHashKey, STORAGE_KEYS } from "../../../storageKeys.ts";
@@ -78,8 +79,8 @@ export function clearInviteQueryParam(): void {
     url.searchParams.delete("invite");
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     window.history.replaceState(window.history.state, "", nextUrl || "/");
-  } catch {
-    // Ignore URL API failures.
+  } catch (error) {
+    reportRecoverableError("workspace.invite.url-cleanup", error);
   }
 }
 
@@ -105,8 +106,8 @@ export function persistActiveScopeSelection(app: Pick<WorkspaceUiHelperContext, 
       return;
     }
     localStorage.removeItem(STORAGE_KEYS.ACTIVE_WORKSPACE_ID);
-  } catch {
-    // Ignore storage write errors.
+  } catch (error) {
+    reportRecoverableError("workspace.selection.write", error);
   }
 }
 

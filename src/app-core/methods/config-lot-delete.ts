@@ -1,5 +1,5 @@
 import type { Lot } from "../../types/app.ts";
-import { getSalesCacheStatusKey, getScopedLastLotStorageKey } from "../storageKeys.ts";
+import { getSalesCacheStatusKey, getScopedLastLotStorageKey, removeStorage } from "../storageKeys.ts";
 import { getActiveStorageScope } from "../workspace-scope.ts";
 import { getDeleteLotConfirmationText } from "./config-lot-crud.ts";
 import type { PersistenceOutcome } from "../shared/persistence-outcomes.ts";
@@ -46,24 +46,12 @@ export function deleteCurrentLotWithPersistence(
     },
     () => {
       context.lots = context.lots.filter((entry) => entry.id !== lotIdToDelete);
-      try {
-        localStorage.removeItem(context.getSalesStorageKey(lotIdToDelete));
-      } catch {
-        // Ignore storage failures.
-      }
-      try {
-        localStorage.removeItem(getSalesCacheStatusKey(lotIdToDelete, deps.getStorageScope(context as never)));
-      } catch {
-        // Ignore storage failures.
-      }
+      removeStorage(context.getSalesStorageKey(lotIdToDelete));
+      removeStorage(getSalesCacheStatusKey(lotIdToDelete, deps.getStorageScope(context as never)));
       const lastLotStorageKey = deps.getLastLotStorageKey(deps.getStorageScope(context as never));
       const storedLastLotId = localStorage.getItem(lastLotStorageKey);
       if (Number(storedLastLotId) === lotIdToDelete) {
-        try {
-          localStorage.removeItem(lastLotStorageKey);
-        } catch {
-          // Ignore storage failures.
-        }
+        removeStorage(lastLotStorageKey);
       }
       context.saveLotsToStorage();
       context.currentLotId = null;

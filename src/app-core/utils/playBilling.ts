@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../shared/recoverable-error.ts";
 export const PLAY_BILLING_SERVICE_PROVIDER = "https://play.google.com/billing";
 
 export interface DigitalGoodsService {
@@ -200,8 +201,8 @@ async function purchaseViaPaymentRequest(
       ) {
         await (response as { complete: (status: PaymentComplete) => Promise<void> }).complete("success");
       }
-    } catch {
-      // Ignore completion errors from platform/browser implementations.
+    } catch (error) {
+      reportRecoverableError("billing.payment-response.complete", error);
     }
   }
 }

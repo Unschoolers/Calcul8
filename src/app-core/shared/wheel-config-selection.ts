@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "./recoverable-error.ts";
 import type { WheelConfig } from "../../types/app.ts";
 import {
   getScopedActiveWheelConfigStorageKey,
@@ -24,15 +25,15 @@ export function restoreStoredWheelConfigSelection(
       const legacy = JSON.parse(storage.getItem(getScopedWheelSessionStorageKey(scope)) || "null") as { activeWheelConfigId?: unknown } | null;
       selectedId = validConfigId(configs, legacy?.activeWheelConfigId);
     }
-  } catch {
-    // A malformed/unreadable legacy value cannot be used; retain the safe fallback below.
+  } catch (error) {
+    reportRecoverableError("wheel.selection.read-legacy", error);
   }
   selectedId ??= configs[0]?.id ?? null;
   try {
     if (selectedId == null) storage.removeItem(selectionKey);
     else storage.setItem(selectionKey, String(selectedId));
-  } catch {
-    // Selection is still valid in memory when best-effort migration persistence fails.
+  } catch (error) {
+    reportRecoverableError("wheel.selection.write", error);
   }
   return selectedId;
 }

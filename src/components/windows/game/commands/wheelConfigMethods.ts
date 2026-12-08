@@ -1,3 +1,5 @@
+import { reportRecoverableError } from "../../../../app-core/shared/recoverable-error.ts";
+import { removeStorage } from "../../../../app-core/storageKeys.ts";
 import { nextTick } from "vue";
 import { translateAppMessage } from "../../../../app-core/i18n/index.ts";
 import { broadcastWheelSession } from "../../../../app-core/methods/ui/spectator/wheel-broadcast.ts";
@@ -122,8 +124,8 @@ export const wheelConfigMethods = {
         return;
       }
       localStorage.setItem(storageKey, String(activeId));
-    } catch {
-      // Ignore unavailable storage.
+    } catch (error) {
+      reportRecoverableError("wheel.selection.persist", error);
     }
   },
 
@@ -238,9 +240,7 @@ export const wheelConfigMethods = {
     const idx = configs.findIndex((c) => c.id === activeId);
     if (idx < 0) return;
     configs.splice(idx, 1);
-    try {
-      localStorage.removeItem(getWheelDraftStorageKey(this, activeId));
-    } catch { /* ignore */ }
+    removeStorage(getWheelDraftStorageKey(this, activeId));
     this.wheelConfigs = [...configs];
     this.activeWheelConfigId = configs.length > 0 ? configs[0]!.id : null;
     this.persistLastWheelConfigSelection?.();
@@ -282,9 +282,7 @@ export const wheelConfigMethods = {
       if (sanitizedUpdated.gameType === "bracket") {
         this._wheelSkipConfigReload = true;
         this.wheelConfigs = [...configs];
-        try {
-          localStorage.removeItem(getWheelDraftStorageKey(this, updated.id));
-        } catch { /* ignore */ }
+        removeStorage(getWheelDraftStorageKey(this, updated.id));
         this.activeWheelConfigId = sanitizedUpdated.id;
         this.persistLastWheelConfigSelection?.();
         this.editingWheelConfig = cloneGameConfig(sanitizedUpdated);
@@ -315,9 +313,7 @@ export const wheelConfigMethods = {
 
       this._wheelSkipConfigReload = true;
       this.wheelConfigs = [...configs];
-      try {
-        localStorage.removeItem(getWheelDraftStorageKey(this, updated.id));
-      } catch { /* ignore */ }
+      removeStorage(getWheelDraftStorageKey(this, updated.id));
       this.activeWheelConfigId = sanitizedUpdated.id;
       this.persistLastWheelConfigSelection?.();
       this.editingWheelConfig = cloneGameConfig(sanitizedUpdated);
@@ -426,18 +422,14 @@ export const wheelConfigMethods = {
     }
     this._wheelSkipConfigReload = true;
     this.wheelConfigs = [...configs];
-    try {
-      localStorage.removeItem(getWheelDraftStorageKey(this, editing.id));
-    } catch { /* ignore */ }
+    removeStorage(getWheelDraftStorageKey(this, editing.id));
     this.wheelConfigSyncPending = false;
   },
 
   clearWheelDraft(this: GameConfigContext, wheelConfigId?: number | null): void {
     const targetId = wheelConfigId ?? (this.editingWheelConfig?.id ?? null);
     if (targetId == null) return;
-    try {
-      localStorage.removeItem(getWheelDraftStorageKey(this, targetId));
-    } catch { /* ignore */ }
+    removeStorage(getWheelDraftStorageKey(this, targetId));
   },
 
   addTier(this: GameConfigContext): void {

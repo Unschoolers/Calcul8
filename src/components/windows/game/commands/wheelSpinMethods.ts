@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../../app-core/shared/recoverable-error.ts";
 import { broadcastWheelSession } from "../../../../app-core/methods/ui/spectator/wheel-broadcast.ts";
 import { translateAppMessage } from "../../../../app-core/i18n/index.ts";
 import { createWheelFairnessProofLink } from "../../../../app-core/methods/wheel-fairness-api.ts";
@@ -577,8 +578,8 @@ export const wheelSpinMethods = {
                 spinNumber
               });
               verificationUrl = proofLink.verificationUrl;
-            } catch {
-              // Fall back to the short GET proof URL without the full ordered layout payload.
+            } catch (error) {
+              reportRecoverableError("wheel.fairness.proof-url", error);
             }
           }
           if (!ownsWheelSpin(vm, operationId) || !isCurrentOutcome()) {
