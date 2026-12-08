@@ -63,6 +63,20 @@ function getWhatnotReviewRowLabel(row: WhatnotImportReviewRow): string {
   return String(row.title || row.externalOrderId || row.rowId || "unknown").trim();
 }
 
+function reviewTargetSaleId(row: WhatnotImportReviewRow): string {
+  return String(row.targetSaleId ?? row.manualDuplicateCandidate?.saleId ?? row.existingSaleId ?? "").trim();
+}
+
+function reviewSaleLabel(row: WhatnotImportReviewRow): string {
+  return row.title || row.externalOrderId;
+}
+
+function reviewTargetKind(row: WhatnotImportReviewRow, action: WhatnotReviewImportAction, targetSaleId: string): WhatnotImportDecisionKind | null {
+  if (action === "split_group" || action === "create") return "new";
+  if (action !== "update_existing") return null;
+  return row.targetKind ?? (row.manualDuplicateCandidate ? "manual_candidate" : targetSaleId ? "whatnot_mapping" : null);
+}
+
 export function validateWhatnotReviewRowsForImport(
   app: Pick<WhatnotReviewContext, "whatnotReviewRows" | "notify">
 ): boolean {
@@ -76,22 +90,22 @@ export function validateWhatnotReviewRowsForImport(
       return false;
     }
     if (!row.selectedLotId) {
-      app.notify(`Choose a lot for ${row.title || row.externalOrderId}.`, "warning");
+      app.notify(`Choose a lot for ${reviewSaleLabel(row)}.`, "warning");
       return false;
     }
-    const selectedSaleType = row.selectedSaleType ?? (row.suggestedSaleType ?? null);
+    const selectedSaleType = row.selectedSaleType ?? row.suggestedSaleType;
     if (!selectedSaleType) {
-      app.notify(`Choose a sale type for ${row.title || row.externalOrderId}.`, "warning");
+      app.notify(`Choose a sale type for ${reviewSaleLabel(row)}.`, "warning");
       return false;
     }
     if (selectedSaleType === "rtyh" && (!row.selectedPacksCount || row.selectedPacksCount <= 0)) {
-      app.notify(`Enter sold items for RTYH row ${row.title || row.externalOrderId}.`, "warning");
+      app.notify(`Enter sold items for RTYH row ${reviewSaleLabel(row)}.`, "warning");
       return false;
     }
     if (selectedImportAction === "update_existing") {
-      const targetSaleId = String(row.targetSaleId ?? row.manualDuplicateCandidate?.saleId ?? row.existingSaleId ?? "").trim();
+      const targetSaleId = reviewTargetSaleId(row);
       if (!targetSaleId) {
-        app.notify(`Choose a matching sale to update for ${row.title || row.externalOrderId}.`, "warning");
+        app.notify(`Choose a matching sale to update for ${reviewSaleLabel(row)}.`, "warning");
         return false;
       }
     }
@@ -157,19 +171,8 @@ export function buildWhatnotReviewDecisionSummary(rows: WhatnotImportReviewRow[]
 export function buildWhatnotReviewDecisions(rows: WhatnotImportReviewRow[]): WhatnotReviewDecision[] {
   return rows.map((row) => {
     const selectedImportAction = resolveWhatnotSelectedImportAction(row);
-    const targetSaleId = String(row.targetSaleId ?? row.manualDuplicateCandidate?.saleId ?? row.existingSaleId ?? "").trim();
-    const targetKind = selectedImportAction === "split_group"
-      ? "new"
-      : selectedImportAction === "update_existing"
-      ? (row.targetKind
-        ?? (row.manualDuplicateCandidate
-          ? "manual_candidate"
-          : targetSaleId
-            ? "whatnot_mapping"
-            : null))
-      : selectedImportAction === "create"
-        ? "new"
-        : null;
+    const targetSaleId = reviewTargetSaleId(row);
+    const targetKind = reviewTargetKind(row, selectedImportAction, targetSaleId);
     const resolvedTargetSaleId = selectedImportAction === "split_group" ? "" : targetSaleId;
 
     const normalized = normalizeWhatnotImportDecision({
@@ -182,17 +185,27 @@ export function buildWhatnotReviewDecisions(rows: WhatnotImportReviewRow[]): Wha
       targetKind,
       targetSaleId: resolvedTargetSaleId || undefined
     });
-    return {
-      rowId: normalized?.rowId ?? row.rowId,
-      lotId: normalized?.lotId ?? null,
-      saleType: normalized?.saleType ?? null,
-      packsCount: normalized?.packsCount ?? null,
-      skip: normalized?.skip ?? false,
-      selectedImportAction: normalized?.selectedImportAction ?? selectedImportAction,
-      targetKind: normalized?.targetKind ?? null,
-      targetSaleId: normalized?.targetSaleId ?? undefined
-    };
+    return normalizedReviewDecision(row, selectedImportAction, normalized);
   });
+}
+
+function normalizedReviewDecision(row: WhatnotImportReviewRow, action: WhatnotReviewImportAction, normalized: ReturnType<typeof normalizeWhatnotImportDecision>): WhatnotReviewDecision {
+  const defaults: WhatnotReviewDecision = {
+    rowId: row.rowId, lotId: null, saleType: null, packsCount: null,
+    skip: false, selectedImportAction: action, targetKind: null, targetSaleId: undefined
+  };
+  if (!normalized) return defaults;
+  return {
+    ...defaults,
+    rowId: normalized.rowId ?? defaults.rowId,
+    lotId: normalized.lotId ?? defaults.lotId,
+    saleType: normalized.saleType ?? defaults.saleType,
+    packsCount: normalized.packsCount ?? defaults.packsCount,
+    skip: normalized.skip ?? defaults.skip,
+    selectedImportAction: normalized.selectedImportAction ?? defaults.selectedImportAction,
+    targetKind: normalized.targetKind ?? defaults.targetKind,
+    targetSaleId: normalized.targetSaleId ?? defaults.targetSaleId
+  };
 }
 
 function normalizeDateStamp(raw: unknown): string {

@@ -107,34 +107,34 @@ function normalizeCommit(value: unknown): WheelFairnessCommit {
   };
 }
 
+function requiredRevealText(value: unknown): string {
+  return String(value ?? "").trim();
+}
+
+function isValidRevealRange(resultIndex: number, slotCount: number): boolean {
+  return slotCount > 0 && Number.isFinite(resultIndex) && resultIndex >= 0 && resultIndex < slotCount;
+}
+
 function normalizeReveal(value: unknown): WheelFairnessReveal {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new WheelFairnessApiError(500, "Wheel fairness reveal response was invalid.");
   }
 
   const body = value as Record<string, unknown>;
-  const serverSeedHash = String(body.serverSeedHash ?? "").trim();
-  const serverSeed = String(body.serverSeed ?? "").trim();
-  const clientSeed = String(body.clientSeed ?? "").trim();
-  const layoutHash = String(body.layoutHash ?? "").trim();
-  const verificationUrl = String(body.verificationUrl ?? "").trim();
-  const algorithm = String(body.algorithm ?? "").trim();
+  const serverSeedHash = requiredRevealText(body.serverSeedHash);
+  const serverSeed = requiredRevealText(body.serverSeed);
+  const clientSeed = requiredRevealText(body.clientSeed);
+  const layoutHash = requiredRevealText(body.layoutHash);
+  const verificationUrl = requiredRevealText(body.verificationUrl);
+  const algorithm = requiredRevealText(body.algorithm);
   const slotCount = Math.floor(Number(body.slotCount) || 0);
   const resultIndex = Math.floor(Number(body.resultIndex));
   const committedAt = Math.floor(Number(body.committedAt) || 0);
   const revealedAt = Math.floor(Number(body.revealedAt) || 0);
 
   if (
-    !serverSeedHash
-    || !serverSeed
-    || !clientSeed
-    || !layoutHash
-    || !verificationUrl
-    || !algorithm
-    || slotCount <= 0
-    || !Number.isFinite(resultIndex)
-    || resultIndex < 0
-    || resultIndex >= slotCount
+    ![serverSeedHash, serverSeed, clientSeed, layoutHash, verificationUrl, algorithm].every(Boolean)
+    || !isValidRevealRange(resultIndex, slotCount)
     || committedAt <= 0
     || revealedAt <= 0
   ) {

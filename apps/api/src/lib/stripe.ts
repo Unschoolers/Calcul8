@@ -110,7 +110,10 @@ export async function createStripeCheckoutSession(
     throw new Error(`Stripe checkout session creation failed (${response.status}): ${errorText || "unknown error"}`);
   }
 
-  const payload = (await response.json()) as Partial<StripeCheckoutSession>;
+  return decodeCheckoutSession(await response.json() as Partial<StripeCheckoutSession>, uiMode);
+}
+
+function decodeCheckoutSession(payload: Partial<StripeCheckoutSession>, uiMode: StripeCheckoutUiMode): StripeCheckoutSession {
   const id = String(payload.id || "").trim();
   const url = String(payload.url || "").trim();
   const clientSecret = String(payload.client_secret || "").trim();
