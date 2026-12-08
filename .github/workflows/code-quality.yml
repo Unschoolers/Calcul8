@@ -20,16 +20,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - name: Install isolated lint tools
-        run: |
-          if [ -f config/lint/package-lock.json ]; then
-            npm --prefix config/lint ci --ignore-scripts --no-audit --no-fund
-          else
-            npm run lint:install
-          fi
-      - name: Capture resolved lint lockfile for initial review
-        run: |
-          node --input-type=module -e 'import { readFileSync } from "node:fs"; const s = JSON.stringify(JSON.parse(readFileSync("config/lint/package-lock.json", "utf8"))); for (let i = 0; i < s.length; i += 1000) console.log("LOCKFILE_CHUNK " + i + " " + JSON.stringify(s.slice(i, i + 1000))); console.log("LOCKFILE_LENGTH " + s.length);'
+      - name: Install locked lint tools
+        run: npm run lint:install
       - name: Audit production code
         run: |
           set -o pipefail
@@ -41,4 +33,3 @@ jobs:
           name: lint-audit
           path: |
             lint-report.txt
-            config/lint/package-lock.json

@@ -39,5 +39,4 @@ The handwritten shared TypeScript contracts remain in scope. Android native
 code retains its existing Android lint workflow.
 
 The lint dependencies are isolated to avoid changing application dependency
-resolution. The first CI run generates a lockfile and publishes it as an
-artifact; commit that resolved lockfile before considering the rollout complete.
+resolution. The lint lockfile is committed. Both local installation and CI use npm ci for reproducible dependency resolution.
