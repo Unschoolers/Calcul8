@@ -296,17 +296,76 @@ function buildSaleMutationOperation(
   return { operationType: "Create", resourceBody: record as never };
 }
 
-function buildSaleDocument(input: UpsertInventorySaleInput, existing: SaleDocument | null, baseline: Record<string, unknown> | null, fingerprint: string): SaleDocument {
+type SaleMutation = { kind: "delete" } | { kind: "upsert"; sale: unknown };
+
+type MutationRequest = {
+  input: InventorySaleMutationInput;
+  scopeKey: string;
+  lotId: string;
+  saleId: string;
+  fingerprint: string;
+  mutation: SaleMutation;
+};
+
+function createMutationRequest(input: InventorySaleMutationInput, mutation: SaleMutation): MutationRequest {
   const scopeKey = clean(input.scopeKey);
   const lotId = clean(input.lotId);
   const saleId = clean(input.saleId);
+  if (!scopeKey || !lotId || !saleId) throw new HttpError(400, "Sale identifiers are required.");
+  const payload = mutation.kind === "upsert" ? mutation.sale : undefined;
+  return { input, scopeKey, lotId, saleId, mutation, fingerprint: mutationFingerprint(input, payload, mutation.kind === "delete") };
+}
+
+function buildSaleDocument(request: MutationRequest, sale: unknown, existing: SaleDocument | null, baseline: Record<string, unknown> | null): SaleDocument {
+  const { scopeKey, lotId, saleId, input, fingerprint, mutation } = request;
   const now = new Date().toISOString();
   const existingVersion = existing?.version ?? (Number(baseline?.version) || 0);
   return {
     id: saleDocumentId(scopeKey, lotId, saleId), docType: "sale", userId: scopeKey, scopeKey, lotId, saleId,
-    sale: input.sale, version: existingVersion + 1, createdAt: existing?.createdAt ?? (clean(baseline?.createdAt) || now),
-    updatedAt: now, updatedBy: clean(input.updatedBy), mutationId: clean(input.mutationId), mutationFingerprint: fingerprint, deletedAt: null
+    sale, version: existingVersion + 1, createdAt: existing?.createdAt ?? (clean(baseline?.createdAt) || now),
+    updatedAt: now, updatedBy: clean(input.updatedBy), mutationId: clean(input.mutationId), mutationFingerprint: fingerprint,
+    deletedAt: mutation.kind === "delete" ? now : null
   };
+}
+
+type SaleWritePlan = { document: SaleDocument; existing: SaleDocument | null };
+
+// Plan a mutation against one coherent snapshot. The same transition validation
+// and document construction apply to either operation; retries rebuild the plan.
+function planSaleWrite(request: MutationRequest, captured: CapturedLotState): SaleWritePlan | null {
+  const { saleId, mutation, input } = request;
+  const existing = captured.entitySales.find(document => document.saleId === saleId) ?? null;
+  if (!captured.lot) throw new HttpError(404, "Lot was not found.");
+  const before = currentSales(captured);
+  const baseline = before.get(saleId) ?? null;
+  if (mutation.kind === "delete" && !existing && !baseline) return null;
+  assertSaleVersion(existing, input, baseline);
+  if (mutation.kind === "delete" && existing?.deletedAt) return null;
+
+  const next = new Map(before);
+  let source: unknown;
+  if (mutation.kind === "delete") {
+    source = existing?.sale ?? baseline;
+    next.delete(saleId);
+  } else {
+    source = mutation.sale;
+    const record = asRecord(source);
+    if (!record) throw new HttpError(400, "Sale must be an object.");
+    next.set(saleId, record);
+  }
+  if (!isTrustedExternalSale(input.trustedExternal, source)) {
+    validateSalesTransition(captured.lot, before, next);
+  }
+  return { document: buildSaleDocument(request, source, existing, baseline), existing };
+}
+
+function buildSaleOperation(plan: SaleWritePlan) {
+  const { existing, document } = plan;
+  const etag = readEtag(existing);
+  if (existing && !etag) throw new EntityVersionConflictError("Sale changed since it was last loaded.");
+  return existing
+    ? { operationType: "Replace", id: document.id, resourceBody: document as never, ifMatch: etag }
+    : { operationType: "Create", resourceBody: document as never };
 }
 
 function buildMetaOperation(captured: CapturedLotState) {
@@ -325,81 +384,48 @@ function buildGuardOperation(guard: InventoryGuardDocument, scopeKey: string, lo
   };
 }
 
-async function mutateSale(config: ApiConfig, input: InventorySaleMutationInput, saleValue?: unknown, remove = false): Promise<SaleDocument | null> {
-  const scopeKey = clean(input.scopeKey);
-  const lotId = clean(input.lotId);
-  const saleId = clean(input.saleId);
-  if (!scopeKey || !lotId || !saleId) throw new HttpError(400, "Sale identifiers are required.");
+function isRetryableBatchConflict(error: unknown): boolean {
+  return error instanceof CosmosBatchConflictError || isConflictError(error) || isPreconditionFailedError(error);
+}
+
+async function mutateSale(config: ApiConfig, input: InventorySaleMutationInput, mutation: SaleMutation): Promise<SaleDocument | null> {
+  const request = createMutationRequest(input, mutation);
+  const { scopeKey, lotId, fingerprint } = request;
   const { syncSnapshots: container } = getContainers(config);
-  // The guard is acquired before the meta, snapshot, preset, sale, or lot reads.
+  // Acquire the guard before any authoritative inventory reads.
   let guard = await ensureGuard(container, scopeKey, lotId);
-  const fingerprint = mutationFingerprint(input, saleValue, remove);
   for (let attempt = 0; attempt < MAX_TRANSACTION_ATTEMPTS; attempt += 1) {
     const replay = await readMutationReplay(container, scopeKey, input, fingerprint);
     if (replay) return replay;
     const captured = await captureLotState(container, scopeKey, lotId);
-    const existing = captured.entitySales.find((document) => document.saleId === saleId) ?? null;
-    if (!captured.lot) throw new HttpError(404, "Lot was not found.");
-    const before = currentSales(captured);
-    const baseline = before.get(saleId) ?? null;
-    if (remove && !existing && !baseline) return null;
-    assertSaleVersion(existing, input, baseline);
-    if (remove && existing?.deletedAt) return null;
-
-    const nextSales = new Map(before);
-    let document: SaleDocument | null = null;
-    if (remove) {
-      const source = existing?.sale ?? baseline;
-      const sourceSale = asRecord(source);
-      const now = new Date().toISOString();
-      document = {
-        id: saleDocumentId(scopeKey, lotId, saleId), docType: "sale", userId: scopeKey, scopeKey, lotId, saleId,
-        sale: source, version: (existing?.version ?? (Number(baseline?.version) || 0)) + 1,
-        createdAt: existing?.createdAt ?? (clean(baseline?.createdAt) || now),
-        updatedAt: now, updatedBy: clean(input.updatedBy), mutationId: clean(input.mutationId), mutationFingerprint: fingerprint, deletedAt: now
-      };
-      nextSales.delete(saleId);
-      const trusted = isTrustedExternalSale(input.trustedExternal, sourceSale);
-      if (!trusted) validateSalesTransition(captured.lot, before, nextSales);
-    } else {
-      const sale = asRecord(saleValue);
-      if (!sale) throw new HttpError(400, "Sale must be an object.");
-      document = buildSaleDocument({ ...input, sale: saleValue }, existing, baseline, fingerprint);
-      const trusted = isTrustedExternalSale(input.trustedExternal, saleValue);
-      nextSales.set(saleId, sale);
-      if (!trusted) validateSalesTransition(captured.lot, before, nextSales);
-    }
-    const saleEtag = readEtag(existing);
-    if (existing && !saleEtag) throw new EntityVersionConflictError("Sale changed since it was last loaded.");
-    const saleOperation = existing
-      ? { operationType: "Replace", id: document.id, resourceBody: document as never, ifMatch: saleEtag }
-      : { operationType: "Create", resourceBody: document as never };
+    const plan = planSaleWrite(request, captured);
+    if (!plan) return null;
     const operations = [
       buildGuardOperation(guard, scopeKey, lotId),
-      saleOperation,
-      buildSaleMutationOperation(input, document, fingerprint),
+      buildSaleOperation(plan),
+      buildSaleMutationOperation(input, plan.document, fingerprint),
       buildMetaOperation(captured)
     ];
     try {
       const response = await withCosmosRetry(() => container.items.batch(operations as never, scopeKey));
       assertSuccessfulCosmosBatch(response, operations.length);
-      return document;
+      return plan.document;
     } catch (error) {
-      if (!(error instanceof CosmosBatchConflictError) && !(isConflictError(error) || isPreconditionFailedError(error))) throw error;
+      if (!isRetryableBatchConflict(error)) throw error;
       if (attempt + 1 >= MAX_TRANSACTION_ATTEMPTS) break;
       guard = await ensureGuard(container, scopeKey, lotId);
-      // Each retry rereads every authoritative document and revalidates the sale.
+      // Each retry rereads every authoritative document and rebuilds the plan.
     }
   }
   throw new EntityVersionConflictError("Sale inventory changed during concurrent updates. Retry the sale.");
 }
 
 export async function upsertInventorySale(config: ApiConfig, input: UpsertInventorySaleInput): Promise<SaleDocument> {
-  const document = await mutateSale(config, input, input.sale, false);
+  const document = await mutateSale(config, input, { kind: "upsert", sale: input.sale });
   if (!document) throw new Error("Sale upsert failed.");
   return document;
 }
 
 export async function deleteInventorySale(config: ApiConfig, input: InventorySaleMutationInput): Promise<SaleDocument | null> {
-  return mutateSale(config, input, undefined, true);
+  return mutateSale(config, input, { kind: "delete" });
 }
