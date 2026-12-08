@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../shared/recoverable-error.ts";
 import type { LotSalesSyncMeta, Sale } from "../../types/app.ts";
 import type { SalesFreshnessContext } from "../context/commerce.ts";
 import { getSalesSyncMetaKey } from "../storageKeys.ts";
@@ -73,8 +74,8 @@ export function persistStoredLotSalesSyncMeta(
       getSalesSyncMetaKey(lotId, getActiveStorageScope(context)),
       JSON.stringify(meta)
     );
-  } catch {
-    // Ignore storage write failures.
+  } catch (error) {
+    reportRecoverableError("sales.cache.sync-meta.write", error);
   }
 }
 

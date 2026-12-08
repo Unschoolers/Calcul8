@@ -1,7 +1,8 @@
+import { reportRecoverableError } from "./shared/recoverable-error.ts";
 import type { AppState, AppTab, PortfolioDashboardPreset, PortfolioLotTypeFilter } from "../types/app.ts";
 import { primeStoredAuthSecretsFromStorage } from "./auth/index.ts";
 import type { LivePricingHydrationContext, SalesFreshnessContext } from "./context/commerce.ts";
-import type { AppLifecycleObject } from "./context/lifecycle.ts";
+import type { AppLifecycleObject, AppMountContext } from "./context/lifecycle.ts";
 import { isDevNoLoginRoute } from "./dev-nologin.ts";
 import { hydrateAuthoritativeLivePricingForLot } from "./methods/config-live-pricing.ts";
 import { refreshPersonalLotSalesIfStale } from "./methods/sales-freshness.ts";
@@ -78,6 +79,48 @@ function hydrateForegroundLivePricing(context: LivePricingHydrationContext): voi
   });
 }
 
+function readPreference<T>(key: string, decode: (value: string | null) => T): T | undefined {
+  try {
+    return decode(localStorage.getItem(key));
+  } catch (error) {
+    // Storage key names here are fixed preference identifiers, not account data.
+    reportRecoverableError("startup.preference.read", error);
+    return undefined;
+  }
+}
+
+function restoreDisplayPreferences(context: AppMountContext): void {
+  const lotIds = readPreference(STORAGE_KEYS.PORTFOLIO_FILTER_IDS, raw => {
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    const validLotIds = new Set(context.lots.map(lot => lot.id));
+    return parsed.map(Number).filter(id => Number.isFinite(id) && validLotIds.has(id));
+  });
+  if (lotIds) context.portfolioLotFilterIds = lotIds;
+
+  const typeFilter = readPreference(STORAGE_KEYS.PORTFOLIO_FILTER_TYPE, value => value);
+  if (isPortfolioLotTypeFilter(typeFilter)) context.portfolioLotTypeFilter = typeFilter;
+  const preset = readPreference(STORAGE_KEYS.PORTFOLIO_DASHBOARD_PRESET, value => value);
+  if (isPortfolioDashboardPreset(preset)) context.portfolioDashboardPreset = preset;
+
+  context.lastSyncedPayloadHash = readPreference(
+    getScopedLastSyncedPayloadHashKey(getActiveStorageScope(context)), value => value
+  ) ?? null;
+
+  const tab = readPreference(STORAGE_KEYS.LAST_TAB, value => value);
+  if (isAppTab(tab) && (tab === "config" || context.currentLotId)) context.currentTab = tab;
+
+  const theme = readPreference(STORAGE_KEYS.THEME, value => value);
+  if (theme === "unionArenaDark" || theme === "unionArenaLight") {
+    try {
+      context.$vuetify.theme.change(theme);
+    } catch (error) {
+      reportRecoverableError("startup.theme.apply", error);
+    }
+  }
+}
+
 export const appLifecycle: AppLifecycleObject = {
   mounted() {
     refreshWhatnotFeeDate(this);
@@ -115,64 +158,7 @@ export const appLifecycle: AppLifecycleObject = {
       this.loadLot();
     }
 
-    try {
-      const rawFilter = localStorage.getItem(STORAGE_KEYS.PORTFOLIO_FILTER_IDS);
-      if (rawFilter) {
-        const parsed = JSON.parse(rawFilter) as unknown;
-        if (Array.isArray(parsed)) {
-          const validLotIds = new Set(this.lots.map((lot) => lot.id));
-          this.portfolioLotFilterIds = parsed
-            .map((value) => Number(value))
-            .filter((id) => Number.isFinite(id) && validLotIds.has(id));
-        }
-      }
-    } catch {
-      // Ignore storage/JSON parsing errors.
-    }
-
-    try {
-      const savedTypeFilter = localStorage.getItem(STORAGE_KEYS.PORTFOLIO_FILTER_TYPE);
-      if (isPortfolioLotTypeFilter(savedTypeFilter)) {
-        this.portfolioLotTypeFilter = savedTypeFilter;
-      }
-    } catch {
-      // Ignore storage read errors.
-    }
-
-    try {
-      const savedDashboardPreset = localStorage.getItem(STORAGE_KEYS.PORTFOLIO_DASHBOARD_PRESET);
-      if (isPortfolioDashboardPreset(savedDashboardPreset)) {
-        this.portfolioDashboardPreset = savedDashboardPreset;
-      }
-    } catch {
-      // Ignore storage read errors.
-    }
-
-    try {
-      this.lastSyncedPayloadHash = localStorage.getItem(
-        getScopedLastSyncedPayloadHashKey(storageScope)
-      );
-    } catch {
-      this.lastSyncedPayloadHash = null;
-    }
-
-    try {
-      const savedTab = localStorage.getItem(STORAGE_KEYS.LAST_TAB);
-      if (isAppTab(savedTab) && (savedTab === "config" || this.currentLotId)) {
-        this.currentTab = savedTab;
-      }
-    } catch {
-      // Ignore storage read errors.
-    }
-
-    try {
-      const savedTheme = localStorage.getItem(STORAGE_KEYS.THEME);
-      if (savedTheme === "unionArenaDark" || savedTheme === "unionArenaLight") {
-        this.$vuetify.theme.change(savedTheme);
-      }
-    } catch {
-      // Ignore storage read errors.
-    }
+    restoreDisplayPreferences(this);
 
     this.getExchangeRate();
     this.loadSalesFromStorage();

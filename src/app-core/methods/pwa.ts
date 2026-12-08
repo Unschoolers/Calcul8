@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../shared/recoverable-error.ts";
 import { APP_BUILD_ID, APP_VERSION } from "../../constants.ts";
 import type { BeforeInstallPromptEvent } from "../../types/app.ts";
 import type { PwaMethodImplementation } from "../context/shell.ts";
@@ -39,8 +40,8 @@ function clearDismissedAppUpdate(): void {
 
   try {
     storage.removeItem(DISMISSED_APP_UPDATE_SESSION_KEY);
-  } catch {
-    // Ignore storage failures.
+  } catch (error) {
+    reportRecoverableError("pwa.update-preference.storage", error);
   }
 }
 
@@ -51,8 +52,8 @@ function dismissAppUpdateForWorker(worker: ServiceWorker | null | undefined): vo
 
   try {
     storage.setItem(DISMISSED_APP_UPDATE_SESSION_KEY, workerScriptUrl);
-  } catch {
-    // Ignore storage failures.
+  } catch (error) {
+    reportRecoverableError("pwa.update-preference.storage", error);
   }
 }
 
@@ -131,8 +132,8 @@ export const pwaMethods = {
         (typeof remoteBuildId === "string" && remoteBuildId.trim() && remoteBuildId.trim() !== APP_BUILD_ID)) {
         this.showAppUpdatePrompt = true;
       }
-    } catch {
-      // Version checks are best-effort and must not interrupt app startup.
+    } catch (error) {
+      reportRecoverableError("pwa.version-check", error);
     }
   },
 

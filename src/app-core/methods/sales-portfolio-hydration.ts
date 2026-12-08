@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../shared/recoverable-error.ts";
 import type { Sale } from "../../types/app.ts";
 import type { PortfolioSalesHydrationContext } from "../context/portfolio.ts";
 import {
@@ -120,8 +121,8 @@ export function hydrateMissingPortfolioSales(
               shouldRefresh = true;
             }
           }
-        } catch {
-          // Ignore background hydration failures and keep the current portfolio render.
+        } catch (error) {
+          reportRecoverableError("portfolio.sales.hydrate-batch", error);
         }
       } else {
         await Promise.all(
@@ -132,8 +133,8 @@ export function hydrateMissingPortfolioSales(
                 deps.cacheSales(context, lotId, sales);
                 shouldRefresh = true;
               }
-            } catch {
-              // Ignore background hydration failures and keep the current portfolio render.
+            } catch (error) {
+              reportRecoverableError("portfolio.sales.hydrate-lot", error);
             } finally {
               hydrationState.hydratingLotIds.delete(lotId);
             }

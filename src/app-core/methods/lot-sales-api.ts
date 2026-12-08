@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../shared/recoverable-error.ts";
 import type { LotSalesSyncMeta, Sale } from "../../types/app.ts";
 import type { SalesEntityContext } from "../context/commerce.ts";
 import { persistSalesCacheToStorage } from "../shared/sales-cache-storage.ts";
@@ -139,8 +140,8 @@ function persistSalesCache(
   try {
     persistSalesCacheToStorage(app, lotId, sales);
     replaceRootLotSales(app, lotId, sales);
-  } catch {
-    // Non-mutation fetches keep their existing best-effort cache behavior.
+  } catch (error) {
+    reportRecoverableError("sales.cache.fetch-result", error);
   }
 }
 
