@@ -82,6 +82,21 @@ export function buildWhatnotConfirmationOperationKey(batchId: string, rowIds: re
     .digest("hex");
 }
 
+function validateManualTarget(row: WhatnotImportRowDocument, decision: ReviewDecisionInput): void {
+  const target = normalizeId(decision.targetSaleId ?? row.targetSaleId);
+  if (!target || Math.floor(Number(target) || 0) < 1) {
+    throw new HttpError(400, `Manual duplicate rows require a valid target sale for row ${row.rowId}.`);
+  }
+}
+
+function validateSaleSelection(row: WhatnotImportRowDocument, decision: ReviewDecisionInput, lot: LotSnapshot): void {
+  const type = lot.lotType === "singles" ? "pack" : (decision.saleType ?? row.suggestedSaleType);
+  if (!type) throw new HttpError(400, `Sale type is required for row ${row.rowId}.`);
+  if (type === "rtyh" && (!Number.isFinite(Number(decision.packsCount)) || Number(decision.packsCount) <= 0)) {
+    throw new HttpError(400, `RTYH rows require packs sold for row ${row.rowId}.`);
+  }
+}
+
 export function validateWhatnotConfirmationPlan(
   rows: readonly WhatnotImportRowDocument[],
   decisionsByRowId: ReadonlyMap<string, ReviewDecisionInput>,
@@ -100,31 +115,9 @@ export function validateWhatnotConfirmationPlan(
       throw new HttpError(400, `Lot ${targetLotId} was not found in the current scope.`);
     }
 
-    const shouldSplitGroup = decision.selectedImportAction === "split_group";
-    const requestedTargetKind = shouldSplitGroup
-      ? "new"
-      : (decision.targetKind ?? row.targetKind ?? "new");
-    const requestedTargetSaleId = normalizeId(decision.targetSaleId ?? row.targetSaleId);
-    const desiredSaleType = lot.lotType === "singles"
-      ? "pack"
-      : (decision.saleType ?? row.suggestedSaleType);
-
-    if (requestedTargetKind === "manual_candidate") {
-      const saleId = Math.floor(Number(requestedTargetSaleId) || 0);
-      if (!requestedTargetSaleId || saleId < 1) {
-        throw new HttpError(400, `Manual duplicate rows require a valid target sale for row ${row.rowId}.`);
-      }
-      continue;
-    }
-
-    if (!desiredSaleType) {
-      throw new HttpError(400, `Sale type is required for row ${row.rowId}.`);
-    }
-    if (
-      desiredSaleType === "rtyh"
-      && (!Number.isFinite(Number(decision.packsCount)) || Number(decision.packsCount) <= 0)
-    ) {
-      throw new HttpError(400, `RTYH rows require packs sold for row ${row.rowId}.`);
-    }
+    const targetKind = decision.selectedImportAction === "split_group"
+      ? "new" : (decision.targetKind ?? row.targetKind ?? "new");
+    if (targetKind === "manual_candidate") validateManualTarget(row, decision);
+    else validateSaleSelection(row, decision, lot);
   }
 }

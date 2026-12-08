@@ -6,6 +6,22 @@ type Scope = { googleAuthEpoch: number; activeScopeType: string; activeWorkspace
 export const shopifyBindingsScopeKey = (context: Scope): string => `${context.googleAuthEpoch}:${context.activeScopeType}:${context.activeWorkspaceId ?? ""}`;
 const requests = new WeakMap<object, object>();
 
+function decodeBindingSummary(payload: unknown, scope: Scope & { shopifyConnectionShop: string | null }): ReturnType<typeof readBindingSummary> {
+  const summary = readBindingSummary(payload);
+  if (!summary.complete ||
+    (scope.activeScopeType === "workspace" && summary.scopeKey !== `ws:${scope.activeWorkspaceId}`) ||
+    (scope.shopifyConnectionShop && summary.shop !== scope.shopifyConnectionShop)) {
+    throw new Error("Incomplete or mismatched Shopify bindings");
+  }
+  return summary;
+}
+
+function readBindingSummary(payload: unknown) {
+  const summary = payload && typeof payload === "object" && "summary" in payload ? payload.summary : null;
+  if (!isBindingSummary(summary)) throw new Error("Incomplete or mismatched Shopify bindings");
+  return summary;
+}
+
 export const shopifyBindingMethods = {
   resetShopifyBindings(): void {
     requests.delete(this);
@@ -34,10 +50,7 @@ export const shopifyBindingMethods = {
       if (!response.ok) throw new Error("Shopify bindings unavailable");
       const payload: unknown = await response.json();
       if (!current()) return;
-      const summary = payload && typeof payload === "object" && "summary" in payload ? payload.summary : null;
-      if (!isBindingSummary(summary) || !summary.complete ||
-        (this.activeScopeType === "workspace" && summary.scopeKey !== `ws:${this.activeWorkspaceId}`) ||
-        (this.shopifyConnectionShop && summary.shop !== this.shopifyConnectionShop)) throw new Error("Incomplete or mismatched Shopify bindings");
+      const summary = decodeBindingSummary(payload, this);
       this.shopifyBindingsSummary = summary; this.shopifyBindingsStatus = "loaded";
       this.shopifyBindingsStale = !summary.connected || this.shopifyConnectionStatus !== "connected";
     } catch (error) {

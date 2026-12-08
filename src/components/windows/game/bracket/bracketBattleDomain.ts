@@ -250,6 +250,18 @@ function getNextMatch(session: BracketBattleSession, match: BracketBattleMatch):
   return findMatch(session, getMatchId(match.round + 1, Math.ceil(match.position / 2), session.participantCount));
 }
 
+function createMatchPrize(id: string, matchId: string, input: ReturnType<typeof normalizePrizeInputs>[number]): BracketBattlePrize {
+  return {
+    id, matchId, label: input.label,
+    sourceType: input.sourceType ?? "manual",
+    lotId: input.lotId ?? null,
+    singlesPurchaseEntryId: input.singlesPurchaseEntryId ?? null,
+    quantity: input.quantity ?? null,
+    cost: input.cost ?? null,
+    value: input.value ?? null
+  };
+}
+
 export function createBracketBattleSession(input: CreateBracketBattleSessionInput): BracketBattleSession {
   assertParticipantCount(input.participantCount);
   const now = input.now ?? Date.now;
@@ -290,17 +302,7 @@ export function createBracketBattleSession(input: CreateBracketBattleSessionInpu
         status: participantA && participantB ? "active" : "pending"
       };
       matches.push(match);
-      prizes.push({
-        id: prizeId,
-        matchId: id,
-        sourceType: prizeInput.sourceType ?? "manual",
-        label: prizeInput.label,
-        lotId: prizeInput.lotId ?? null,
-        singlesPurchaseEntryId: prizeInput.singlesPurchaseEntryId ?? null,
-        quantity: prizeInput.quantity ?? null,
-        cost: prizeInput.cost ?? null,
-        value: prizeInput.value ?? null
-      });
+      prizes.push(createMatchPrize(prizeId, id, prizeInput));
       prizeIndex += 1;
     }
   }
