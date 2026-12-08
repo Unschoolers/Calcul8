@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import { getStoredSessionUserId } from "../../../auth/index.ts";
 import { getScopedUnacknowledgedSyncPushKey } from "../../../storageKeys.ts";
 import type { PersistenceOutcome } from "../../../shared/persistence-outcomes.ts";
@@ -37,8 +38,8 @@ export function forgetSyncPush(session: SyncSession): void {
     const key = getScopedUnacknowledgedSyncPushKey(session.scope);
     // A different tab may have recorded its own write in the meantime.
     if (localStorage.getItem(key) === JSON.stringify(pending)) localStorage.removeItem(key);
-  } catch {
-    // A confirmed newer client version also makes an old pending record obsolete.
+  } catch (error) {
+    reportRecoverableError("sync.acknowledgement.cleanup", error);
   }
 }
 

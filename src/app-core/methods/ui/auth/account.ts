@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import type {
   AuthAccountContext,
   AuthMethodState
@@ -29,8 +30,8 @@ function clearAppLocalStorage(): void {
       if (!key.startsWith("whatfees_")) continue;
       localStorage.removeItem(key);
     }
-  } catch {
-    // Ignore storage cleanup failures.
+  } catch (error) {
+    reportRecoverableError("auth.storage.cleanup", error);
   }
 }
 
@@ -44,8 +45,8 @@ function clearLocalAuthState(app: AuthAccountContext): void {
     localStorage.removeItem(STORAGE_KEYS.PRO_ACCESS);
     localStorage.removeItem(STORAGE_KEYS.ACTIVE_SCOPE_TYPE);
     localStorage.removeItem(STORAGE_KEYS.ACTIVE_WORKSPACE_ID);
-  } catch {
-    // Ignore storage cleanup failures.
+  } catch (error) {
+    reportRecoverableError("auth.storage.cleanup", error);
   }
   app.hasProAccess = false;
   app.availableWorkspaces = [];
@@ -60,8 +61,8 @@ function clearLocalAuthState(app: AuthAccountContext): void {
 function reloadAppSoon(): void {
   try {
     window.setTimeout(() => window.location.reload(), 180);
-  } catch {
-    // Ignore reload failures.
+  } catch (error) {
+    reportRecoverableError("auth.reload", error);
   }
 }
 
@@ -80,8 +81,8 @@ function disableGoogleIdentityAutoSelect(): void {
 
     googleId?.cancel?.();
     googleId?.disableAutoSelect?.();
-  } catch {
-    // Ignore Google Identity cleanup failures.
+  } catch (error) {
+    reportRecoverableError("auth.google.cleanup", error);
   }
 }
 

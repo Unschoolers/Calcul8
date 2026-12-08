@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import type { PurchaseVerificationContext } from "../../../context/entitlements.ts";
 import { fetchWithRetry } from "../common/api-client.ts";
 import {
@@ -132,8 +133,8 @@ export async function submitPlayPurchaseVerification(
       if (typeof body.message === "string" && body.message.trim()) {
         message = body.message.trim();
       }
-    } catch {
-      // Keep fallback when response payload isn't JSON.
+    } catch (error) {
+      reportRecoverableError("billing.verification.pending-response", error);
     }
     app.notify(message, "info");
     window.setTimeout(() => {
@@ -151,14 +152,14 @@ export async function submitPlayPurchaseVerification(
       } else if (typeof errorBody.error === "string" && errorBody.error.trim()) {
         message = errorBody.error.trim();
       }
-    } catch {
-      // Keep fallback message when response body is not JSON.
+    } catch (error) {
+      reportRecoverableError("billing.verification.error-response", error);
     }
     app.notify(message, "error");
     return false;
   }
 
-  let verifiedPayload: VerifyPlayPurchaseApiResponse | null = null;
+  let verifiedPayload: VerifyPlayPurchaseApiResponse | null;
   try {
     verifiedPayload = (await response.json()) as VerifyPlayPurchaseApiResponse;
   } catch {

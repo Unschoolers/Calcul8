@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import { calculateSaleProfit as calculateSaleProfitValue, getSaleProfitPreview as getSaleProfitPreviewValue } from "../../../../domain/calculations.ts";
 import type { Sale, SaleType, UiColor } from "../../../../types/app.ts";
 import type { BaseUiMethodImplementation } from "../../../context/shell.ts";
@@ -23,8 +24,8 @@ export const uiBaseMethods = {
     this.$vuetify.theme.change(nextTheme);
     try {
       localStorage.setItem(STORAGE_KEYS.THEME, nextTheme);
-    } catch {
-      // Ignore storage errors (private mode/quota restrictions).
+    } catch (error) {
+      reportRecoverableError("preferences.theme.write", error);
     }
   },
 

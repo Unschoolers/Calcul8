@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import type {
   BuyerProfile,
   BuyerProfilePendingMutation
@@ -35,8 +36,8 @@ function writeJsonArray(key: string, values: unknown[]): void {
       return;
     }
     localStorage.setItem(key, JSON.stringify(values));
-  } catch {
-    // Cache writes are best-effort. In-memory state remains authoritative for the session.
+  } catch (error) {
+    reportRecoverableError("buyers.cache.write", error);
   }
 }
 

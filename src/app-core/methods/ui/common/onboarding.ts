@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import { driver, type DriveStep, type Driver } from "driver.js";
 import type { LotType } from "../../../../types/app.ts";
 import type {
@@ -37,8 +38,8 @@ function writePersistedOnboardingStatus(status: "pending" | "completed" | "dismi
       return;
     }
     localStorage.setItem(STORAGE_KEYS.ONBOARDING_STATUS, status);
-  } catch {
-    // Ignore storage failures.
+  } catch (error) {
+    reportRecoverableError("onboarding.status.write", error);
   }
 }
 
@@ -58,8 +59,8 @@ function destroyDriver(): void {
   isDestroyingDriver = true;
   try {
     activeDriver.destroy();
-  } catch {
-    // Ignore teardown failures from stale DOM during rerenders.
+  } catch (error) {
+    reportRecoverableError("onboarding.teardown", error);
   } finally {
     activeDriver = null;
     isDestroyingDriver = false;
