@@ -27,6 +27,9 @@ jobs:
           else
             npm run lint:install
           fi
+      - name: Capture resolved lint lockfile for initial review
+        run: |
+          node --input-type=module -e 'import { readFileSync } from "node:fs"; const s = JSON.stringify(JSON.parse(readFileSync("config/lint/package-lock.json", "utf8"))); for (let i = 0; i < s.length; i += 1000) console.log("LOCKFILE_CHUNK " + i + " " + JSON.stringify(s.slice(i, i + 1000))); console.log("LOCKFILE_LENGTH " + s.length);'
       - name: Audit production code
         run: |
           set -o pipefail
