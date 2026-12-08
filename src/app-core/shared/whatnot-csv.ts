@@ -125,13 +125,20 @@ function parseCsvRows(raw: string): string[][] {
   let row: string[] = [];
   let cell = "";
   let inQuotes = false;
+  const finishCell = () => {
+    row.push(cell.trim());
+    cell = "";
+  };
+  const finishRow = () => {
+    finishCell();
+    if (row.some(part => part.length > 0)) rows.push(row);
+    row = [];
+  };
 
   for (let index = 0; index < raw.length; index += 1) {
     const current = raw[index];
-    const next = raw[index + 1];
-
     if (current === '"') {
-      if (inQuotes && next === '"') {
+      if (inQuotes && raw[index + 1] === '"') {
         cell += '"';
         index += 1;
       } else {
@@ -139,36 +146,26 @@ function parseCsvRows(raw: string): string[][] {
       }
       continue;
     }
-
-    if (!inQuotes && current === ",") {
-      row.push(cell.trim());
-      cell = "";
+    if (inQuotes) {
+      cell += current;
       continue;
     }
-
-    if (!inQuotes && (current === "\n" || current === "\r")) {
-      if (current === "\r" && next === "\n") {
-        index += 1;
-      }
-      row.push(cell.trim());
-      if (row.some((part) => part.length > 0)) {
-        rows.push(row);
-      }
-      row = [];
-      cell = "";
-      continue;
-    }
-
-    cell += current;
-  }
-
-  if (cell.length > 0 || row.length > 0) {
-    row.push(cell.trim());
-    if (row.some((part) => part.length > 0)) {
-      rows.push(row);
+    switch (current) {
+      case ",":
+        finishCell();
+        break;
+      case "\r":
+        if (raw[index + 1] === "\n") index += 1;
+        finishRow();
+        break;
+      case "\n":
+        finishRow();
+        break;
+      default:
+        cell += current;
     }
   }
-
+  if (cell.length > 0 || row.length > 0) finishRow();
   return rows;
 }
 
@@ -235,16 +232,12 @@ function formatLocalDate(date: Date): string {
 }
 
 function buildUtcDateFromParts(
-  year: number,
-  month: number,
-  day: number,
-  hour = 0,
-  minute = 0,
-  second = 0
+  date: [number, number, number],
+  time: [number, number, number]
 ): Date | null {
-  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
-    return null;
-  }
+  if (!date.every(Number.isFinite)) return null;
+  const [year, month, day] = date;
+  const [hour, minute, second] = time;
   return new Date(Date.UTC(year, month - 1, day, hour, minute, second));
 }
 
@@ -252,32 +245,16 @@ function parseUtcTimestamp(value: string): Date | null {
   const isoLikeMatch = value.match(
     /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{1,2})(?::(\d{2}))?(?::(\d{2}))?)?(?:\.\d+)?(?:\s*(Z|UTC))?$/i
   );
-  if (isoLikeMatch) {
-    return buildUtcDateFromParts(
-      Number(isoLikeMatch[1]),
-      Number(isoLikeMatch[2]),
-      Number(isoLikeMatch[3]),
-      Number(isoLikeMatch[4] ?? 0),
-      Number(isoLikeMatch[5] ?? 0),
-      Number(isoLikeMatch[6] ?? 0)
-    );
-  }
-
   const slashMatch = value.match(
     /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?)?(?:\s*(Z|UTC))?$/i
   );
-  if (slashMatch) {
-    return buildUtcDateFromParts(
-      Number(slashMatch[3]),
-      Number(slashMatch[1]),
-      Number(slashMatch[2]),
-      Number(slashMatch[4] ?? 0),
-      Number(slashMatch[5] ?? 0),
-      Number(slashMatch[6] ?? 0)
-    );
-  }
-
-  return null;
+  const match = isoLikeMatch ?? slashMatch;
+  if (!match) return null;
+  const date: [number, number, number] = isoLikeMatch
+    ? [Number(match[1]), Number(match[2]), Number(match[3])]
+    : [Number(match[3]), Number(match[1]), Number(match[2])];
+  const time: [number, number, number] = [Number(match[4] ?? 0), Number(match[5] ?? 0), Number(match[6] ?? 0)];
+  return buildUtcDateFromParts(date, time);
 }
 
 function normalizeDateOnly(value: string): string | null {
@@ -380,125 +357,98 @@ function incrementReason(reasons: Record<string, number>, reason: string): void 
   reasons[key] = (reasons[key] ?? 0) + 1;
 }
 
+const weeklyColumns = {
+  orderPlacedAt: "ORDER_PLACED_AT_UTC",
+  transactionType: "TRANSACTION_TYPE",
+  orderId: "ORDER_ID",
+  title: "LISTING_TITLE",
+  buyerName: "BUYER_NAME",
+  quantity: "QUANTITY_SOLD",
+  gross: "POST_COUPON_PRICE",
+  net: "TRANSACTION_AMOUNT",
+  buyerPaid: "BUYER_PAID",
+  commissionFee: "COMMISSION_FEE",
+  paymentFee: "PAYMENT_PROCESSING_FEE",
+  taxCommissionFee: "TAX_ON_COMMISSION_FEE",
+  taxPaymentFee: "TAX_ON_PAYMENT_PROCESSING_FEE",
+  transactionId: "LEDGER_TRANSACTION_ID"
+} as const;
+type WeeklyColumn = keyof typeof weeklyColumns;
+type WeeklyColumnMap = Record<WeeklyColumn, number>;
+const optionalWeeklyColumns = new Set<WeeklyColumn>(["buyerName", "taxCommissionFee", "taxPaymentFee"]);
+const weeklyFeeColumns: WeeklyColumn[] = ["commissionFee", "paymentFee", "taxCommissionFee", "taxPaymentFee"];
+
+function mapWeeklyColumns(headers: string[]): WeeklyColumnMap {
+  return Object.fromEntries(Object.entries(weeklyColumns).map(([key, header]) =>
+    [key, resolveRequiredWeeklyColumn(headers, header)]
+  )) as WeeklyColumnMap;
+}
+
+function hasWeeklyColumns(mapping: WeeklyColumnMap): boolean {
+  return (Object.keys(mapping) as WeeklyColumn[]).every(key => optionalWeeklyColumns.has(key) || mapping[key] >= 0);
+}
+
+function nonemptyRow(row: string[]): boolean {
+  return row.some(cell => String(cell || "").trim().length > 0);
+}
+
+function readWeeklyEarning(row: string[], mapping: WeeklyColumnMap) {
+  const read = (key: WeeklyColumn) => readCsvCell(row, mapping[key]);
+  const money = (key: WeeklyColumn) => parseCurrencyLikeNumber(read(key));
+  const orderId = read("orderId");
+  const gross = money("gross");
+  const missingRequiredText = (["orderId", "title", "buyerName", "orderPlacedAt"] as const).some(key => !read(key));
+  return {
+    orderId,
+    issue: missingRequiredText || parsePositiveIntegerOrNull(read("quantity")) == null || gross <= 0,
+    gross, net: money("net"), buyerPaid: money("buyerPaid"),
+    fees: weeklyFeeColumns.reduce((sum, key) => sum + money(key), 0)
+  };
+}
+
 export function buildWhatnotWeeklyReportPreflight(
   draft: WhatnotCsvImportDraft | null | undefined
 ): WhatnotWeeklyReportPreflight {
-  const empty: WhatnotWeeklyReportPreflight = {
-    detected: false,
-    totalRows: 0,
-    importableRows: 0,
-    skippedRows: 0,
-    grossAmount: 0,
-    feeAmount: 0,
-    netAmount: 0,
-    buyerPaidAmount: 0,
-    issueCount: 0,
-    duplicateOrderCount: 0,
-    skipReasons: {}
+  const result: WhatnotWeeklyReportPreflight = {
+    detected: false, totalRows: 0, importableRows: 0, skippedRows: 0,
+    grossAmount: 0, feeAmount: 0, netAmount: 0, buyerPaidAmount: 0,
+    issueCount: 0, duplicateOrderCount: 0, skipReasons: {}
   };
-  if (!draft) return empty;
-
+  if (!draft) return result;
   const headers = Array.isArray(draft.headers) ? draft.headers : [];
-  const rows = Array.isArray(draft.rows) ? draft.rows : [];
-  const orderPlacedAtIndex = resolveRequiredWeeklyColumn(headers, "ORDER_PLACED_AT_UTC");
-  const transactionTypeIndex = resolveRequiredWeeklyColumn(headers, "TRANSACTION_TYPE");
-  const orderIdIndex = resolveRequiredWeeklyColumn(headers, "ORDER_ID");
-  const titleIndex = resolveRequiredWeeklyColumn(headers, "LISTING_TITLE");
-  const buyerNameIndex = resolveRequiredWeeklyColumn(headers, "BUYER_NAME");
-  const quantityIndex = resolveRequiredWeeklyColumn(headers, "QUANTITY_SOLD");
-  const grossIndex = resolveRequiredWeeklyColumn(headers, "POST_COUPON_PRICE");
-  const netIndex = resolveRequiredWeeklyColumn(headers, "TRANSACTION_AMOUNT");
-  const buyerPaidIndex = resolveRequiredWeeklyColumn(headers, "BUYER_PAID");
-  const commissionFeeIndex = resolveRequiredWeeklyColumn(headers, "COMMISSION_FEE");
-  const paymentFeeIndex = resolveRequiredWeeklyColumn(headers, "PAYMENT_PROCESSING_FEE");
-  const taxCommissionFeeIndex = resolveRequiredWeeklyColumn(headers, "TAX_ON_COMMISSION_FEE");
-  const taxPaymentFeeIndex = resolveRequiredWeeklyColumn(headers, "TAX_ON_PAYMENT_PROCESSING_FEE");
-  const ledgerTransactionIdIndex = resolveRequiredWeeklyColumn(headers, "LEDGER_TRANSACTION_ID");
+  const rows = Array.isArray(draft.rows) ? draft.rows.filter(nonemptyRow) : [];
+  result.totalRows = rows.length;
+  const mapping = mapWeeklyColumns(headers);
+  if (!hasWeeklyColumns(mapping)) return result;
+  result.detected = true;
 
-  const requiredIndexes = [
-    orderPlacedAtIndex,
-    transactionTypeIndex,
-    orderIdIndex,
-    titleIndex,
-    quantityIndex,
-    grossIndex,
-    netIndex,
-    buyerPaidIndex,
-    commissionFeeIndex,
-    paymentFeeIndex,
-    ledgerTransactionIdIndex
-  ];
-  const detected = requiredIndexes.every((index) => index >= 0);
-  if (!detected) {
-    return {
-      ...empty,
-      totalRows: rows.filter((row) => row.some((cell) => String(cell || "").trim().length > 0)).length
-    };
-  }
-
-  const skipReasons: Record<string, number> = {};
   const seenOrderIds = new Set<string>();
   const duplicateOrderIds = new Set<string>();
-  let importableRows = 0;
-  let skippedRows = 0;
-  let issueCount = 0;
-  let grossAmount = 0;
-  let feeAmount = 0;
-  let netAmount = 0;
-  let buyerPaidAmount = 0;
-
   for (const row of rows) {
-    if (!row.some((cell) => String(cell || "").trim().length > 0)) continue;
-    const transactionType = readCsvCell(row, transactionTypeIndex).toUpperCase() || "UNKNOWN";
+    const transactionType = readCsvCell(row, mapping.transactionType).toUpperCase() || "UNKNOWN";
     if (transactionType !== "ORDER_EARNINGS") {
-      skippedRows += 1;
-      incrementReason(skipReasons, transactionType);
+      result.skippedRows += 1;
+      incrementReason(result.skipReasons, transactionType);
       continue;
     }
-
-    importableRows += 1;
-    const orderId = readCsvCell(row, orderIdIndex);
-    if (orderId) {
-      if (seenOrderIds.has(orderId)) {
-        duplicateOrderIds.add(orderId);
-      }
-      seenOrderIds.add(orderId);
+    result.importableRows += 1;
+    const earning = readWeeklyEarning(row, mapping);
+    if (earning.orderId) {
+      if (seenOrderIds.has(earning.orderId)) duplicateOrderIds.add(earning.orderId);
+      seenOrderIds.add(earning.orderId);
     }
-
-    const missingCoreValue = !orderId
-      || !readCsvCell(row, titleIndex)
-      || !readCsvCell(row, buyerNameIndex)
-      || !readCsvCell(row, orderPlacedAtIndex)
-      || parsePositiveIntegerOrNull(readCsvCell(row, quantityIndex)) == null
-      || parseCurrencyLikeNumber(readCsvCell(row, grossIndex)) <= 0;
-    if (missingCoreValue) {
-      issueCount += 1;
-    }
-
-    grossAmount += parseCurrencyLikeNumber(readCsvCell(row, grossIndex));
-    buyerPaidAmount += parseCurrencyLikeNumber(readCsvCell(row, buyerPaidIndex));
-    netAmount += parseCurrencyLikeNumber(readCsvCell(row, netIndex));
-    feeAmount += parseCurrencyLikeNumber(readCsvCell(row, commissionFeeIndex))
-      + parseCurrencyLikeNumber(readCsvCell(row, paymentFeeIndex))
-      + parseCurrencyLikeNumber(readCsvCell(row, taxCommissionFeeIndex))
-      + parseCurrencyLikeNumber(readCsvCell(row, taxPaymentFeeIndex));
+    if (earning.issue) result.issueCount += 1;
+    result.grossAmount += earning.gross;
+    result.netAmount += earning.net;
+    result.buyerPaidAmount += earning.buyerPaid;
+    result.feeAmount += earning.fees;
   }
-
-  issueCount += duplicateOrderIds.size;
-
-  return {
-    detected: true,
-    totalRows: importableRows + skippedRows,
-    importableRows,
-    skippedRows,
-    grossAmount: roundCurrency(grossAmount),
-    feeAmount: roundCurrency(feeAmount),
-    netAmount: roundCurrency(netAmount),
-    buyerPaidAmount: roundCurrency(buyerPaidAmount),
-    issueCount,
-    duplicateOrderCount: duplicateOrderIds.size,
-    skipReasons
-  };
+  result.duplicateOrderCount = duplicateOrderIds.size;
+  result.issueCount += result.duplicateOrderCount;
+  for (const field of ["grossAmount", "feeAmount", "netAmount", "buyerPaidAmount"] as const) {
+    result[field] = roundCurrency(result[field]);
+  }
+  return result;
 }
 
 export function buildWhatnotCsvImportDraft(raw: string): WhatnotCsvImportDraft | null {
@@ -552,6 +502,10 @@ function optionalText(value: unknown): string | undefined {
 
 function optionalNumber(value: unknown): number | undefined {
   return Number(value) || undefined;
+}
+
+function atLeastOne(value: unknown): number {
+  return Math.max(1, Math.floor(Number(value) || 1));
 }
 
 function numericOrZero(value: unknown): number {
@@ -692,7 +646,7 @@ function normalizeReviewDetails(row: RawReviewRow) {
     sku: optionalText(row.sku),
     productCategory: optionalText(row.productCategory),
     buyerName: optionalText(firstDefined(row, "buyerName", "customer")),
-    quantity: Math.max(1, Math.floor(Number(row.quantity) || 1)),
+    quantity: atLeastOne(row.quantity),
     price: numericOrZero(row.price),
     originalItemPrice: optionalNumber(row.originalItemPrice),
     buyerShipping: numericOrZero(row.buyerShipping),
@@ -745,35 +699,25 @@ function normalizeWhatnotImportDecisionKind(value: unknown): WhatnotImportDecisi
 }
 
 function normalizeWhatnotManualDuplicateCandidate(value: unknown): WhatnotManualDuplicateCandidate | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-
-  const candidate = value as Record<string, unknown>;
-  const saleSummarySource = candidate.saleSummary && typeof candidate.saleSummary === "object" && !Array.isArray(candidate.saleSummary)
-    ? candidate.saleSummary as Record<string, unknown>
-    : {};
-  const saleId = String(candidate.saleId ?? candidate.id ?? "").trim();
-  const reasonSummary = String(candidate.reasonSummary ?? candidate.reason ?? "").trim();
-  if (!saleId || !reasonSummary) {
-    return null;
-  }
-
-  const confidence = String(candidate.confidence ?? "").trim().toLowerCase() === "high" ? "high" : "medium";
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const candidate = value as RawReviewRow;
+  const summary = candidate.saleSummary;
+  const saleSummarySource = summary && typeof summary === "object" && !Array.isArray(summary)
+    ? summary as RawReviewRow : {};
+  const saleId = text(firstDefined(candidate, "saleId", "id"));
+  const reasonSummary = text(firstDefined(candidate, "reasonSummary", "reason"));
+  if (!saleId || !reasonSummary) return null;
   return {
     saleId,
-    confidence,
+    confidence: text(candidate.confidence).toLowerCase() === "high" ? "high" : "medium",
     reasonSummary,
     saleSummary: {
-      date: String(saleSummarySource.date ?? "").trim(),
-      price: Number(saleSummarySource.price) || 0,
-      quantity: Math.max(1, Math.floor(Number(saleSummarySource.quantity) || 1)),
-      packsCount: Math.max(1, Math.floor(Number(saleSummarySource.packsCount) || 1)),
-      customer: String(saleSummarySource.customer ?? "").trim() || undefined,
-      memo: String(saleSummarySource.memo ?? "").trim() || undefined
+      date: text(saleSummarySource.date),
+      price: numericOrZero(saleSummarySource.price),
+      quantity: atLeastOne(saleSummarySource.quantity),
+      packsCount: atLeastOne(saleSummarySource.packsCount),
+      customer: optionalText(saleSummarySource.customer),
+      memo: optionalText(saleSummarySource.memo)
     }
   };
 }
-
-
-

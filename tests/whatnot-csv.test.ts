@@ -605,3 +605,15 @@ test("parseWhatnotCsvRowsWithMapping preserves raw ORDER_PLACED_AT_UTC and norma
   assert.equal(parsed.entries[1]?.orderPlacedAtRaw, "3/15/2026 0:20");
   assert.equal(parsed.entries[1]?.orderPlacedAt, toExpectedLocalDate("2026-03-15T00:20:00.000Z"));
 });
+
+
+test("CSV decoder preserves quoted delimiters, escaped quotes and CRLF", () => {
+  const draft = buildWhatnotCsvImportDraft('Title,Price\r\n"A ""rare"", card\r\nsecond line",12.50\r\n,\r\nLast pack,4');
+  assert.ok(draft);
+  const result = parseWhatnotCsvRowsWithMapping(draft.rows, draft.headers.length, draft.mapping);
+  assert.equal(result.skippedCount, 0);
+  assert.equal(result.entries.length, 2);
+  assert.equal(result.entries[0]?.title, 'A "rare", card\r\nsecond line');
+  assert.equal(result.entries[0]?.price, 12.5);
+  assert.equal(result.entries[1]?.title, "Last pack");
+});
