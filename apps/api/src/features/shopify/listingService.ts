@@ -60,6 +60,15 @@ function managedPrice(value: unknown, enabled: boolean): string {
   return valid ? value.toFixed(2) : "0.00";
 }
 
+/** The product's editable presentation is independent of stock and remote identity. */
+function boxProductDetails(lot: SyncLotDto, enabled: boolean): Pick<ManagedPlan["product"], "title" | "sku" | "price"> {
+  return {
+    title: `${nonblank(lot.name) ?? `Lot ${lot.id}`} — sealed box`,
+    sku: nonblank(lot.externalSku) ?? `CALCUL8-${lot.id}-BOX`,
+    price: managedPrice(lot.boxPriceSell, enabled)
+  };
+}
+
 /** Decide whether reconciliation owns this product before issuing any provider mutations. */
 function planBoxListing(input: ReconcileInput, previous: ShopifyListing | null): ReconcilePlan {
   const { scopeKey, shop, lot, sales } = input;
@@ -84,9 +93,7 @@ function planBoxListing(input: ReconcileInput, previous: ShopifyListing | null):
       id: prior.productId,
       variantId: prior.variantId,
       handle: shopifyBoxHandle(scopeKey, lot.id),
-      title: `${nonblank(lot.name) ?? `Lot ${lot.id}`} — sealed box`,
-      sku: nonblank(lot.externalSku) ?? `CALCUL8-${lot.id}-BOX`,
-      price: managedPrice(lot.boxPriceSell, enabled),
+      ...boxProductDetails(lot, enabled),
       active: enabled && Boolean(existing),
       locationId: prior.locationId
     },
