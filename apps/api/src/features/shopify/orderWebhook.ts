@@ -66,9 +66,12 @@ export async function processShopifyOrderWebhook(config: ApiConfig, shop: string
         const listing = byVariant.get(line.variantId);
         if (!cancelled && (!listing || line.quantity === 0)) continue;
         // Cancellation records retain identity after unlink; delayed payment cannot bind to a later lot.
+        const assignment = listing
+          ? { lotId: listing.lotId, cancelled }
+          : { lotId: null, cancelled: true as const };
         await recordShopifyPaidLine(config, {
-          ...identity, lotId: listing?.lotId ?? null, quantity: line.quantity,
-          cancelled, paidAt: order.paidAt, unitPrice: line.unitPrice
+          ...identity, ...assignment, quantity: line.quantity,
+          paidAt: order.paidAt, unitPrice: line.unitPrice
         });
       }
       if (cancelled) await cancelShopifyOrderLine(config, connection.scopeKey, shop, order.orderId, line.id);
