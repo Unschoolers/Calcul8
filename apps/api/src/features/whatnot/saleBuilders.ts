@@ -4,7 +4,7 @@ import type {
     ApiConfig,
     WhatnotImportRowDocument
 } from "../../types";
-import { normalizeId, type LotSnapshot, type ReviewDecisionInput } from "./serviceCore";
+import { type LotSnapshot, type ReviewDecisionInput } from "./serviceCore";
 
 function isRecord(raw: unknown): raw is Record<string, unknown> {
   return !!raw && typeof raw === "object" && !Array.isArray(raw);

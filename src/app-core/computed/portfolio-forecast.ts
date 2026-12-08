@@ -10,7 +10,6 @@ import type { WhatnotFeePeriodSummary } from "../shared/whatnot-fee-summary.ts";
 import { resolveEffectiveWhatnotFeeInput } from "../shared/whatnot-fee-summary.ts";
 import { getLotType } from "../shared/lot-types.ts";
 import {
-  createForecastScenario,
   type ForecastScenario,
   type ForecastScenarioUnitLabel
 } from "./forecast-scenarios.ts";
