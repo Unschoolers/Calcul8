@@ -146,6 +146,48 @@ export async function getRealtimeRoomMemberCount(
   return result.available ? result.count : null;
 }
 
+async function decodeRoomCountResponse(response: Response, room: string, logger?: RealtimeLogger): Promise<RealtimeRoomMemberCountStatus> {
+  if (!response.ok) {
+    logger?.warn?.(
+      `[realtime] Failed to fetch room count for ${room} (${response.status}).`
+    );
+    return {
+      available: false,
+      reason: response.status === 401 || response.status === 403 ? "unauthorized" : "http_error",
+      status: response.status
+    };
+  }
+
+  let body: { count?: unknown };
+  try {
+    body = await response.json() as { count?: unknown };
+  } catch {
+    logger?.warn?.(
+      `[realtime] Failed to parse room count response for ${room}.`
+    );
+    return {
+      available: false,
+      reason: "invalid_response"
+    };
+  }
+
+  const count = Number(body.count);
+  if (!Number.isFinite(count) || count < 0) {
+    logger?.warn?.(
+      `[realtime] Invalid room count response for ${room}.`
+    );
+    return {
+      available: false,
+      reason: "invalid_response"
+    };
+  }
+
+  return {
+    available: true,
+    count: Math.floor(count)
+  };
+}
+
 export async function getRealtimeRoomMemberCountStatus(
   config: ApiConfig,
   args: {
@@ -183,45 +225,7 @@ export async function getRealtimeRoomMemberCountStatus(
       signal: controller.signal
     });
 
-    if (!response.ok) {
-      args.logger?.warn?.(
-        `[realtime] Failed to fetch room count for ${room} (${response.status}).`
-      );
-      return {
-        available: false,
-        reason: response.status === 401 || response.status === 403 ? "unauthorized" : "http_error",
-        status: response.status
-      };
-    }
-
-    let body: { count?: unknown };
-    try {
-      body = await response.json() as { count?: unknown };
-    } catch {
-      args.logger?.warn?.(
-        `[realtime] Failed to parse room count response for ${room}.`
-      );
-      return {
-        available: false,
-        reason: "invalid_response"
-      };
-    }
-
-    const count = Number(body.count);
-    if (!Number.isFinite(count) || count < 0) {
-      args.logger?.warn?.(
-        `[realtime] Invalid room count response for ${room}.`
-      );
-      return {
-        available: false,
-        reason: "invalid_response"
-      };
-    }
-
-    return {
-      available: true,
-      count: Math.floor(count)
-    };
+    return await decodeRoomCountResponse(response, room, args.logger);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown realtime room count error.";
     args.logger?.warn?.(

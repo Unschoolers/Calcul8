@@ -37,6 +37,42 @@ export function resolveEffectiveWhatnotFeeInput<T extends Pick<LotSetup, "feePro
   };
 }
 
+type FeePeriod = NonNullable<ReturnType<typeof getWhatnotPeriod>>;
+type PeriodBucket = "previous" | "current";
+
+function bucketForDate(date: string, period: FeePeriod): PeriodBucket | null {
+  if (date >= period.previousStart && date < period.previousEndExclusive) return "previous";
+  if (date >= period.start && date < period.endExclusive) return "current";
+  return null;
+}
+
+function grossCadForSale(sale: Sale, lot: Lot): number | null {
+  // Wheel quantity is prize inventory; price is the total for the spin.
+  const gross = sale.type === "wheel" ? Math.max(0, Number(sale.price) || 0) : getGrossRevenueForSale(sale);
+  if (!Number.isFinite(gross) || gross < 0) return null;
+  if (lot.sellingCurrency === "CAD") return gross;
+  if (lot.sellingCurrency !== "USD" || !isValidExchangeRate(lot.exchangeRate)) return null;
+  const converted = gross * lot.exchangeRate;
+  return Number.isFinite(converted) ? converted : null;
+}
+
+function accumulateFeePeriod(
+  lots: readonly Lot[], salesByLotId: ReadonlyMap<number, readonly Sale[]>, period: FeePeriod | null
+): Record<PeriodBucket, number> {
+  const totals = { previous: 0, current: 0 };
+  if (!period) return totals;
+  for (const lot of lots) {
+    for (const sale of salesByLotId.get(lot.id) ?? []) {
+      if (!isWhatnotSale(sale, lot) || !isValidDateOnly(sale.date)) continue;
+      const bucket = bucketForDate(sale.date, period);
+      if (!bucket) continue;
+      const gross = grossCadForSale(sale, lot);
+      if (gross != null) totals[bucket] += gross;
+    }
+  }
+  return totals;
+}
+
 export function summarizeWhatnotFeePeriod(params: {
   lots: readonly Lot[];
   salesByLotId: ReadonlyMap<number, readonly Sale[]>;
@@ -44,40 +80,13 @@ export function summarizeWhatnotFeePeriod(params: {
   missingLotIds: readonly number[];
 }): WhatnotFeePeriodSummary {
   const period = getWhatnotPeriod(params.dateOnly);
-  const missingLotIds = Array.from(new Set(params.missingLotIds.filter((id) => Number.isFinite(id) && id > 0)));
-  let previousPeriodGrossCad = 0;
-  let currentPeriodGrossCad = 0;
-
-  if (period) {
-    for (const lot of params.lots) {
-      const sales = params.salesByLotId.get(lot.id) ?? [];
-      for (const sale of sales) {
-        if (!isWhatnotSale(sale, lot) || !isValidDateOnly(sale.date)) continue;
-        const inPrevious = sale.date >= period.previousStart && sale.date < period.previousEndExclusive;
-        const inCurrent = sale.date >= period.start && sale.date < period.endExclusive;
-        if (!inPrevious && !inCurrent) continue;
-        // Wheel `quantity` tracks the number of prize packs, while `price` is
-        // the single spin's total sale amount, including in legacy records.
-        const gross = sale.type === "wheel"
-          ? Math.max(0, Number(sale.price) || 0)
-          : getGrossRevenueForSale(sale);
-        if (!Number.isFinite(gross) || gross < 0) continue;
-        const grossCad = lot.sellingCurrency === "USD"
-          ? (isValidExchangeRate(lot.exchangeRate) ? gross * lot.exchangeRate : null)
-          : lot.sellingCurrency === "CAD" ? gross : null;
-        if (grossCad == null || !Number.isFinite(grossCad)) continue;
-        if (inPrevious) previousPeriodGrossCad += grossCad;
-        else currentPeriodGrossCad += grossCad;
-      }
-    }
-  }
-
-  const currentTier = getWhatnotTier(previousPeriodGrossCad);
+  const missingLotIds = Array.from(new Set(params.missingLotIds.filter(id => Number.isFinite(id) && id > 0)));
+  const totals = accumulateFeePeriod(params.lots, params.salesByLotId, period);
   return {
-    currentTier,
-    previousPeriodGrossCad,
-    currentPeriodGrossCad,
-    nextThresholdCad: THRESHOLDS_CAD.find((threshold) => currentPeriodGrossCad < threshold) ?? null,
+    currentTier: getWhatnotTier(totals.previous),
+    previousPeriodGrossCad: totals.previous,
+    currentPeriodGrossCad: totals.current,
+    nextThresholdCad: THRESHOLDS_CAD.find(threshold => totals.current < threshold) ?? null,
     isEstimate: true,
     missingLotIds,
     periodStart: period?.start ?? null,

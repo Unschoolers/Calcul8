@@ -475,7 +475,7 @@ export async function checkpointWhatnotImportOperation(
     return resource;
   } catch (error) {
     if (isCosmosClaimConflict(error)) {
-      throw new Error("Whatnot import batch changed while it was being confirmed.");
+      throw new Error("Whatnot import batch changed while it was being confirmed.", { cause: error });
     }
     throw error;
   }
@@ -521,7 +521,7 @@ export async function initializeWhatnotConfirmationPlan(
     return resource;
   } catch (error) {
     if (isCosmosClaimConflict(error)) {
-      throw new Error("Whatnot import batch changed while its plan was initialized.");
+      throw new Error("Whatnot import batch changed while its plan was initialized.", { cause: error });
     }
     throw error;
   }
@@ -643,7 +643,7 @@ export async function completeWhatnotImportBatch(
     return resource;
   } catch (error) {
     if (isCosmosClaimConflict(error)) {
-      throw new Error("Whatnot import batch changed while it was being confirmed.");
+      throw new Error("Whatnot import batch changed while it was being confirmed.", { cause: error });
     }
     throw error;
   }

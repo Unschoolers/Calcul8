@@ -92,7 +92,7 @@ export function createBracketBattleDraft(participantCount: BracketBattleParticip
     name: "Bracket Battle",
     participantCount: normalizedCount,
     participants: Array.from({ length: normalizedCount }, () => ""),
-    prizes: Array.from({ length: getBracketBattleMatchCount(normalizedCount) }, (_unused, index) => createEmptyPrize(index))
+    prizes: Array.from(Array(getBracketBattleMatchCount(normalizedCount)).keys(), index => createEmptyPrize(index))
   };
 }
 
@@ -105,8 +105,8 @@ export function resizeBracketBattleDraft(
   return {
     name: normalizeText(draft.name) || "Bracket Battle",
     participantCount: normalizedCount,
-    participants: Array.from({ length: normalizedCount }, (_unused, index) => draft.participants[index] ?? ""),
-    prizes: Array.from({ length: matchCount }, (_unused, index) => draft.prizes[index] ?? createEmptyPrize(index))
+    participants: Array.from(Array(normalizedCount).keys(), index => draft.participants[index] ?? ""),
+    prizes: Array.from(Array(matchCount).keys(), index => draft.prizes[index] ?? createEmptyPrize(index))
   };
 }
 

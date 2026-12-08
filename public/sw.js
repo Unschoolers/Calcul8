@@ -65,17 +65,6 @@ function isUpdateRefreshRequest(url) {
   return url.searchParams.has("app-updated");
 }
 
-function buildClientRefreshUrl(urlString) {
-  try {
-    const url = new URL(urlString);
-    url.searchParams.set("app-updated", String(Date.now()));
-    url.searchParams.set("app-update-source", "sw");
-    return url.toString();
-  } catch {
-    return urlString;
-  }
-}
-
 async function fetchFresh(request) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), FRESH_FETCH_TIMEOUT_MS);

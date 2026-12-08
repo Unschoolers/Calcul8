@@ -1,5 +1,5 @@
 import type { GameCoordinatorContext } from "../../../../app-core/context/game.ts";
-import type { WheelConfig } from "../../../../types/app.ts";
+import type { WheelConfig, WheelTier } from "../../../../types/app.ts";
 import type { FocusedGameCommands, FocusedGameView, GameController } from "../gamePorts.ts";
 import { createGameHostState, type GameHostState } from "../services/gameHostState.ts";
 import {
@@ -185,7 +185,13 @@ type GameControllerFactoryCommands = Pick<
 >;
 
 export function createGameController(view: GameWindowThis): GameController {
-  const commands: GameControllerFactoryCommands = {
+  const commands: GameControllerFactoryCommands & Pick<FocusedGameCommands, "commitTierDraft"> = {
+    commitTierDraft(tierId: WheelTier["id"], draft: WheelTier) {
+      const tier = view.editingWheelConfig?.tiers.find(candidate => candidate.id === tierId);
+      if (!tier || draft.id !== tierId) return false;
+      Object.assign(tier, draft);
+      return true;
+    },
     spinWheel: (...args) => view.spinWheel(...args),
     revealMysteryGridCell: (...args) => view.revealMysteryGridCell(...args),
     requestWheelSessionEnd: (...args) => view.requestWheelSessionEnd(...args),

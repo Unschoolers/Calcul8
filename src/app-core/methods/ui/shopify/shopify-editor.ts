@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import type { ShopifyEditListing, ShopifyVariantSearchResult } from "../../../../types/app.ts";
 import { isShopifyDraftPreview, type ShopifyDraftPreview } from "../../../../domain/shopify-draft.ts";
 import { ShopifyErrorCode, ShopifyUiError, shopifyResponseUiError, shopifyUiErrorMessage, shopifyUiErrorRecovery, shopifySavedLotFieldsMatch } from "../../../../domain/shopify-ui-error.ts";
@@ -87,7 +88,9 @@ function scopedResult(payload: unknown, context: { shopifyEditBindingVersion: st
   throw new Error("configShopifyInvalidResponse");
 }
 async function refreshSummaryAfterSuccess(context: { refreshShopifyBindings(): Promise<void> }): Promise<void> {
-  try { await context.refreshShopifyBindings(); } catch { /* Summary refresh is independent from the confirmed provider mutation. */ }
+  try { await context.refreshShopifyBindings(); } catch (error) {
+    reportRecoverableError("shopify.bindings.refresh-after-confirmation", error);
+  }
 }
 function clearPendingShopifyAttempts(context: { shopifyEditPendingOwnerScope: string | null; shopifyEditPendingBindingMutation: BindingMutation | null; shopifyEditPendingDetailsMutation: ProductDetailsMutation | null; shopifyEditPendingCreateMutation: DraftCreateMutation | null; shopifyEditOperationId: string | null }, ownerScope: string): void {
   if (context.shopifyEditPendingOwnerScope && context.shopifyEditPendingOwnerScope !== ownerScope) {

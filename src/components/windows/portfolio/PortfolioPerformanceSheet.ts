@@ -61,9 +61,9 @@ export const PortfolioPerformanceSheet = defineComponent({
     }
   },
   emits: {
-    "update:view": (_view: PortfolioPerformanceSheetView) => true,
-    "sort-lot": (_key: string) => true,
-    "sort-customer": (_key: string) => true
+    "update:view": (view: PortfolioPerformanceSheetView) => view === "lots" || view === "customers",
+    "sort-lot": (key: string) => typeof key === "string",
+    "sort-customer": (key: string) => typeof key === "string"
   },
   computed: {
     selectedView: {

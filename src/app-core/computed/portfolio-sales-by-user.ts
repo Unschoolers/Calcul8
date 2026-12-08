@@ -106,7 +106,7 @@ function buildWeekBucketsWithLocale(
   }
   const weekCount = Math.floor((calendarDayNumber(currentWeekStart) - calendarDayNumber(startWeek)) / 7) + 1;
   const showYear = startWeek.getFullYear() !== currentWeekStart.getFullYear();
-  return Array.from({ length: weekCount }, (_, index) => {
+  return Array.from(Array(weekCount).keys(), index => {
     const weekStart = new Date(startWeek);
     weekStart.setDate(startWeek.getDate() + index * 7);
     const dateKey = toDateKey(weekStart);

@@ -23,7 +23,7 @@ export function buildPortfolioBreakdownChartConfig(params: {
 
   const labels = rows.map((row) => row.lotName);
   const data = rows.map((row) => row.totalRevenue);
-  const colors = rows.map((_, index) => PORTFOLIO_BREAKDOWN_COLORS[index % PORTFOLIO_BREAKDOWN_COLORS.length]);
+  const colors = Array.from(rows.keys(), index => PORTFOLIO_BREAKDOWN_COLORS[index % PORTFOLIO_BREAKDOWN_COLORS.length]);
 
   return {
     type: "pie",

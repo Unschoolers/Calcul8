@@ -4,7 +4,8 @@ import { listShopifyConnectionScopes } from "../lib/cosmos/shopifyRepository";
 import { ensureShopifyOrderWebhooks } from "../features/shopify/webhookSubscription";
 import { reconcileShopifyScope } from "../features/shopify/reconcileService";
 
-export async function shopifyReconcileTimer(_timer: Timer, context: InvocationContext): Promise<void> {
+export async function shopifyReconcileTimer(timer: Timer, context: InvocationContext): Promise<void> {
+  if (timer.isPastDue) context.warn("Shopify reconciliation timer is past due");
   const config = getConfig();
   if (!config.shopifyClientId || !config.shopifyTokenEncryptionSecret) return;
   const scopeKeys = await listShopifyConnectionScopes(config);

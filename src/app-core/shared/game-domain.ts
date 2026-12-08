@@ -167,7 +167,7 @@ export function buildMysteryGridCellStates(params: {
 }): MysteryGridCellState[] {
   const revealsByCell = new Map(params.reveals.map((entry) => [entry.cellIndex, entry]));
   const cellCount = Math.max(0, Math.floor(Number(params.cellCount) || 0));
-  return Array.from({ length: cellCount }, (_, index) => {
+  return Array.from(Array(cellCount).keys(), index => {
     const reveal = revealsByCell.get(index) ?? null;
     return {
       index,

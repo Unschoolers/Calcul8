@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../lib/recoverable-error";
 import { createHash } from "node:crypto";
 import { HttpError } from "../../lib/auth";
 import { ShopifyErrorCode } from "../../shared/shopify-errors";
@@ -23,7 +24,7 @@ export async function createShopifyDraftAttempt(input: DraftCreationServiceInput
   if (!request) throw new HttpError(400, "Invalid Shopify draft payload");
   if (request.generation !== input.generation) throw new HttpError(409, "Shopify connection changed", ShopifyErrorCode.CONNECTION_CHANGED);
   const fingerprint = hash({ scopeKey: input.scopeKey, shop: input.shop, request });
-  let saved = await input.operations.get(input.scopeKey, request.lotId, request.operationId);
+  const saved = await input.operations.get(input.scopeKey, request.lotId, request.operationId);
   if (saved && (saved.kind !== "create" || saved.fingerprint !== fingerprint)) conflict("Shopify creation payload changed; recover the original input");
   let attempt = saved as CreateAttempt | null;
   const matchesAttempt = (mapping: ShopifyListing) => attempt?.ids && mapping.shop === input.shop && isActiveShopifyListing(mapping) && mapping.mode === "linked" && mapping.lastMutationId === request.operationId && mapping.lastMutationFingerprint === fingerprint && mapping.productId === attempt.ids.productId && mapping.variantId === attempt.ids.variantId && mapping.inventoryItemId === attempt.ids.inventoryItemId && mapping.locationId === request.overrides.locationId;
@@ -68,7 +69,9 @@ export async function createShopifyDraftAttempt(input: DraftCreationServiceInput
     try { ids = await input.client.createLinkedDraft({ handle: attempt.handle, ownershipHash: attempt.ownershipHash, ...attempt.payload, beforeMutation: guard }); }
     catch (error) {
       await guard();
-      try { recovered = await input.client.findOwnedDraft(attempt.handle, attempt.ownershipHash, attempt.payload.locationId, { variantTitle: attempt.payload.variantTitle }); } catch { /* Keep the durable uncertainty. */ }
+      try { recovered = await input.client.findOwnedDraft(attempt.handle, attempt.ownershipHash, attempt.payload.locationId, { variantTitle: attempt.payload.variantTitle }); } catch (recoveryError) {
+        reportRecoverableError("shopify.draft.recover-after-create", recoveryError);
+      }
       if (!recovered) {
         if (error && typeof error === "object" && "definitive" in error && error.definitive === true) {
           attempt.status = "failed"; await persist();

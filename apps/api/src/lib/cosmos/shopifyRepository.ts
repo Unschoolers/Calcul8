@@ -1,3 +1,4 @@
+import { omitFields } from "../../shared/omit-fields";
 import type { ApiConfig } from "../../types";
 import type { ShopifyConnection, ShopifyConnectionStore, ShopifyOAuthState } from "../../features/shopify/connectionService";
 import { HttpError } from "../auth";
@@ -30,8 +31,7 @@ export function createShopifyStore(config: ApiConfig): ShopifyConnectionStore {
         if (isNotFoundError(error) || isPreconditionFailedError(error)) return null;
         throw error;
       }
-      const { id: _id, userId: _userId, docType: _docType, _etag, ...payload } = resource;
-      return payload;
+      return omitFields(resource, ["id", "userId", "docType", "_etag"]);
     },
     getConnection(scopeKey) { return getShopifyConnection(config, scopeKey); },
     async getGeneration(scopeKey) {
@@ -69,8 +69,7 @@ export async function getShopifyConnection(config: ApiConfig, scopeKey: string):
   try {
     const { resource } = await withCosmosRetry(() => entitlements.item(connectionId(scopeKey), scopeKey).read<ConnectionDocument>());
     if (!resource || resource.docType !== "shopify_connection" || resource.scopeKey !== scopeKey || !resource.accessTokenCiphertext || resource.disconnectedAt) return null;
-    const { id: _id, userId: _userId, docType: _docType, _etag, disconnectedAt: _disconnectedAt, ...connection } = resource;
-    return connection;
+    return omitFields(resource, ["id", "userId", "docType", "_etag", "disconnectedAt"]);
   } catch (error) { if (isNotFoundError(error)) return null; throw error; }
 }
 
@@ -103,8 +102,7 @@ export async function listShopifyConnectionsForShop(config: ApiConfig, shop: str
   });
   const { resources } = await withCosmosRetry(() => iterator.fetchAll());
   return (resources ?? []).filter((connection) => connection.shop === shop && Boolean(connection.accessTokenCiphertext) && !connection.disconnectedAt).map((resource) => {
-    const { id: _id, userId: _userId, docType: _docType, _etag, disconnectedAt: _disconnectedAt, ...connection } = resource;
-    return connection;
+    return omitFields(resource, ["id", "userId", "docType", "_etag", "disconnectedAt"]);
   });
 }
 

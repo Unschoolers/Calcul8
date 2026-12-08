@@ -49,6 +49,7 @@ export function parseShopifyOrder(body: unknown): { orderId: string; paidAt: str
 /** Shopify order payloads only select server-owned variant mappings; they never supply a scope or lot ID. */
 export async function processShopifyOrderWebhook(config: ApiConfig, shop: string, topic: string, body: unknown): Promise<void> {
   if (!isShopifyDomain(shop) || !["orders/paid", "orders/cancelled"].includes(topic)) throw new Error("Unsupported Shopify webhook");
+  const cancelled = topic === "orders/cancelled";
   const order = parseShopifyOrder(body);
   const connections = await listShopifyConnectionsForShop(config, shop);
   const store = createShopifyListingStore(config);
@@ -59,20 +60,21 @@ export async function processShopifyOrderWebhook(config: ApiConfig, shop: string
     for (const line of order.lines) {
       const identity = { scopeKey: connection.scopeKey, shop, orderId: order.orderId, lineId: line.id, variantId: line.variantId };
       const historical = await getShopifyOrderRecord(config, connection.scopeKey, shop, order.orderId, line.id);
-      if (historical) assertShopifyOrderIdentity(historical, identity);
-      const listing = byVariant.get(line.variantId);
-      if (!historical) {
-        if (topic === "orders/paid") {
-          if (!listing || line.quantity === 0) continue;
-          await recordShopifyPaidLine(config, { ...identity, lotId: listing.lotId,
-            quantity: line.quantity, cancelled: false, paidAt: order.paidAt, unitPrice: line.unitPrice });
-        } else {
-          // Keep cancellation identity even after unlink; delayed payment must not bind to a later lot.
-          await recordShopifyPaidLine(config, { ...identity, lotId: listing?.lotId ?? null,
-            quantity: line.quantity, cancelled: true, paidAt: order.paidAt, unitPrice: line.unitPrice });
-        }
+      if (historical) {
+        assertShopifyOrderIdentity(historical, identity);
+      } else {
+        const listing = byVariant.get(line.variantId);
+        if (!cancelled && (!listing || line.quantity === 0)) continue;
+        // Cancellation records retain identity after unlink; delayed payment cannot bind to a later lot.
+        const assignment = listing
+          ? { lotId: listing.lotId, cancelled }
+          : { lotId: null, cancelled: true as const };
+        await recordShopifyPaidLine(config, {
+          ...identity, ...assignment, quantity: line.quantity,
+          paidAt: order.paidAt, unitPrice: line.unitPrice
+        });
       }
-      if (topic === "orders/cancelled") await cancelShopifyOrderLine(config, connection.scopeKey, shop, order.orderId, line.id);
+      if (cancelled) await cancelShopifyOrderLine(config, connection.scopeKey, shop, order.orderId, line.id);
       const persisted = await getShopifyOrderRecord(config, connection.scopeKey, shop, order.orderId, line.id);
       if (!persisted) throw new Error("Shopify order line was not persisted");
       assertShopifyOrderIdentity(persisted, identity);

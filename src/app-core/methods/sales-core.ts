@@ -10,6 +10,7 @@ import type {
 import { translateAppMessage } from "../i18n/index.ts";
 import { toPositiveIntOrNull as normalizeSinglesPurchaseEntryId } from "../shared/singles-normalizers.ts";
 import { getTodayDate, toDateOnly } from "./config-shared.ts";
+import { hasFinancialSaleChange, isImportedSale } from "./sale-revenue-policy.ts";
 
 export interface SaleSaveParams {
   preferredLanguage?: string;
@@ -25,17 +26,19 @@ export interface SaleSaveParams {
   isWhatnotLot?: boolean;
 }
 
+type SaleValidationFailure = {
+  ok: false;
+  color: UiColor;
+  message: string;
+};
+
 export type SaleSaveResult =
   | {
     ok: true;
     sale: Sale;
     editingIndex: number;
   }
-  | {
-    ok: false;
-    color: UiColor;
-    message: string;
-  };
+  | SaleValidationFailure;
 
 function normalizeWholeQuantity(value: unknown): number | null {
   const parsed = Number(value);
@@ -172,7 +175,7 @@ function fail(
   key: Parameters<typeof translateAppMessage>[1],
   params?: Parameters<typeof translateAppMessage>[2],
   color: UiColor = "warning"
-): SaleSaveResult {
+): SaleValidationFailure {
   return {
     ok: false,
     color,
@@ -180,146 +183,134 @@ function fail(
   };
 }
 
+// A validated draft has one inventory model, not a collection of optional flags.
+type SaleContent = {
+  type: Sale["type"];
+  quantity: number;
+  price: number;
+  packsCount: number;
+  singlesPurchaseEntryId?: number;
+  singlesItems?: SinglesSaleLine[];
+  priceIsTotal?: boolean;
+};
+
+type ValidatedContent = { ok: true; content: SaleContent } | SaleValidationFailure;
+
+function validateSinglesStock(params: SaleSaveParams, lines: SinglesSaleLine[]): SaleValidationFailure | null {
+  const previous = getLinkedQuantityMapForSale(params.editingSale);
+  const requested = getLinkedQuantityMapForSinglesLines(lines);
+  for (const [entryId, quantity] of requested) {
+    const entry = getSinglesPurchaseEntryById(params.singlesPurchases, entryId);
+    if (!entry) return fail(params.preferredLanguage, "saleValidationItemUnavailable");
+    const capacity = normalizeWholeQuantity(entry.quantity) ?? 0;
+    const sold = getSinglesSoldQuantityForEntry({
+      entryId, sales: params.sales, singlesSoldCountByPurchaseId: params.singlesSoldCountByPurchaseId
+    });
+    const available = Math.max(0, capacity - sold + (previous.get(entryId) || 0));
+    if (quantity > available) {
+      return fail(params.preferredLanguage, "saleValidationStockExceeded", { count: available });
+    }
+  }
+  return null;
+}
+
+function validateSinglesContent(params: SaleSaveParams): ValidatedContent {
+  const lines = normalizeDraftSinglesSaleLines(params.newSale);
+  if (lines.length === 0) return fail(params.preferredLanguage, "saleValidationSinglesLineRequired");
+  // Normalization already guarantees positive whole quantities and nonnegative prices.
+  if (lines.some(line => !line.singlesPurchaseEntryId && line.price <= 0)) {
+    return fail(params.preferredLanguage, "saleValidationUnlinkedTotalPrice");
+  }
+  const stockFailure = validateSinglesStock(params, lines);
+  if (stockFailure) return stockFailure;
+
+  const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const price = lines.reduce((sum, line) => sum + line.price, 0);
+  const wheel = params.newSale.type === "wheel";
+  return {
+    ok: true,
+    content: {
+      type: wheel ? "wheel" : "pack",
+      quantity,
+      price,
+      packsCount: wheel ? (params.newSale.packsCount ?? 0) : quantity,
+      singlesPurchaseEntryId: lines.length === 1 ? lines[0].singlesPurchaseEntryId : undefined,
+      singlesItems: lines,
+      priceIsTotal: true
+    }
+  };
+}
+
+function validateBulkContent(params: SaleSaveParams): ValidatedContent {
+  const draft = params.newSale;
+  const rtyhPacks = Number(draft.packsCount);
+  const manualRtyh = draft.type === "rtyh";
+  if (manualRtyh && (!Number.isFinite(rtyhPacks) || rtyhPacks <= 0)) {
+    return fail(params.preferredLanguage, "saleValidationRtyhItems");
+  }
+  const quantity = manualRtyh ? 1 : Number(draft.quantity);
+  const price = Number(draft.price);
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return fail(params.preferredLanguage, "saleValidationQuantityPositive");
+  }
+  if (!Number.isFinite(price) || price < 0) {
+    return fail(params.preferredLanguage, "saleValidationPriceNonNegative");
+  }
+  const packCounts = {
+    pack: quantity,
+    box: quantity * params.packsPerBox,
+    wheel: draft.packsCount ?? 0,
+    rtyh: rtyhPacks
+  };
+  return {
+    ok: true,
+    content: {
+      type: draft.type,
+      quantity,
+      price,
+      packsCount: packCounts[draft.type],
+      singlesPurchaseEntryId: undefined,
+      singlesItems: undefined,
+      priceIsTotal: draft.type === "wheel" ? true : params.editingSale?.priceIsTotal
+    }
+  };
+}
+
+function optionalTrimmedText(value: unknown): string | undefined {
+  return typeof value === "string" ? (value.trim() || undefined) : undefined;
+}
+
 export function buildSaleSaveResult(params: SaleSaveParams): SaleSaveResult {
   if (!params.canUsePaidActions) {
     return fail(params.preferredLanguage, "saleValidationPaidActions");
   }
-
   const buyerShipping = Number(params.newSale.buyerShipping);
   if (!Number.isFinite(buyerShipping) || buyerShipping < 0) {
     return fail(params.preferredLanguage, "saleValidationBuyerShipping");
   }
 
-  let editingIndex = -1;
-  if (params.editingSale) {
-    editingIndex = params.sales.findIndex((sale) => sale.id === params.editingSale?.id);
-    if (editingIndex === -1) {
-      return fail(params.preferredLanguage, "saleValidationEditMissing", undefined, "error");
-    }
-  }
-
-  const isSinglesLot = params.currentLotType === "singles";
-  const isManualRtyhSale = !isSinglesLot && params.newSale.type === "rtyh";
-  const rtyhPacks = Number(params.newSale.packsCount);
-  if (isManualRtyhSale && (!Number.isFinite(rtyhPacks) || rtyhPacks <= 0)) {
-    return fail(params.preferredLanguage, "saleValidationRtyhItems");
-  }
-
-  let quantity = Number(params.newSale.quantity);
-  let price = Number(params.newSale.price);
-  let singlesItems: SinglesSaleLine[] | undefined;
-  let selectedSinglesPurchaseEntryId: number | null = null;
-
-  if (isSinglesLot) {
-    singlesItems = normalizeDraftSinglesSaleLines(params.newSale);
-    if (singlesItems.length === 0) {
-      return fail(params.preferredLanguage, "saleValidationSinglesLineRequired");
-    }
-
-    for (const line of singlesItems) {
-      if (!Number.isInteger(line.quantity) || line.quantity <= 0) {
-        return fail(params.preferredLanguage, "saleValidationQuantityWholeNumber");
-      }
-      if (!Number.isFinite(line.price) || line.price < 0) {
-        return fail(params.preferredLanguage, "saleValidationPriceNonNegative");
-      }
-      const lineEntryId = normalizeSinglesPurchaseEntryId(line.singlesPurchaseEntryId);
-      if (!lineEntryId && line.price <= 0) {
-        return fail(params.preferredLanguage, "saleValidationUnlinkedTotalPrice");
-      }
-    }
-
-    const previousLinkedQuantities = getLinkedQuantityMapForSale(params.editingSale);
-    const requestedQuantities = getLinkedQuantityMapForSinglesLines(singlesItems);
-    for (const [entryId, requestedQuantity] of requestedQuantities.entries()) {
-      const selectedEntry = getSinglesPurchaseEntryById(params.singlesPurchases, entryId);
-      if (!selectedEntry) {
-        return fail(params.preferredLanguage, "saleValidationItemUnavailable");
-      }
-      const totalQuantity = normalizeWholeQuantity(selectedEntry.quantity) ?? 0;
-      const soldQuantity = getSinglesSoldQuantityForEntry({
-        entryId,
-        sales: params.sales,
-        singlesSoldCountByPurchaseId: params.singlesSoldCountByPurchaseId
-      });
-      const releasedQuantity = previousLinkedQuantities.get(entryId) || 0;
-      const maxAllowed = Math.max(0, totalQuantity - soldQuantity + releasedQuantity);
-      if (requestedQuantity > maxAllowed) {
-        return fail(params.preferredLanguage, "saleValidationStockExceeded", { count: maxAllowed });
-      }
-    }
-
-    quantity = singlesItems.reduce((sum, line) => sum + line.quantity, 0);
-    price = singlesItems.reduce((sum, line) => sum + line.price, 0);
-    const uniqueLinkedIds = new Set(
-      singlesItems
-        .map((line) => normalizeSinglesPurchaseEntryId(line.singlesPurchaseEntryId))
-        .filter((entryId): entryId is number => entryId != null)
-    );
-    selectedSinglesPurchaseEntryId = uniqueLinkedIds.size === 1 && singlesItems.length === 1
-      ? (uniqueLinkedIds.values().next().value as number)
-      : null;
-  } else {
-    if (isManualRtyhSale) {
-      quantity = 1;
-    }
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      return fail(params.preferredLanguage, "saleValidationQuantityPositive");
-    }
-    if (!Number.isFinite(price) || price < 0) {
-      return fail(params.preferredLanguage, "saleValidationPriceNonNegative");
-    }
-  }
-
-  const normalizedSaleType = isSinglesLot && params.newSale.type !== "wheel" ? "pack" : params.newSale.type;
-  let packsCount: number;
-  if (normalizedSaleType === "pack") {
-    packsCount = quantity;
-  } else if (normalizedSaleType === "box") {
-    packsCount = quantity * params.packsPerBox;
-  } else if (normalizedSaleType === "wheel") {
-    packsCount = params.newSale.packsCount ?? 0;
-  } else {
-    packsCount = rtyhPacks;
-  }
-
-  const normalizedSaleDate = toDateOnly(params.newSale.date) ?? params.todayDate ?? getTodayDate();
-  const memo = typeof params.newSale.memo === "string" ? params.newSale.memo.trim() : "";
-  const customer = typeof params.newSale.customer === "string" ? params.newSale.customer.trim() : "";
-  const sale: Sale = {
-    ...params.editingSale,
-    id: params.editingSale ? params.editingSale.id : Date.now(),
-    type: normalizedSaleType,
-    quantity,
-    packsCount: packsCount || 0,
-    singlesPurchaseEntryId: isSinglesLot ? (selectedSinglesPurchaseEntryId ?? undefined) : undefined,
-    singlesItems: isSinglesLot ? singlesItems : undefined,
-    price,
-    priceIsTotal: isSinglesLot || normalizedSaleType === "wheel" ? true : params.editingSale?.priceIsTotal,
-    customer: customer || undefined,
-    memo: memo || undefined,
-    buyerShipping,
-    date: normalizedSaleDate,
-    createdAt: params.editingSale?.createdAt ?? new Date().toISOString(),
-    wasWhatnotSale: params.editingSale ? params.editingSale.wasWhatnotSale : Boolean(params.isWhatnotLot)
-  };
-
   const previous = params.editingSale;
-  const isImportedSale = Boolean(previous?.externalProvider || previous?.externalSaleId || previous?.externalOrderId
-    || previous?.externalTransactionRefs?.length);
-  if (previous && (
-    previous.price !== sale.price || previous.quantity !== sale.quantity
-    || previous.buyerShipping !== sale.buyerShipping || previous.type !== sale.type
-    || previous.date !== sale.date
-    || (previous.type !== "wheel" && Boolean(previous.priceIsTotal) !== Boolean(sale.priceIsTotal))
-  ) && !isImportedSale) {
-    // Keep settled revenue for descriptive edits; recompute after financial changes.
+  const editingIndex = previous ? params.sales.findIndex(sale => sale.id === previous.id) : -1;
+  if (previous && editingIndex === -1) {
+    return fail(params.preferredLanguage, "saleValidationEditMissing", undefined, "error");
+  }
+  const validated = params.currentLotType === "singles" ? validateSinglesContent(params) : validateBulkContent(params);
+  if (!validated.ok) return validated;
+
+  const sale: Sale = {
+    ...previous,
+    ...validated.content,
+    id: previous ? previous.id : Date.now(),
+    packsCount: validated.content.packsCount || 0,
+    customer: optionalTrimmedText(params.newSale.customer),
+    memo: optionalTrimmedText(params.newSale.memo),
+    buyerShipping,
+    date: toDateOnly(params.newSale.date) ?? params.todayDate ?? getTodayDate(),
+    createdAt: previous?.createdAt ?? new Date().toISOString(),
+    wasWhatnotSale: previous ? previous.wasWhatnotSale : Boolean(params.isWhatnotLot)
+  };
+  if (previous && !isImportedSale(previous) && hasFinancialSaleChange(previous, sale)) {
     delete sale.netRevenue;
   }
-
-  return {
-    ok: true,
-    sale,
-    editingIndex
-  };
+  return { ok: true, sale, editingIndex };
 }

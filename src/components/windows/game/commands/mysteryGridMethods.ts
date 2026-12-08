@@ -8,7 +8,6 @@ import {
   createMysteryGridRevealPlan,
   getMysteryGridOutcomeCount,
   pickUnrevealedMysteryGridCellIndex,
-  resolveMysteryGridSlotIndex,
   type MysteryGridCellState
 } from "../../../../app-core/shared/game-domain.ts";
 import { getWheelDisplayConfig } from "../coordinator/gameComputedShared.ts";
@@ -229,8 +228,7 @@ export const mysteryGridMethods = {
     const unrevealedCells = cells.filter((cell) => !cell.revealed);
     if (!unrevealedCells.length || targetCellIndex < 0) return;
     const reducedMotion = shouldReduceMotion(context);
-    const steps = reducedMotion ? [targetCellIndex] : Array.from({ length: 18 }, (_, index) => {
-      const progress = index / 17;
+    const steps = reducedMotion ? [targetCellIndex] : Array.from(Array(18).keys(), index => {
       const randomCell = unrevealedCells[Math.floor(Math.random() * unrevealedCells.length)];
       return index === 17 ? targetCellIndex : (randomCell?.index ?? targetCellIndex);
     });

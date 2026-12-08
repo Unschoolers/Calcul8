@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "./shared/recoverable-error.ts";
 import type {
     LivePricingHydrationContext,
     SalesFreshnessContext
@@ -69,6 +70,16 @@ function queueCurrentLotSalesFreshnessCheckAfterTabSettle(
   pendingTabSalesFreshnessTimeouts.set(context as object, timeoutId);
 }
 
+function persistPreference(key: string, value: () => string | null): void {
+  try {
+    const serialized = value();
+    if (serialized === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, serialized);
+  } catch (error) {
+    reportRecoverableError("preferences.write", error);
+  }
+}
+
 export const appWatch: AppWatchObject = {
   isAuthSessionResolving(resolving: boolean) {
     if (resolving || !this.isGoogleSignedIn || isDevNoLoginRoute()) return;
@@ -112,16 +123,7 @@ export const appWatch: AppWatchObject = {
   },
 
   preferredLanguage(newValue) {
-    try {
-      const normalized = String(newValue || "").trim();
-      if (normalized) {
-        localStorage.setItem(STORAGE_KEYS.LANGUAGE, normalized);
-      } else {
-        localStorage.removeItem(STORAGE_KEYS.LANGUAGE);
-      }
-    } catch {
-      // Ignore storage errors (private mode/quota restrictions).
-    }
+    persistPreference(STORAGE_KEYS.LANGUAGE, () => String(newValue || "").trim() || null);
 
     if (this.currentTab === "sales") {
       this.$nextTick(() => this.initSalesChart());
@@ -136,11 +138,7 @@ export const appWatch: AppWatchObject = {
 
   currentTab(newTab) {
     hydrateMissingWhatnotScopeSales(this);
-    try {
-      localStorage.setItem(STORAGE_KEYS.LAST_TAB, newTab);
-    } catch {
-      // Ignore storage errors (private mode/quota restrictions).
-    }
+    persistPreference(STORAGE_KEYS.LAST_TAB, () => newTab);
 
     this.speedDialOpenSales = false;
     cancelQueuedTabSalesFreshnessCheck(this);
@@ -188,11 +186,7 @@ export const appWatch: AppWatchObject = {
   },
 
   purchaseUiMode(newMode) {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PURCHASE_UI_MODE, newMode);
-    } catch {
-      // Ignore storage errors (private mode/quota restrictions).
-    }
+    persistPreference(STORAGE_KEYS.PURCHASE_UI_MODE, () => newMode);
 
     if (newMode === "simple" && this.costInputMode !== "total") {
       this.costInputMode = "total";
@@ -270,8 +264,8 @@ export const appWatch: AppWatchObject = {
         url.searchParams.delete("whatnotScope");
         url.searchParams.delete("whatnotMessage");
         window.history.replaceState({}, document.title, url.toString());
-      } catch {
-        // Ignore URL cleanup failures.
+      } catch (error) {
+        reportRecoverableError("whatnot.oauth.url-cleanup", error);
       }
       this.whatnotCallbackStatus = null;
       this.whatnotCallbackMessage = "";
@@ -357,11 +351,7 @@ export const appWatch: AppWatchObject = {
   },
 
   portfolioLotTypeFilter(newValue) {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PORTFOLIO_FILTER_TYPE, newValue);
-    } catch {
-      // Ignore storage errors (private mode/quota restrictions).
-    }
+    persistPreference(STORAGE_KEYS.PORTFOLIO_FILTER_TYPE, () => newValue);
 
     if (this.currentTab === "portfolio") {
       this.$nextTick(() => this.initPortfolioChart());
@@ -369,11 +359,7 @@ export const appWatch: AppWatchObject = {
   },
 
   portfolioDashboardPreset(newValue) {
-    try {
-      localStorage.setItem(STORAGE_KEYS.PORTFOLIO_DASHBOARD_PRESET, newValue);
-    } catch {
-      // Ignore storage errors (private mode/quota restrictions).
-    }
+    persistPreference(STORAGE_KEYS.PORTFOLIO_DASHBOARD_PRESET, () => newValue);
 
     if (this.currentTab === "portfolio") {
       this.$nextTick(() => this.initPortfolioChart());
@@ -382,14 +368,7 @@ export const appWatch: AppWatchObject = {
 
   portfolioLotFilterIds: {
     handler() {
-      try {
-        localStorage.setItem(
-          STORAGE_KEYS.PORTFOLIO_FILTER_IDS,
-          JSON.stringify(this.portfolioLotFilterIds)
-        );
-      } catch {
-        // Ignore storage errors (private mode/quota restrictions).
-      }
+      persistPreference(STORAGE_KEYS.PORTFOLIO_FILTER_IDS, () => JSON.stringify(this.portfolioLotFilterIds));
 
       if (this.currentTab === "portfolio") {
         this.$nextTick(() => this.initPortfolioChart());

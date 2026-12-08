@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import type { GameBroadcastContext } from "../../../context/game.ts";
 import { fetchAuthenticatedApiResponse } from "../common/shared.ts";
 import { normalizeSyncGameSessionDto } from "../sync/sync-contracts.ts";
@@ -26,8 +27,8 @@ export async function broadcastWheelSession(app: GameBroadcastContext): Promise<
       },
       { expireAuthOn401: false }
     );
-  } catch {
-    // best-effort — ignore broadcast errors
+  } catch (error) {
+    reportRecoverableError("spectator.wheel.broadcast", error);
   }
 }
 

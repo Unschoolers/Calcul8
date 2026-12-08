@@ -54,7 +54,7 @@ export async function fetchWhatnotJson(
     return { ok: false };
   }
 
-  let body: unknown = null;
+  let body: unknown;
   try {
     body = await response.json();
   } catch (error) {

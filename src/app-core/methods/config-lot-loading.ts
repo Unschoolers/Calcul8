@@ -76,6 +76,30 @@ export type LotHydrationTarget = SinglesCsvImportStateTarget & {
   targetProfitPercent?: number;
 };
 
+function hydrateStoredPurchaseFields(lot: Lot): Pick<HydratedLotState, "boxPriceCost" | "boxesPurchased" | "packsPerBox" | "costInputMode" | "exchangeRate" | "purchaseShippingCost" | "purchaseTaxPercent" | "includeTax" | "spotPrice" | "boxPriceSell" | "packPrice"> {
+  return {
+    boxPriceCost: lot.boxPriceCost ?? DEFAULT_VALUES.BOX_PRICE,
+    boxesPurchased: lot.boxesPurchased ?? DEFAULT_VALUES.BOXES_PURCHASED,
+    packsPerBox: lot.packsPerBox ?? DEFAULT_VALUES.PACKS_PER_BOX,
+    costInputMode: lot.costInputMode ?? "perBox",
+    exchangeRate: lot.exchangeRate ?? DEFAULT_VALUES.EXCHANGE_RATE,
+    purchaseShippingCost: lot.purchaseShippingCost ?? DEFAULT_VALUES.PURCHASE_SHIPPING_COST,
+    purchaseTaxPercent: lot.purchaseTaxPercent ?? DEFAULT_VALUES.PURCHASE_TAX_RATE_PERCENT,
+    includeTax: lot.includeTax ?? true,
+    spotPrice: lot.spotPrice ?? DEFAULT_VALUES.SPOT_PRICE,
+    boxPriceSell: lot.boxPriceSell ?? DEFAULT_VALUES.BOX_PRICE_SELL,
+    packPrice: lot.packPrice ?? DEFAULT_VALUES.PACK_PRICE,
+  };
+}
+
+function hydrateEffectivePricingFields(pricingLot: Lot): Pick<HydratedLotState, "spotsPerBox" | "sellingTaxPercent" | "sellingShippingPerOrder"> {
+  return {
+    spotsPerBox: pricingLot.spotsPerBox ?? DEFAULT_VALUES.SPOTS_PER_BOX,
+    sellingTaxPercent: pricingLot.sellingTaxPercent ?? DEFAULT_VALUES.SELLING_TAX_RATE_PERCENT,
+    sellingShippingPerOrder: pricingLot.sellingShippingPerOrder ?? DEFAULT_VALUES.SELLING_SHIPPING_PER_ORDER,
+  };
+}
+
 export function buildHydratedLotState(
   lot: Lot,
   options: {
@@ -100,14 +124,10 @@ export function buildHydratedLotState(
     whatnotVertical: normalizeWhatnotVertical(lot.whatnotVertical),
     newLotType: normalizedLotType,
     newLotCatalogSource: normalizedLotCatalogSource,
-    boxPriceCost: lot.boxPriceCost ?? DEFAULT_VALUES.BOX_PRICE,
-    boxesPurchased: lot.boxesPurchased ?? DEFAULT_VALUES.BOXES_PURCHASED,
-    packsPerBox: lot.packsPerBox ?? DEFAULT_VALUES.PACKS_PER_BOX,
-    spotsPerBox: pricingLot.spotsPerBox ?? DEFAULT_VALUES.SPOTS_PER_BOX,
-    costInputMode: lot.costInputMode ?? "perBox",
+    ...hydrateStoredPurchaseFields(lot),
+    ...hydrateEffectivePricingFields(pricingLot),
     currency,
     sellingCurrency: pricingLot.sellingCurrency === "USD" ? "USD" : "CAD",
-    exchangeRate: lot.exchangeRate ?? DEFAULT_VALUES.EXCHANGE_RATE,
     purchaseDate: resolveLotBusinessDate({
       purchaseDate: lot.purchaseDate,
       createdAt: lot.createdAt,
@@ -115,21 +135,13 @@ export function buildHydratedLotState(
       fallbackDate: options.todayDate
     }) ?? options.todayDate,
     expectedReceiptDate: normalizeExpectedReceiptDate(lot.expectedReceiptDate),
-    purchaseShippingCost: lot.purchaseShippingCost ?? DEFAULT_VALUES.PURCHASE_SHIPPING_COST,
-    purchaseTaxPercent: lot.purchaseTaxPercent ?? DEFAULT_VALUES.PURCHASE_TAX_RATE_PERCENT,
-    sellingTaxPercent: pricingLot.sellingTaxPercent ?? DEFAULT_VALUES.SELLING_TAX_RATE_PERCENT,
-    sellingShippingPerOrder: pricingLot.sellingShippingPerOrder ?? DEFAULT_VALUES.SELLING_SHIPPING_PER_ORDER,
     feeProfilePreset: feeProfile.feeProfilePreset,
     platformFeePercent: feeProfile.platformFeePercent,
     additionalFeePercent: feeProfile.additionalFeePercent,
     additionalFeeAppliesTo: feeProfile.additionalFeeAppliesTo,
     fixedFeePerOrder: feeProfile.fixedFeePerOrder,
-    includeTax: lot.includeTax ?? true,
     externalSku: typeof lot.externalSku === "string" ? lot.externalSku.trim() : "",
     shopifyEnabled: lot.shopifyEnabled === true,
-    spotPrice: lot.spotPrice ?? DEFAULT_VALUES.SPOT_PRICE,
-    boxPriceSell: lot.boxPriceSell ?? DEFAULT_VALUES.BOX_PRICE_SELL,
-    packPrice: lot.packPrice ?? DEFAULT_VALUES.PACK_PRICE,
     singlesPurchases: normalizedLotType === "singles"
       ? normalizeSinglesPurchaseEntries(
         lot.singlesPurchases,

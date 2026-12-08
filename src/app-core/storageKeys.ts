@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "./shared/recoverable-error.ts";
 export const STORAGE_KEYS = {
   LAST_TAB: "whatfees_last_tab",
   THEME: "whatfees_theme",
@@ -110,8 +111,8 @@ export function clearScopedSalesStorage(scope: AppStorageScope = { scopeType: "p
         localStorage.removeItem(key);
       }
     }
-  } catch {
-    // Ignore storage enumeration failures.
+  } catch (error) {
+    reportRecoverableError("storage.sales.clear-scope", error);
   }
 }
 
@@ -131,8 +132,8 @@ export function clearScopedSyncDataStorage(scope: AppStorageScope = { scopeType:
     for (const key of keys) {
       localStorage.removeItem(key);
     }
-  } catch {
-    // Ignore storage failures; the subsequent forced pull still refreshes memory.
+  } catch (error) {
+    reportRecoverableError("storage.sync.clear-scope", error);
   }
 
   clearScopedSalesStorage(scope);
@@ -217,7 +218,7 @@ export function readStorage(newKey: string): string | null {
 export function removeStorage(newKey: string): void {
   try {
     localStorage.removeItem(newKey);
-  } catch {
-    // Ignore storage failures.
+  } catch (error) {
+    reportRecoverableError("storage.remove", error);
   }
 }

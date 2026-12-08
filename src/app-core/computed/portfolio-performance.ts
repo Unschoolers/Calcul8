@@ -71,35 +71,37 @@ export function getPortfolioLotPrimaryProfit(row: PortfolioLotPerformanceRow): P
   };
 }
 
+function inventoryProgress(row: PortfolioLotPerformanceRow): number {
+  const total = Number(row.totalPacks ?? 0);
+  return total > 0 ? Number(row.soldPacks ?? 0) / total : Number(row.salesCount ?? 0);
+}
+
+function riskValue(row: PortfolioLotPerformanceRow): number {
+  return Math.max(0, -Number(row.totalProfit ?? 0));
+}
+
+function profitValue(row: PortfolioLotPerformanceRow): number {
+  return Number(row.totalProfit ?? row.realizedProfit ?? row.forecastProfitAverage ?? 0);
+}
+
+const lotComparators: Record<Exclude<PortfolioLotPerformanceSortKey, "source">, (left: PortfolioLotPerformanceRow, right: PortfolioLotPerformanceRow) => number> = {
+  name: (left, right) => compareText(left.lotName, right.lotName),
+  status: (left, right) => compareNumbers(inventoryProgress(left), inventoryProgress(right)),
+  soldMargin: (left, right) => compareNumbers(left.realizedMarginPercent, right.realizedMarginPercent),
+  risk: (left, right) => compareNumbers(riskValue(left), riskValue(right)),
+  profit: (left, right) => compareNumbers(profitValue(left), profitValue(right))
+};
+
 export function sortPortfolioLotPerformanceRows<T extends PortfolioLotPerformanceRow>(
   rows: T[],
   key: PortfolioLotPerformanceSortKey,
   direction: PortfolioSortDirection
 ): T[] {
   if (key === "source") return [...rows];
-  return [...rows].sort((left, right) => {
-    let result = 0;
-    if (key === "name") result = compareText(left.lotName, right.lotName);
-    else if (key === "status") {
-      const leftTotal = Number(left.totalPacks ?? 0);
-      const rightTotal = Number(right.totalPacks ?? 0);
-      const leftRatio = leftTotal > 0 ? Number(left.soldPacks ?? 0) / leftTotal : Number(left.salesCount ?? 0);
-      const rightRatio = rightTotal > 0 ? Number(right.soldPacks ?? 0) / rightTotal : Number(right.salesCount ?? 0);
-      result = compareNumbers(leftRatio, rightRatio);
-    } else if (key === "soldMargin") result = compareNumbers(left.realizedMarginPercent, right.realizedMarginPercent);
-    else if (key === "risk") {
-      result = compareNumbers(
-        Math.max(0, -Number(left.totalProfit ?? 0)),
-        Math.max(0, -Number(right.totalProfit ?? 0))
-      );
-    } else if (key === "profit") {
-      result = compareNumbers(
-        Number(left.totalProfit ?? left.realizedProfit ?? left.forecastProfitAverage ?? 0),
-        Number(right.totalProfit ?? right.realizedProfit ?? right.forecastProfitAverage ?? 0)
-      );
-    }
-    return applySortDirection(result || compareText(left.lotName, right.lotName), direction);
-  });
+  const compare = lotComparators[key];
+  return [...rows].sort((left, right) =>
+    applySortDirection(compare(left, right) || compareText(left.lotName, right.lotName), direction)
+  );
 }
 
 export function sortCustomerPerformanceRows(

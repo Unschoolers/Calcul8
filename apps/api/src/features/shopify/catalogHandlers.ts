@@ -1,3 +1,5 @@
+import { reportRecoverableError } from "../../lib/recoverable-error";
+import { omitFields } from "../../shared/omit-fields";
 import type { HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { HttpError, resolveUserId } from "../../lib/auth";
 import { executeHttpHandler, jsonResponse } from "../../lib/http";
@@ -80,8 +82,7 @@ export async function shopifyProductListing(request: HttpRequest, context: Invoc
         ...(managerRequest || (typeof mapping.version === "string" && mapping.version)
           ? { bindingVersion: mapping.version ?? null } : {}),
         ...(managerRequest ? { shop: connection.shop, generation: connection.generation ?? 0, ...await pending() } : {}) });
-      const { productStatus: _storedProductStatus, lastMutationFingerprint: _storedMutationFingerprint, price: _storedPrice, currency: _storedCurrency, observedAt: _storedObservedAt, availableLocations: _storedLocations, ...mappingWithoutStoredStatus } = mapping as ShopifyListing & { productStatus?: unknown };
-      void _storedProductStatus; void _storedMutationFingerprint;
+      const mappingWithoutStoredStatus = omitFields(mapping, ["productStatus", "lastMutationFingerprint", "price", "currency", "observedAt", "availableLocations"]);
       let listing = mapping.lifecycle === "unlinked" ? null : { ...mappingWithoutStoredStatus, mode: mapping.mode ?? "managed" };
       if (mapping.variantId && isActiveShopifyListing(mapping)) {
         try {
@@ -99,7 +100,10 @@ export async function shopifyProductListing(request: HttpRequest, context: Invoc
               ...(mapping.inventoryItemId === variant.inventoryItemId && isShopifyProductStatus(variant.productStatus)
                 ? { productStatus: variant.productStatus } : {}) };
           }
-        } catch { /* Keep the persisted IDs as a useful fallback when Shopify is unavailable. */ }
+        } catch (error) {
+          reportRecoverableError("shopify.catalog.read-variant", error);
+          // Keep persisted IDs when Shopify is unavailable; do not claim a fresh observation.
+        }
       }
       const currentConnection = await getShopifyConnection(config, scope.partitionKey);
       if (currentConnection?.shop !== connection.shop || (currentConnection.generation ?? 0) !== (connection.generation ?? 0)) {

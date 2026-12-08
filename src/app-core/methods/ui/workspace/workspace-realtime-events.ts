@@ -130,12 +130,11 @@ function handleWheelSessionUpdatedEvent(app: WorkspaceRealtimeContext, data: unk
     return;
   }
 
-  const {
-    wheelConfigs: _normalizedConfigs,
-    activeWheelConfigId: _normalizedConfigId,
-    wheelSkippedDeductions: _legacyPendingIssues,
-    ...sessionState
-  } = session;
+  const sessionState = { ...session };
+  // Configuration selection is authoritative above; legacy deductions are not restored.
+  for (const field of ["wheelConfigs", "activeWheelConfigId", "wheelSkippedDeductions"]) {
+    Reflect.deleteProperty(sessionState, field);
+  }
   Object.assign(app, sessionState, {
     wheelSessionUpdatedAt: incomingUpdatedAt > 0 ? incomingUpdatedAt : Date.now(),
     wheelPreviewSpinCounts: [],

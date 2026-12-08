@@ -169,12 +169,10 @@ export const WheelTierCard = defineComponent({
       editorDraft: WheelTier | null;
       tier: WheelTier;
     }): void {
-      if (this.editorDraft) {
-        Object.assign(this.tier, this.editorDraft);
-      }
+      const committed = this.editorDraft != null && this.game.commands.commitTierDraft(this.tier.id, this.editorDraft);
       this.editorOpen = false;
       this.editorDraft = null;
-      if (this.game.view.canApplyWheelConfig) this.game.commands.applyWheelConfig();
+      if (committed && this.game.view.canApplyWheelConfig) this.game.commands.applyWheelConfig();
     },
     deleteTierAndClose(this: { game: GameController } & {
       editorOpen: boolean;

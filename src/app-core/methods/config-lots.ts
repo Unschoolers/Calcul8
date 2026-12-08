@@ -19,8 +19,7 @@ import {
 } from "./config-live-pricing.ts";
 import {
   createNewLotRecord,
-  normalizeSelectedLotId,
-  validateRenameLotName
+  normalizeSelectedLotId
 } from "./config-lot-crud.ts";
 import { deleteCurrentLotWithPersistence } from "./config-lot-delete.ts";
 import { configLotEditMethods } from "./config-lot-edit.ts";

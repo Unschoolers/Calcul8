@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../../app-core/shared/recoverable-error.ts";
 export type GameSessionStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export type GameSessionCodec<T> = {
@@ -40,7 +41,7 @@ export function removeGameSession(
 ): void {
   try {
     storage.removeItem(key);
-  } catch {
-    // Local play should continue when browser storage is unavailable.
+  } catch (error) {
+    reportRecoverableError("game.session.remove", error);
   }
 }

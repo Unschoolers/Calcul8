@@ -41,7 +41,7 @@ function fallbackCopyToClipboard(text: string): boolean {
   textarea.focus();
   textarea.select();
 
-  let success = false;
+  let success: boolean;
   try {
     success = document.execCommand("copy");
   } catch {

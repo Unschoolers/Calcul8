@@ -1,3 +1,4 @@
+import { omitFields } from "../../shared/omit-fields";
 import type { ApiConfig } from "../../types";
 import type { ShopifyListingStore } from "../../features/shopify/listingService";
 import type { ShopifyManagerListing } from "../../shared/shopify-product-manager";
@@ -9,8 +10,8 @@ type ListingDocument = ShopifyManagerListing & { id: string; userId: string; doc
 export function createShopifyListingStore(config: ApiConfig): ShopifyListingStore & { list(scopeKey: string): Promise<ShopifyManagerListing[]> } {
   const { entitlements } = getContainers(config);
   const strip = (resource: ListingDocument): ShopifyManagerListing => {
-    const { id: _id, userId: _userId, docType: _docType, _etag, ...listing } = resource;
-    return { ...listing, version: _etag };
+    const listing = omitFields(resource, ["id", "userId", "docType", "_etag"]);
+    return { ...listing, version: resource._etag };
   };
   return {
     async get(scopeKey, lotId) {
@@ -27,7 +28,7 @@ export function createShopifyListingStore(config: ApiConfig): ShopifyListingStor
           { accessCondition: { type: "IfMatch", condition: version } }));
         else await withCosmosRetry(() => entitlements.items.create(document));
       } catch (error) {
-        if (isConflictError(error) || isPreconditionFailedError(error)) throw new Error("Shopify listing changed; retry reconciliation");
+        if (isConflictError(error) || isPreconditionFailedError(error)) throw new Error("Shopify listing changed; retry reconciliation", { cause: error });
         throw error;
       }
       const { resource } = await withCosmosRetry(() => entitlements.item(document.id, listing.scopeKey).read<ListingDocument>());

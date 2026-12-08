@@ -10,6 +10,33 @@ import { normalizeSinglesPurchaseEntries } from "../methods/config-lots-state.ts
 import { normalizeWhatnotVertical } from "../../domain/whatnot-fees.ts";
 import { normalizeExpectedReceiptDate } from "../../shared/lot-receipt.ts";
 
+const storedLotDefaults = {
+  boxPriceCost: DEFAULT_VALUES.BOX_PRICE,
+  boxesPurchased: DEFAULT_VALUES.BOXES_PURCHASED,
+  packsPerBox: DEFAULT_VALUES.PACKS_PER_BOX,
+  spotsPerBox: DEFAULT_VALUES.SPOTS_PER_BOX,
+  costInputMode: "perBox",
+  sellingCurrency: "CAD",
+  exchangeRate: DEFAULT_VALUES.EXCHANGE_RATE,
+  purchaseShippingCost: DEFAULT_VALUES.PURCHASE_SHIPPING_COST,
+  sellingShippingPerOrder: DEFAULT_VALUES.SELLING_SHIPPING_PER_ORDER,
+  includeTax: true,
+  spotPrice: DEFAULT_VALUES.SPOT_PRICE,
+  boxPriceSell: DEFAULT_VALUES.BOX_PRICE_SELL,
+  packPrice: DEFAULT_VALUES.PACK_PRICE,
+  purchaseTaxPercent: DEFAULT_VALUES.PURCHASE_TAX_RATE_PERCENT,
+  sellingTaxPercent: DEFAULT_VALUES.SELLING_TAX_RATE_PERCENT
+} satisfies Partial<Lot>;
+
+// Apply only missing values; false and zero are legitimate saved choices.
+function applyStoredLotDefaults(lot: Lot): Lot {
+  const result = { ...lot };
+  for (const key of Object.keys(storedLotDefaults) as Array<keyof typeof storedLotDefaults>) {
+    if (result[key] == null) Object.assign(result, { [key]: storedLotDefaults[key] });
+  }
+  return result;
+}
+
 export function normalizeStoredLot(lot: Lot, todayDate: string): Lot {
   const lotType = getLotType(lot);
   const normalizedSinglesCatalogSource = lotType === "singles"
@@ -18,32 +45,19 @@ export function normalizeStoredLot(lot: Lot, todayDate: string): Lot {
   const normalizedCurrency = lot.currency === "USD" ? "USD" : "CAD";
   const feeProfile = resolveStoredFeeProfile(lot);
   return {
-    ...lot,
+    ...applyStoredLotDefaults(lot),
     image: normalizeSyncLotImage(lot.image),
     whatnotVertical: normalizeWhatnotVertical(lot.whatnotVertical),
     isComplete: lot.isComplete === true,
     lotType,
-    boxPriceCost: lot.boxPriceCost ?? DEFAULT_VALUES.BOX_PRICE,
-    boxesPurchased: lot.boxesPurchased ?? DEFAULT_VALUES.BOXES_PURCHASED,
-    packsPerBox: lot.packsPerBox ?? DEFAULT_VALUES.PACKS_PER_BOX,
-    spotsPerBox: lot.spotsPerBox ?? DEFAULT_VALUES.SPOTS_PER_BOX,
-    costInputMode: lot.costInputMode ?? "perBox",
     currency: normalizedCurrency,
-    sellingCurrency: lot.sellingCurrency ?? "CAD",
-    exchangeRate: lot.exchangeRate ?? DEFAULT_VALUES.EXCHANGE_RATE,
-    purchaseShippingCost: lot.purchaseShippingCost ?? DEFAULT_VALUES.PURCHASE_SHIPPING_COST,
-    sellingShippingPerOrder: lot.sellingShippingPerOrder ?? DEFAULT_VALUES.SELLING_SHIPPING_PER_ORDER,
     feeProfilePreset: feeProfile.feeProfilePreset,
     platformFeePercent: feeProfile.platformFeePercent,
     additionalFeePercent: feeProfile.additionalFeePercent,
     additionalFeeAppliesTo: feeProfile.additionalFeeAppliesTo,
     fixedFeePerOrder: feeProfile.fixedFeePerOrder,
-    includeTax: lot.includeTax ?? true,
     externalSku: typeof lot.externalSku === "string" ? lot.externalSku.trim() : "",
     shopifyEnabled: lot.shopifyEnabled === true,
-    spotPrice: lot.spotPrice ?? DEFAULT_VALUES.SPOT_PRICE,
-    boxPriceSell: lot.boxPriceSell ?? DEFAULT_VALUES.BOX_PRICE_SELL,
-    packPrice: lot.packPrice ?? DEFAULT_VALUES.PACK_PRICE,
     targetProfitPercent: Number.isFinite(Number(lot.targetProfitPercent))
       ? Math.max(0, Number(lot.targetProfitPercent))
       : 0,
@@ -67,8 +81,6 @@ export function normalizeStoredLot(lot: Lot, todayDate: string): Lot {
       purchaseDate: lot.purchaseDate,
       lotId: lot.id,
       fallbackDate: todayDate
-    }) ?? todayDate,
-    purchaseTaxPercent: lot.purchaseTaxPercent ?? DEFAULT_VALUES.PURCHASE_TAX_RATE_PERCENT,
-    sellingTaxPercent: lot.sellingTaxPercent ?? DEFAULT_VALUES.SELLING_TAX_RATE_PERCENT
+    }) ?? todayDate
   };
 }

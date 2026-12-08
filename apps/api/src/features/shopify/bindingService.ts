@@ -38,6 +38,82 @@ async function saveWithVersionCheck(input: BindingServiceInput, listing: Shopify
   }
 }
 
+type BindingPlan =
+  | { kind: "update"; listing: ShopifyListing }
+  | { kind: "resolve-variant"; variantId: string; locationId: string; verifyIdentity: ShopifyListing | null };
+
+type BindingState = "absent" | "foreign" | "unlinked" | "linked" | "managed";
+
+function bindingState(current: ShopifyListing | null, shop: string): BindingState {
+  if (!current) return "absent";
+  if (current.shop !== shop) return "foreign";
+  if (!isActiveShopifyListing(current)) return "unlinked";
+  return current.mode === "linked" ? "linked" : "managed";
+}
+
+function variantPlan(request: BindingMutation, current: ShopifyListing | null): BindingPlan {
+  const verifyIdentity = request.action === "location" ? current : null;
+  const variantId = verifyIdentity ? verifyIdentity.variantId : request.variantId;
+  if (!variantId || !request.locationId) throw new HttpError(400, "Choose a Shopify product and inventory location");
+  return { kind: "resolve-variant", variantId, locationId: request.locationId, verifyIdentity };
+}
+
+function planLink(state: BindingState, current: ShopifyListing | null, request: BindingMutation): BindingPlan {
+  if (state === "managed") throw conflict("Transfer Shopify management before linking this product");
+  if (state !== "linked") return variantPlan(request, null);
+  if (current!.variantId !== request.variantId || current!.locationId !== request.locationId) {
+    throw conflict("This lot already has a Shopify link; use replace or location correction");
+  }
+  return { kind: "update", listing: current! };
+}
+
+const managedCorrection: Partial<Record<BindingMutation["action"], string>> = {
+  location: "Transfer Shopify management before correcting this link",
+  replace: "Transfer Shopify management before replacing this link"
+};
+
+function planCorrection(state: BindingState, current: ShopifyListing | null, request: BindingMutation): BindingPlan {
+  const { action } = request;
+  if (state === "absent") throw conflict("Set up a Shopify product link before correcting it");
+  if (action === "unlink") return { kind: "update", listing: { ...current!, lifecycle: "unlinked" } };
+  if (state === "foreign") throw conflict("This Shopify product link belongs to a different store connection");
+  if (state === "unlinked") throw conflict("This Shopify link was removed; use explicit setup to link a product again");
+
+  if (action === "transfer") {
+    if (state === "linked") throw conflict("This Shopify link is already managed by Shopify");
+    if (request.confirmTransfer !== true) throw conflict("Confirm that future product and stock management transfers to Shopify");
+    return { kind: "update", listing: { ...current!, mode: "linked", lifecycle: "active" } };
+  }
+  if (state === "managed") throw conflict(managedCorrection[action]!);
+  return variantPlan(request, current);
+}
+
+async function resolveVariantBinding(
+  input: BindingServiceInput,
+  request: BindingMutation,
+  plan: Extract<BindingPlan, { kind: "resolve-variant" }>,
+  current: ShopifyListing | null
+): Promise<ShopifyListing> {
+  const variant = await input.client.getVariant(plan.variantId);
+  if (!variant || variant.variantId !== plan.variantId) throw new HttpError(404, "Shopify variant is unavailable in the connected store");
+  const identity = plan.verifyIdentity;
+  if (identity && (variant.productId !== identity.productId || variant.inventoryItemId !== identity.inventoryItemId)) {
+    throw conflict("The current Shopify product identity changed; refresh before changing location");
+  }
+  const location = variant.locations.find(item => item.id === plan.locationId);
+  if (!location) throw new HttpError(400, "Choose an active inventory location for this Shopify variant", ShopifyErrorCode.LOCATION_REQUIRED);
+  const listings = await input.store.list(input.scopeKey);
+  if (activeVariantOwnedByAnotherLot(listings, input.scopeKey, input.shop, request.lotId, variant.variantId)) {
+    throw new HttpError(409, "This Shopify variant is already linked to another lot", ShopifyErrorCode.VARIANT_ALREADY_BOUND);
+  }
+  return {
+    scopeKey: input.scopeKey, lotId: request.lotId, shop: input.shop, mode: "linked", lifecycle: "active",
+    productId: variant.productId, variantId: variant.variantId, inventoryItemId: variant.inventoryItemId, locationId: location.id,
+    lastQuantity: location.available, productTitle: variant.title, variantTitle: variant.variantTitle, sku: variant.sku,
+    updatedAt: new Date().toISOString(), version: current?.version
+  };
+}
+
 /** Saves binding corrections only. It never calls a Shopify product or inventory mutation. */
 export async function mutateShopifyBinding(input: BindingServiceInput): Promise<ShopifyListing> {
   const request = normalizeBindingMutation(input.request);
@@ -49,76 +125,19 @@ export async function mutateShopifyBinding(input: BindingServiceInput): Promise<
   await input.assertCurrent();
   if (current && (current.scopeKey !== input.scopeKey || current.lotId !== request.lotId)) throw conflict("Shopify product link identity changed; refresh before saving");
   const requestFingerprint = fingerprint(input.scopeKey, input.shop, request);
-
   if (current?.lastMutationId === request.mutationId) {
     if (current.lastMutationFingerprint !== requestFingerprint) throw conflict("This Shopify mutation ID was already used with different input");
     return current;
   }
-  const currentVersion = current?.version ?? null;
-  if (request.expectedVersion !== currentVersion) throw conflict("Shopify product link changed; refresh before saving");
-  const sameStore = current?.shop === input.shop;
-  if (current && !sameStore && ["replace", "location", "transfer"].includes(request.action)) {
-    throw conflict("This Shopify product link belongs to a different store connection");
-  }
+  if (request.expectedVersion !== (current?.version ?? null)) throw conflict("Shopify product link changed; refresh before saving");
 
-  const lifecycleActive = sameStore && isActiveShopifyListing(current);
-  if (!current && request.action !== "link") throw conflict("Set up a Shopify product link before correcting it");
-  if (current && sameStore && !lifecycleActive && request.action !== "link" && request.action !== "unlink") {
-    throw conflict("This Shopify link was removed; use explicit setup to link a product again");
-  }
-  if (request.action === "link" && current && sameStore && lifecycleActive) {
-    if (current.mode !== "linked") throw conflict("Transfer Shopify management before linking this product");
-    if (current.variantId === request.variantId && current.locationId === request.locationId) {
-      return saveWithVersionCheck(input, { ...current, updatedAt: new Date().toISOString(),
-        lastMutationId: request.mutationId, lastMutationFingerprint: requestFingerprint });
-    }
-    throw conflict("This lot already has a Shopify link; use replace or location correction");
-  }
-
-  if (request.action === "transfer") {
-    if (!current || !sameStore || !lifecycleActive) throw conflict("An active Shopify link is required before transfer");
-    if (current.mode === "linked") throw conflict("This Shopify link is already managed by Shopify");
-    if (request.confirmTransfer !== true) throw conflict("Confirm that future product and stock management transfers to Shopify");
-    return saveWithVersionCheck(input, { ...current, mode: "linked", lifecycle: "active", updatedAt: new Date().toISOString(),
-      lastMutationId: request.mutationId, lastMutationFingerprint: requestFingerprint });
-  }
-
-  if (request.action === "unlink") {
-    if (!current) throw conflict("There is no Shopify link to remove");
-    return saveWithVersionCheck(input, { ...current, lifecycle: "unlinked", updatedAt: new Date().toISOString(),
-      lastMutationId: request.mutationId, lastMutationFingerprint: requestFingerprint });
-  }
-
-  if (request.action === "location") {
-    if (!current || !sameStore || !lifecycleActive) throw conflict("An active Shopify link is required before changing location");
-    if (current.mode !== "linked") throw conflict("Transfer Shopify management before correcting this link");
-  }
-  if (request.action === "replace") {
-    if (!current || !sameStore || !lifecycleActive) throw conflict("An active Shopify link is required before replacing it");
-    if (current.mode !== "linked") throw conflict("Transfer Shopify management before replacing this link");
-  }
-
-  const variantId = request.action === "location" ? current!.variantId : request.variantId;
-  if (!variantId || !request.locationId) throw new HttpError(400, "Choose a Shopify product and inventory location");
-  const variant = await input.client.getVariant(variantId);
-  if (!variant || variant.variantId !== variantId) throw new HttpError(404, "Shopify variant is unavailable in the connected store");
-  if (request.action === "location" && current &&
-    (variant.productId !== current.productId || variant.inventoryItemId !== current.inventoryItemId)) {
-    throw conflict("The current Shopify product identity changed; refresh before changing location");
-  }
-  const location = variant.locations.find(item => item.id === request.locationId);
-  if (!location) throw new HttpError(400, "Choose an active inventory location for this Shopify variant", ShopifyErrorCode.LOCATION_REQUIRED);
-  const listings = await input.store.list(input.scopeKey);
-  if (activeVariantOwnedByAnotherLot(listings, input.scopeKey, input.shop, request.lotId, variant.variantId)) {
-    throw new HttpError(409, "This Shopify variant is already linked to another lot", ShopifyErrorCode.VARIANT_ALREADY_BOUND);
-  }
-
-  const next: ShopifyListing = {
-    scopeKey: input.scopeKey, lotId: request.lotId, shop: input.shop, mode: "linked", lifecycle: "active",
-    productId: variant.productId, variantId: variant.variantId, inventoryItemId: variant.inventoryItemId, locationId: location.id,
-    lastQuantity: location.available, productTitle: variant.title, variantTitle: variant.variantTitle, sku: variant.sku,
-    updatedAt: new Date().toISOString(), version: current?.version,
-    lastMutationId: request.mutationId, lastMutationFingerprint: requestFingerprint
-  };
-  return saveWithVersionCheck(input, next);
+  const state = bindingState(current, input.shop);
+  const plan = request.action === "link" ? planLink(state, current, request) : planCorrection(state, current, request);
+  const listing = plan.kind === "update" ? plan.listing : await resolveVariantBinding(input, request, plan, current);
+  return saveWithVersionCheck(input, {
+    ...listing,
+    updatedAt: new Date().toISOString(),
+    lastMutationId: request.mutationId,
+    lastMutationFingerprint: requestFingerprint
+  });
 }

@@ -1,5 +1,5 @@
 import { app } from "@azure/functions";
-import { workspacesCreate, workspacesMe, workspaceMembersList, workspaceMembersAdd, workspaceMembers, workspaceMembersRemove, workspaceLeave, workspaceJoinLinksList, workspaceJoinLinksCreate, workspaceJoinLinks, workspaceJoinLinksRemove, joinAccept } from "../features/workspaces/handlers";
+import { workspacesCreate, workspacesMe, workspaceMembers, workspaceMembersRemove, workspaceLeave, workspaceJoinLinks, workspaceJoinLinksRemove, joinAccept } from "../features/workspaces/handlers";
 
 export { workspacesCreate, workspacesMe, workspaceMembersList, workspaceMembersAdd, workspaceMembers, workspaceMembersRemove, workspaceLeave, workspaceJoinLinksList, workspaceJoinLinksCreate, workspaceJoinLinks, workspaceJoinLinksRemove, joinAccept } from "../features/workspaces/handlers";
 

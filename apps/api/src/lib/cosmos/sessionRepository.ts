@@ -317,7 +317,7 @@ export async function clearRefreshSessionAssociations(
       return;
     } catch (error) {
       if (isPreconditionFailedError(error) || isConflictError(error)) continue;
-      if (isNotFoundError(error)) throw new Error("Refresh session disappeared before association cleanup.");
+      if (isNotFoundError(error)) throw new Error("Refresh session disappeared before association cleanup.", { cause: error });
       throw error;
     }
   }

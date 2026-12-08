@@ -1,30 +1,22 @@
 import { type HttpRequest, type HttpResponseInit, type InvocationContext } from "@azure/functions";
 import { HttpError, resolveUserId } from "../../lib/auth";
-import { listUserProfiles } from "../../lib/cosmos/entitlementRepository";
+
 import { getConfig } from "../../lib/config";
 import {
   createWorkspaceWithOwner,
-  getWorkspaceById,
-  getWorkspaceMembership,
-  hasWorkspaceMembership,
-  listWorkspacesForUser,
-  upsertWorkspaceMembership
+  listWorkspacesForUser
 } from "../../lib/cosmos/workspaceRepository";
 import { executeHttpHandler, jsonResponse } from "../../lib/http";
 import { logApiTelemetry } from "../../lib/telemetry";
 import { parseRequiredWorkspaceId } from "../../lib/syncScope";
 import type {
-  ApiConfig,
-  WorkspaceJoinLinkDocument,
+  ApiConfig
 } from "../../types";
 import {
-  assertCanManageWorkspaceMembership,
-  isActiveMembership,
   parseCreateWorkspaceBody,
   parseJoinAcceptBody,
   parseLeaveWorkspaceBody,
-  parseUpsertWorkspaceMemberBody,
-  hashJoinToken
+  parseUpsertWorkspaceMemberBody
 } from "./helpers";
 import {
   buildWorkspaceCreationFingerprint,

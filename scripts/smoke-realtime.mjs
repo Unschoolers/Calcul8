@@ -229,7 +229,7 @@ async function resolveWebSocketCtor(options = {}) {
   } catch (error) {
     if (!options.needsOriginHeader && typeof globalThis.WebSocket === "function") return globalThis.WebSocket;
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Unable to load a WebSocket client for realtime smoke checks: ${message}`);
+    throw new Error(`Unable to load a WebSocket client for realtime smoke checks: ${message}`, { cause: error });
   }
 }
 
@@ -343,8 +343,8 @@ function closeSocket(socket) {
     if (socket.readyState === socketOpenValue(socket) || socket.readyState === 0) {
       socket.close();
     }
-  } catch {
-    // Smoke cleanup should not hide the real verification result.
+  } catch (error) {
+    console.warn("Realtime smoke socket cleanup failed", error instanceof Error ? error.name : "Unknown error");
   }
 }
 
@@ -405,7 +405,7 @@ function parseArgs(argv) {
     if (!arg.startsWith("--")) continue;
     const [rawKey, ...rawValueParts] = arg.slice(2).split("=");
     const value = rawValueParts.length ? rawValueParts.join("=") : "true";
-    const key = rawKey.replace(/-([a-z])/g, (_, letter) => String(letter).toUpperCase());
+    const key = rawKey.replace(/-([a-z])/g, match => match.slice(1).toUpperCase());
     result[key] = value;
   }
   return result;

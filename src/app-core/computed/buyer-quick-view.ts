@@ -57,81 +57,81 @@ function latestDate(left: string | null, right: string): string {
   return right > left ? right : left;
 }
 
-function lotNameById(lots: Lot[]): Map<number, string> {
-  return new Map(lots.map((lot) => [Number(lot.id), String(lot.name || "").trim() || `Lot ${lot.id}`]));
+type PurchaseTotals = Pick<BuyerLotPurchaseSummary, "purchaseCount" | "totalSpent" | "lastPurchaseDate">;
+
+function emptyPurchaseTotals(): PurchaseTotals {
+  return { purchaseCount: 0, totalSpent: 0, lastPurchaseDate: null };
+}
+
+function recordPurchase(totals: PurchaseTotals, spend: number, date: string): void {
+  totals.purchaseCount += 1;
+  totals.totalSpent += spend;
+  totals.lastPurchaseDate = latestDate(totals.lastPurchaseDate, date);
+}
+
+function createLotPurchaseSummary(lotId: number, lot: Lot | undefined, currentLotId: number | null): BuyerLotPurchaseSummary {
+  return {
+    ...emptyPurchaseTotals(), lotId,
+    lotName: lot ? String(lot.name || "").trim() || `Lot ${lot.id}` : `Lot ${lotId}`,
+    isCurrentLot: lotId === currentLotId
+  };
+}
+
+function buyerSpendConverter(lot: Lot | undefined): (sale: Sale) => number {
+  const rate = normalizeUsdToCadRate(lot?.exchangeRate, DEFAULT_VALUES.EXCHANGE_RATE);
+  const currency = lot?.sellingCurrency === "USD" ? "USD" : "CAD";
+  return sale => convertAmountToCad(saleGrossBuyerSpend(sale), currency, rate, DEFAULT_VALUES.EXCHANGE_RATE);
+}
+
+function compareBuyerLots(left: BuyerLotPurchaseSummary, right: BuyerLotPurchaseSummary): number {
+  if (left.isCurrentLot !== right.isCurrentLot) return left.isCurrentLot ? -1 : 1;
+  const leftDate = Date.parse(left.lastPurchaseDate ?? "");
+  const rightDate = Date.parse(right.lastPurchaseDate ?? "");
+  if (Number.isFinite(leftDate) && Number.isFinite(rightDate) && leftDate !== rightDate) return rightDate - leftDate;
+  return right.totalSpent - left.totalSpent || left.lotName.localeCompare(right.lotName);
+}
+
+function positiveLotId(value: unknown): number | null {
+  const id = Number(value);
+  return Number.isFinite(id) && id > 0 ? id : null;
 }
 
 export function buildBuyerQuickViewSummary(params: BuildBuyerQuickViewSummaryParams): BuyerQuickViewSummary | null {
   const normalizedKey = normalizeBuyerKey(params.buyerName);
   if (!normalizedKey) return null;
-
-  const currentLotId = Number.isFinite(Number(params.currentLotId)) && Number(params.currentLotId) > 0
-    ? Number(params.currentLotId)
-    : null;
-  const namesById = lotNameById(Array.isArray(params.lots) ? params.lots : []);
-  const lotsById = new Map((Array.isArray(params.lots) ? params.lots : []).map((lot) => [Number(lot.id), lot] as const));
+  const currentLotId = positiveLotId(params.currentLotId);
+  const lotsById = new Map((Array.isArray(params.lots) ? params.lots : []).map(lot => [Number(lot.id), lot] as const));
   const grouped = new Map<number, BuyerLotPurchaseSummary>();
-  let totalSpentAllLots = 0;
-  let purchasesAllLots = 0;
-  let lastPurchaseDate: string | null = null;
+  const totals = emptyPurchaseTotals();
+  const salesByLot = params.salesByLotId instanceof Map ? params.salesByLotId : new Map<number, Sale[]>();
 
-  for (const [rawLotId, rawSales] of params.salesByLotId instanceof Map ? params.salesByLotId.entries() : []) {
+  for (const [rawLotId, rawSales] of salesByLot) {
     const lotId = Number(rawLotId);
-    if (!Number.isFinite(lotId)) continue;
-    const sales = Array.isArray(rawSales) ? rawSales : [];
-
-    for (const sale of sales) {
-      if (normalizeBuyerKey(sale.customer) !== normalizedKey) continue;
-      const lot = lotsById.get(lotId);
-      const exchangeRate = normalizeUsdToCadRate(lot?.exchangeRate, DEFAULT_VALUES.EXCHANGE_RATE);
-      const spend = convertAmountToCad(
-        saleGrossBuyerSpend(sale),
-        lot?.sellingCurrency === "USD" ? "USD" : "CAD",
-        exchangeRate,
-        DEFAULT_VALUES.EXCHANGE_RATE
-      );
-      const current = grouped.get(lotId) ?? {
-        lotId,
-        lotName: namesById.get(lotId) ?? `Lot ${lotId}`,
-        purchaseCount: 0,
-        totalSpent: 0,
-        lastPurchaseDate: null,
-        isCurrentLot: currentLotId === lotId
-      };
-      current.purchaseCount += 1;
-      current.totalSpent += spend;
-      current.lastPurchaseDate = latestDate(current.lastPurchaseDate, sale.date);
-      grouped.set(lotId, current);
-
-      totalSpentAllLots += spend;
-      purchasesAllLots += 1;
-      lastPurchaseDate = latestDate(lastPurchaseDate, sale.date);
+    if (!Number.isFinite(lotId) || !Array.isArray(rawSales)) continue;
+    const matches = rawSales.filter(sale => normalizeBuyerKey(sale.customer) === normalizedKey);
+    if (!matches.length) continue;
+    const lot = lotsById.get(lotId);
+    const group = grouped.get(lotId) ?? createLotPurchaseSummary(lotId, lot, currentLotId);
+    const convertSpend = buyerSpendConverter(lot);
+    for (const sale of matches) {
+      const spend = convertSpend(sale);
+      recordPurchase(group, spend, sale.date);
+      recordPurchase(totals, spend, sale.date);
     }
+    grouped.set(lotId, group);
   }
 
-  if (purchasesAllLots <= 0) return null;
-
-  const currentLot = currentLotId == null ? null : grouped.get(currentLotId) ?? null;
-  const groupedByLot = [...grouped.values()].sort((left, right) => {
-    if (left.isCurrentLot !== right.isCurrentLot) return left.isCurrentLot ? -1 : 1;
-    const leftDate = Date.parse(left.lastPurchaseDate ?? "");
-    const rightDate = Date.parse(right.lastPurchaseDate ?? "");
-    if (Number.isFinite(leftDate) && Number.isFinite(rightDate) && leftDate !== rightDate) {
-      return rightDate - leftDate;
-    }
-    if (right.totalSpent !== left.totalSpent) return right.totalSpent - left.totalSpent;
-    return left.lotName.localeCompare(right.lotName);
-  });
-
+  if (totals.purchaseCount <= 0) return null;
+  const currentLot = currentLotId == null ? undefined : grouped.get(currentLotId);
   return {
     username: normalizeDisplayName(params.buyerName),
     normalizedKey,
     currentLotId,
     totalSpentForCurrentLot: currentLot?.totalSpent ?? 0,
-    totalSpentAllLots,
+    totalSpentAllLots: totals.totalSpent,
     purchasesForCurrentLot: currentLot?.purchaseCount ?? 0,
-    purchasesAllLots,
-    lastPurchaseDate,
-    groupedByLot
+    purchasesAllLots: totals.purchaseCount,
+    lastPurchaseDate: totals.lastPurchaseDate,
+    groupedByLot: [...grouped.values()].sort(compareBuyerLots)
   };
 }

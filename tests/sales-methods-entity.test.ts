@@ -995,3 +995,25 @@ test("wheel reconciliation does not accept another mutation with the same sale i
   assert.equal(await salesMethods.addWheelSaleToLot.call(ctx as never, 1, sale), false);
   assert.deepEqual(ctx.sales, []);
 });
+
+
+test("Whatnot history read failure saves the sale without an incorrect settled revenue snapshot", async () => {
+  const ctx = createContext({
+    lots: [{ id: 1, feeProfilePreset: "whatnot" }, { id: 2, feeProfilePreset: "whatnot" }],
+    getSalesCacheEntry: vi.fn(() => ({ status: "loaded", sales: [] })),
+    getAllSalesByLotId: vi.fn(() => { throw new Error("history unavailable"); })
+  });
+  saveAuthoritativeSaleMock.mockImplementation(async (_context, _lotId, sale) => ({ ...sale, version: 1 }));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    const outcome = await salesMethods.saveSale.call(ctx as never);
+    assert.equal(outcome.kind, "confirmed");
+    const sent = saveAuthoritativeSaleMock.mock.calls[0]?.[2];
+    assert.equal(sent?.wasWhatnotSale, true);
+    assert.equal(sent?.netRevenue, undefined);
+    assert.equal(warn.mock.calls.length, 1);
+    assert.ok(ctx.notify.mock.calls.some(call => String(call[0]).includes("Whatnot history is incomplete")));
+  } finally {
+    warn.mockRestore();
+  }
+});

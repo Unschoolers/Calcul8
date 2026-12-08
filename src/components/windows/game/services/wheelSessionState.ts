@@ -1,6 +1,6 @@
 import type { GameCoordinatorContext, GameSessionStateContext } from "../../../../app-core/context/game.ts";
 import { translateAppMessage } from "../../../../app-core/i18n/index.ts";
-import type { Lot, MysteryGridReveal, PendingWheelChaseObligation, WheelConfig, WheelFairnessEntry } from "../../../../types/app.ts";
+import type { Lot, PendingWheelChaseObligation, WheelConfig, WheelFairnessEntry } from "../../../../types/app.ts";
 import { assignWheelPendingInventoryIssues } from "../../../../app-core/shared/wheel-session-compat.ts";
 import type { GameHostState } from "./gameHostState.ts";
 import type { WheelControllerState } from "./gameSessionState.ts";
@@ -25,7 +25,6 @@ export type WheelSessionContext = GameSessionStateContext
   >;
 export type WheelSessionResetContext = WheelSessionContext;
 
-type WheelTallyHistoryEntry = { tierId: string; label: string; color: string; count: number };
 export type WheelSessionTrack = {
   spinCounts: number[];
   totalSpins: number;

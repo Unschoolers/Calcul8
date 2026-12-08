@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../app-core/shared/recoverable-error.ts";
 import { ShopifyErrorCode, shopifyErrorCodeSet, type ShopifyErrorCode as Code } from "../../shared/shopify-errors.ts";
 import { parseApiErrorEnvelope } from "../app-core/shared/api-error-message.ts";
 
@@ -40,7 +41,7 @@ export async function shopifyResponseUiError(response: Response | null, t: Trans
   return new ShopifyUiError(null, "none", fallbackKey);
 }
 export function shopifyUiErrorMessage(error: unknown, t: Translator, fallbackKey: string): string {
-  if (error instanceof TypeError) { try { return t("configShopifyErrorUnavailable"); } catch { /* fall through to caller's safe fallback */ } }
+  if (error instanceof TypeError) { try { return t("configShopifyErrorUnavailable"); } catch (translationError) { reportRecoverableError("shopify.error.translation", translationError); } }
   const key = error instanceof ShopifyUiError ? error.messageKey : fallbackKey;
   try { return t(key); } catch { try { return t(fallbackKey); } catch { return fallbackKey; } }
 }

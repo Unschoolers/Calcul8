@@ -1,3 +1,4 @@
+import { omitFields } from "../../shared/omit-fields";
 import { createHash } from "node:crypto";
 import type { ApiConfig } from "../../types";
 import { HttpError } from "../auth";
@@ -11,9 +12,8 @@ const operationId = (lotId: number, id: string) => `shopify_operation:${lotId}:$
 export function createShopifyOperationStore(config: ApiConfig): ShopifyOperationStore {
   const { entitlements } = getContainers(config);
   const strip = (doc: OperationDocument): ShopifyOperation => {
-    const { id: _id, userId: _userId, docType: _docType, _etag, version: _version, ...record } = doc;
-    if (!_etag) throw new Error("Shopify operation version unavailable");
-    return { ...record, version: _etag };
+    if (!doc._etag) throw new Error("Shopify operation version unavailable");
+    return { ...omitFields(doc, ["id", "userId", "docType", "_etag", "version"]), version: doc._etag };
   };
   return {
     async get(scopeKey, lotId, id) {

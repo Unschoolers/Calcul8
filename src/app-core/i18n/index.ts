@@ -121,8 +121,8 @@ export function resolveAppFormattingLocale(
 
 function interpolateMessage(message: string, params?: TranslationParams): string {
   if (!params) return message;
-  return message.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => {
-    const value = params[key];
+  return message.replace(/\{\{(\w+)\}\}/g, match => {
+    const value = params[match.slice(2, -2)];
     return value == null ? "" : String(value);
   });
 }

@@ -21,7 +21,6 @@ import {
   mintLotRealtimeTokenForActor,
   mintWorkspaceRealtimeTokenForActor,
   saveLotLivePricingForActor,
-  toSaleResponse,
   upsertLotSaleForActor
 } from "./liveServices";
 

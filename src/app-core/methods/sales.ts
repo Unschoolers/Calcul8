@@ -1,5 +1,4 @@
 import type {
-    Lot,
     Sale,
     SaleType,
     SinglesSaleLine,
@@ -11,10 +10,8 @@ import { getScopedWheelConfigsStorageKey } from "../storageKeys.ts";
 import { captureWorkspaceScopeGuard, getActiveStorageScope } from "../workspace-scope.ts";
 import { getTodayDate } from "./config-shared.ts";
 import { translateAppMessage } from "../i18n/index.ts";
-import { confirmAwaitingReceiptConsumption } from "./sales-preorder-confirmation.ts";
-import { calculateNetFromGross, getGrossRevenueForSale } from "../../domain/calculations.ts";
-import { resolveEffectiveWhatnotFeeInput, summarizeWhatnotFeePeriod } from "../shared/whatnot-fee-summary.ts";
-import { hydrateMissingWhatnotScopeSales } from "./whatnot-fee-hydration.ts";
+import { confirmSaleReceipt, requiresSaleReceiptConfirmation } from "./sale-receipt-policy.ts";
+import { prepareSaleRevenue, resolveSalePricingLot } from "./sale-revenue-preparation.ts";
 import { initPortfolioCharts, initSalesChartDisplay } from "./sales-charts.ts";
 import { buildSaleSaveResult } from "./sales-core.ts";
 import {
@@ -191,24 +188,7 @@ export const salesMethods = {
   },
 
   async saveSale(): Promise<PersistenceOutcome> {
-    type ActivePricingSnapshot = Partial<Pick<Lot,
-      "feeProfilePreset" | "platformFeePercent" | "additionalFeePercent" | "additionalFeeAppliesTo"
-      | "fixedFeePerOrder" | "whatnotVertical" | "sellingTaxPercent" | "sellingCurrency" | "exchangeRate"
-    >>;
-    const activePricing = this as typeof this & ActivePricingSnapshot;
-    const lotRecord = (this.lots || []).find((lot) => lot.id === this.currentLotId);
-    const currentLot = lotRecord ? {
-      ...lotRecord,
-      feeProfilePreset: activePricing.feeProfilePreset ?? lotRecord.feeProfilePreset,
-      platformFeePercent: activePricing.platformFeePercent ?? lotRecord.platformFeePercent,
-      additionalFeePercent: activePricing.additionalFeePercent ?? lotRecord.additionalFeePercent,
-      additionalFeeAppliesTo: activePricing.additionalFeeAppliesTo ?? lotRecord.additionalFeeAppliesTo,
-      fixedFeePerOrder: activePricing.fixedFeePerOrder ?? lotRecord.fixedFeePerOrder,
-      whatnotVertical: activePricing.whatnotVertical ?? lotRecord.whatnotVertical,
-      sellingTaxPercent: activePricing.sellingTaxPercent ?? lotRecord.sellingTaxPercent,
-      sellingCurrency: activePricing.sellingCurrency ?? lotRecord.sellingCurrency,
-      exchangeRate: activePricing.exchangeRate ?? lotRecord.exchangeRate
-    } : undefined;
+    const currentLot = resolveSalePricingLot(this);
     const saveResult = buildSaleSaveResult({
       canUsePaidActions: this.canUsePaidActions,
       currentLotType: this.currentLotType,
@@ -227,93 +207,15 @@ export const salesMethods = {
       return { kind: "failure", error: new Error(saveResult.message), stage: "local" };
     }
 
-    const pendingSale = saveResult.sale;
     const previousSale = this.editingSale;
-    const isImportedSale = Boolean(previousSale?.externalProvider || previousSale?.externalSaleId || previousSale?.externalOrderId
-      || previousSale?.externalTransactionRefs?.length);
-    const isFinancialOrDateEdit = Boolean(previousSale && (
-      previousSale.price !== pendingSale.price || previousSale.quantity !== pendingSale.quantity
-      || previousSale.buyerShipping !== pendingSale.buyerShipping || previousSale.type !== pendingSale.type
-      || previousSale.date !== pendingSale.date
-      || (previousSale.type !== "wheel" && Boolean(previousSale.priceIsTotal) !== Boolean(pendingSale.priceIsTotal))
-    ));
-    const consumesMoreInventory = Math.max(0, Number(pendingSale.packsCount) || 0)
-      > Math.max(0, Number(previousSale?.packsCount) || 0);
-    if (currentLot?.expectedReceiptDate && consumesMoreInventory && pendingSale.type !== "wheel") {
-      const confirmedLotId = currentLot.id;
-      const isCurrentScope = captureWorkspaceScopeGuard(this);
-      const confirmed = await confirmAwaitingReceiptConsumption({
-        askConfirmation: this.askConfirmation.bind(this),
-        getLots: () => this.lots,
-        isCurrentScope,
-        language: this.preferredLanguage
-      }, {
-        lotIds: [currentLot.id],
-        confirmLabelKey: "salesPreorderConfirmAction"
-      });
-      if (this.currentLotId !== confirmedLotId) {
-        return { kind: "skipped", reason: "stale-scope" };
-      }
-      if (!confirmed) {
-        return {
-          kind: "skipped",
-          reason: isCurrentScope() ? "cancelled" : "stale-scope"
-        };
-      }
+    if (requiresSaleReceiptConfirmation(currentLot, saveResult.sale, previousSale)) {
+      const skipped = await confirmSaleReceipt(this, currentLot);
+      if (skipped) return skipped;
     }
-    const shouldSnapshot = !isImportedSale && pendingSale.type !== "wheel" && (
-      (!previousSale && currentLot?.feeProfilePreset === "whatnot")
-      || (isFinancialOrDateEdit && (previousSale?.wasWhatnotSale === true
-        || (previousSale?.wasWhatnotSale !== false && currentLot?.feeProfilePreset === "whatnot")))
-    );
-    let provisionalSnapshotDeferred = false;
-    if (shouldSnapshot && currentLot) {
-      const lots = (this.lots || []).map((lot) => lot.id === currentLot.id ? currentLot : lot);
-      const missingLotIds = typeof this.getSalesCacheEntry === "function"
-        ? lots.filter((lot) => this.getSalesCacheEntry(lot.id).status !== "loaded").map((lot) => lot.id)
-        : [];
-      if (missingLotIds.length > 0 && !this.isOffline && canUseAuthoritativeSalesLiveApi()) {
-        hydrateMissingWhatnotScopeSales(this);
-        this.notify(translateAppMessage(this.preferredLanguage, "salesNoticeHistoryLoading"), "warning");
-        return { kind: "skipped", reason: "not-ready" };
-      }
-      let salesByLotId = new Map<number, Sale[]>();
-      try {
-        salesByLotId = typeof this.getAllSalesByLotId === "function"
-          ? this.getAllSalesByLotId() as Map<number, Sale[]>
-          : new Map([[currentLot.id, [...(this.sales || [])]]]);
-      } catch {
-        salesByLotId = new Map([[currentLot.id, [...(this.sales || [])]]]);
-      }
-      if (previousSale) {
-        const activeLotSales = salesByLotId.get(currentLot.id) ?? [];
-        salesByLotId.set(currentLot.id, activeLotSales.filter((sale) => sale.id !== previousSale.id));
-      }
-      const summary = summarizeWhatnotFeePeriod({
-        lots,
-        salesByLotId,
-        dateOnly: pendingSale.date,
-        missingLotIds
-      });
-      if (missingLotIds.length > 0) {
-        // A partial tracked tier must not become a durable historical snapshot.
-        delete pendingSale.netRevenue;
-        provisionalSnapshotDeferred = true;
-      } else {
-        const feeLot = pendingSale.wasWhatnotSale
-          ? { ...currentLot, feeProfilePreset: "whatnot" as const }
-          : currentLot;
-        const feeInput = resolveEffectiveWhatnotFeeInput(feeLot, summary);
-        pendingSale.netRevenue = calculateNetFromGross(
-          getGrossRevenueForSale(pendingSale),
-          currentLot.sellingTaxPercent,
-          pendingSale.buyerShipping,
-          1,
-          feeInput
-        );
-      }
-      pendingSale.wasWhatnotSale = true;
-    }
+
+    const revenue = prepareSaleRevenue(this, currentLot, saveResult.sale, previousSale);
+    if (revenue.kind === "history-loading") return { kind: "skipped", reason: "not-ready" };
+    const pendingSale = revenue.sale;
 
     const currentLotId = this.currentLotId;
     const editingSaleId = this.editingSale?.id ?? null;
@@ -332,7 +234,7 @@ export const salesMethods = {
       saveAuthoritatively: saveSaleAuthoritatively
     });
     notifySalesPersistenceOutcome(this, outcome, "save");
-    if (provisionalSnapshotDeferred && (outcome.kind === "confirmed" || (outcome.kind === "failure" && outcome.cloudConfirmed === true))) {
+    if (revenue.snapshotDeferred && (outcome.kind === "confirmed" || (outcome.kind === "failure" && outcome.cloudConfirmed === true))) {
       this.notify(translateAppMessage(this.preferredLanguage, "salesNoticeWhatnotHistoryIncomplete"), "warning");
     }
     return outcome;
@@ -399,6 +301,7 @@ export const salesMethods = {
       this.notify(translateAppMessage(this.preferredLanguage, "salesNoticeWheelSaleRecorded"), "success");
       return true;
     } catch (error) {
+      console.warn("[whatfees] Failed to record wheel sale", error);
       if (isCurrentScope()) this.notify(translateAppMessage(this.preferredLanguage, "salesNoticeWheelSaleFailed"), "error");
       return false;
     }

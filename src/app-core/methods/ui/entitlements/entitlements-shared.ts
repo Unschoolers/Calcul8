@@ -62,66 +62,26 @@ export function formatPlayPurchaseError(error: unknown): string {
   return "Unknown purchase error.";
 }
 
+function purchaseErrorRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
+}
+
+function alreadyOwnedCode(value: unknown, allowNumeric: boolean): boolean {
+  if (allowNumeric && value === 7) return true;
+  if (typeof value !== "string") return false;
+  const normalized = value.trim().toUpperCase();
+  return normalized === "ITEM_ALREADY_OWNED" || normalized === "ALREADY_OWNED" || (allowNumeric && normalized === "7");
+}
+
 export function isAlreadyOwnedPurchaseError(error: unknown): boolean {
-  if (typeof error === "object" && error !== null) {
-    const candidate = error as {
-      code?: unknown;
-      responseCode?: unknown;
-      reason?: unknown;
-      details?: { responseCode?: unknown; reason?: unknown } | unknown;
-      result?: { responseCode?: unknown; reason?: unknown } | unknown;
-    };
-
-    const rawCodes = [
-      candidate.code,
-      candidate.responseCode,
-      (typeof candidate.details === "object" && candidate.details !== null
-        ? (candidate.details as { responseCode?: unknown }).responseCode
-        : undefined),
-      (typeof candidate.result === "object" && candidate.result !== null
-        ? (candidate.result as { responseCode?: unknown }).responseCode
-        : undefined)
-    ];
-
-    for (const rawCode of rawCodes) {
-      if (rawCode === 7) return true; // BillingResponseCode.ITEM_ALREADY_OWNED
-      if (typeof rawCode === "string") {
-        const normalized = rawCode.trim().toUpperCase();
-        if (
-          normalized === "ITEM_ALREADY_OWNED" ||
-          normalized === "ALREADY_OWNED" ||
-          normalized === "7"
-        ) {
-          return true;
-        }
-      }
-    }
-
-    const rawReasons = [
-      candidate.reason,
-      (typeof candidate.details === "object" && candidate.details !== null
-        ? (candidate.details as { reason?: unknown }).reason
-        : undefined),
-      (typeof candidate.result === "object" && candidate.result !== null
-        ? (candidate.result as { reason?: unknown }).reason
-        : undefined)
-    ];
-
-    for (const rawReason of rawReasons) {
-      if (typeof rawReason === "string") {
-        const normalized = rawReason.trim().toUpperCase();
-        if (normalized === "ITEM_ALREADY_OWNED" || normalized === "ALREADY_OWNED") {
-          return true;
-        }
-      }
-    }
-  }
+  const candidate = purchaseErrorRecord(error);
+  const nested = [candidate, purchaseErrorRecord(candidate.details), purchaseErrorRecord(candidate.result)];
+  // The provider places response codes and reasons at multiple envelope levels.
+  if (alreadyOwnedCode(candidate.code, true)) return true;
+  if (nested.some(record => alreadyOwnedCode(record.responseCode, true) || alreadyOwnedCode(record.reason, false))) return true;
 
   const detail = formatPlayPurchaseError(error).toLowerCase();
-  return detail.includes("already own")
-    || detail.includes("already owned")
-    || detail.includes("item already")
-    || detail.includes("owned item");
+  return ["already own", "item already", "owned item"].some(fragment => detail.includes(fragment));
 }
 
 export async function hasPlayPurchaseSupport(): Promise<boolean> {

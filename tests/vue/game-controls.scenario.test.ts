@@ -63,6 +63,7 @@ function makeGameContext(overrides: { activeWheelConfig?: { id: number; name: st
 function makeController(context: object, commands: Partial<FocusedGameCommands> = {}): GameController {
   const ports: FocusedGameCommands = {
     applyWheelConfig: vi.fn(),
+    commitTierDraft: vi.fn(() => true),
     canTierBeChase: vi.fn(() => false),
     getSinglesItemsForTier: vi.fn(() => []),
     getTierInventoryMeta: vi.fn(() => null),

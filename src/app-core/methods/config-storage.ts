@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../shared/recoverable-error.ts";
 import { DEFAULT_VALUES } from "../../constants.ts";
 import type { ConfigStorageMethodImplementation } from "../context/commerce.ts";
 import { calculateNetFromGross } from "../../domain/calculations.ts";
@@ -54,8 +55,8 @@ function writeExchangeRateCache(cadRate: number, fetchedAt: number): void {
   try {
     const payload: ExchangeRateCacheRecord = { cadRate, fetchedAt };
     localStorage.setItem(EXCHANGE_RATE_CACHE_KEY, JSON.stringify(payload));
-  } catch {
-    // Ignore localStorage write errors (e.g. quota exceeded/private mode restrictions).
+  } catch (error) {
+    reportRecoverableError("storage.exchange-rate.write", error);
   }
 }
 

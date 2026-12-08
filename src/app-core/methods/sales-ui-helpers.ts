@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../shared/recoverable-error.ts";
 import type { AppState, SaleType } from "../../types/app.ts";
 import type { CommerceMethodState } from "../context/commerce.ts";
 import type { PortfolioMethodState } from "../context/portfolio.ts";
@@ -40,8 +41,8 @@ export function safeDestroyChart(chart: { stop: () => void; destroy: () => void 
   try {
     chart.stop();
     chart.destroy();
-  } catch {
-    // Ignore teardown errors from stale canvas/context during rapid UI toggles.
+  } catch (error) {
+    reportRecoverableError("sales.chart.teardown", error);
   }
 }
 

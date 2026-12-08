@@ -45,7 +45,7 @@ export function createDefaultBracketBattleConfig(participantCount: 4 | 8 = 4): B
   return {
     participantCount: count,
     participants: Array.from({ length: count }, () => ""),
-    prizes: Array.from({ length: getBracketBattleConfigMatchCount(count) }, (_unused, index) => createDefaultPrize(index))
+    prizes: Array.from(Array(getBracketBattleConfigMatchCount(count)).keys(), index => createDefaultPrize(index))
   };
 }
 
@@ -75,8 +75,8 @@ export function normalizeBracketBattleConfig(value: unknown): BracketBattleConfi
 
   return {
     participantCount,
-    participants: Array.from({ length: participantCount }, (_unused, index) => normalizeText(rawParticipants[index] ?? defaults.participants[index])),
-    prizes: Array.from({ length: matchCount }, (_unused, index) => normalizePrize(rawPrizes[index] ?? defaults.prizes[index], index))
+    participants: Array.from(Array(participantCount).keys(), index => normalizeText(rawParticipants[index] ?? defaults.participants[index])),
+    prizes: Array.from(Array(matchCount).keys(), index => normalizePrize(rawPrizes[index] ?? defaults.prizes[index], index))
   };
 }
 

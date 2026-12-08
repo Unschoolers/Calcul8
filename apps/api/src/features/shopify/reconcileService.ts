@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../lib/recoverable-error";
 import type { ApiConfig } from "../../types";
 import type { SyncSaleDto } from "../../../../../shared/sync-contracts";
 import { getEffectiveSyncSnapshot } from "../../lib/cosmos/syncSnapshotRepository";
@@ -86,7 +87,9 @@ export async function reconcileShopifyScope(config: ApiConfig, scopeKey: string,
       await recordShopifySyncStatus(config, { scopeKey, shop: connection.shop, lastAttemptAt: new Date().toISOString(),
         lastSyncedAt: previous?.shop === connection.shop ? previous.lastSyncedAt : null,
         lastError: error instanceof Error ? error.message.slice(0, 240) : "Shopify inventory sync failed" });
-    } catch { /* The original reconciliation error remains the actionable failure. */ }
+    } catch (statusError) {
+      reportRecoverableError("shopify.reconcile.record-failure", statusError);
+    }
     throw error;
   }
 }

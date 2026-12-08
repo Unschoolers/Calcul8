@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../lib/recoverable-error";
 import { HttpError } from "../../lib/auth";
 import {
   createWhatnotOAuthState,
@@ -101,8 +102,8 @@ export async function handleWhatnotOAuthCallback(
         const oauthState = await createOrConsumeValidOAuthState(config, pendingState);
         callbackScopeType = oauthState.scopeType;
         callbackAppReturnUrl = oauthState.appReturnUrl;
-      } catch {
-        // Fall back to default callback target when the OAuth state is unavailable.
+      } catch (error) {
+        reportRecoverableError("whatnot.oauth.read-callback-state", error);
       }
     }
     return {

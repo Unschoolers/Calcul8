@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../app-core/shared/recoverable-error.ts";
 import { compareLocalizedText } from "../../../app-core/i18n/index.ts";
 import { resolveDefaultSinglesMarketValueCurrency } from "../../../app-core/shared/singles-market-value-currency.ts";
 import {
@@ -535,8 +536,8 @@ export const singlesConfigWindowDefinition = {
       this.showSinglesInfoNotice = false;
       try {
         localStorage.setItem(SINGLES_INFO_NOTICE_DISMISSED_KEY, "1");
-      } catch {
-        // Ignore storage failures.
+      } catch (error) {
+        reportRecoverableError("singles.info-notice.write", error);
       }
     },
 

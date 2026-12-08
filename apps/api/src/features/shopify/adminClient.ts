@@ -25,7 +25,7 @@ function buildVariantSearchQuery(input: string): string {
     // Shopify treats these uppercase words as connectives/modifiers. Search case-insensitively
     // while lowering the reserved forms so user text can never become query syntax.
     const term = /^(AND|OR|NOT)$/i.test(rawTerm) ? rawTerm.toLowerCase() : rawTerm;
-    return `${term.replace(/[\\:()"'*\-]/g, (character) => `\\${character}`)}*`;
+    return `${term.replace(/[\\:()"'*-]/g, (character) => `\\${character}`)}*`;
   }).join(" ");
 }
 

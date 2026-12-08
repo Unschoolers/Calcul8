@@ -1,3 +1,5 @@
+import { reportRecoverableError } from "../../lib/recoverable-error";
+import { omitFields } from "../../shared/omit-fields";
 import { createHash } from "node:crypto";
 import { HttpError } from "../../lib/auth";
 import { ShopifyErrorCode } from "../../shared/shopify-errors";
@@ -81,7 +83,10 @@ export async function updateShopifyProductDetails(input: ProductDetailsServiceIn
       if (field === "title") await input.client.updateProductTitle(binding.productId, request.draft.title, guard);
       else await input.client.updateVariantPrice(binding.productId, binding.variantId, request.draft.price, guard);
       attempt.outcome[field] = "confirmed";
-    } catch { /* A lost response can be a completed write; only matching readback resolves it. */ }
+    } catch (error) {
+      // A lost response can be a completed write; only matching readback resolves it.
+      reportRecoverableError("shopify.details.write-unknown", error);
+    }
     await guard();
     try { observed = await read(); } catch (error) {
       if (error instanceof HttpError) throw error;
@@ -93,7 +98,7 @@ export async function updateShopifyProductDetails(input: ProductDetailsServiceIn
     await persist();
     if (attempt.outcome[field] !== "confirmed") break;
   }
-  const { price: _price, currency: _currency, observedAt: _observedAt, availableLocations: _locations, productStatus: _status, ...fallback } = binding;
+  const fallback = omitFields(binding, ["price", "currency", "observedAt", "availableLocations", "productStatus"]);
   const resultListing: ShopifyListing = observed ? { ...fallback, productTitle: observed.title, variantTitle: observed.variantTitle, sku: observed.sku, price: normalizeShopifyMoney(observed.price, true) ?? undefined, currency, observedAt: new Date().toISOString(), availableLocations: observed.locations.map(({ id, name }) => ({ id, name })), ...(observed.productStatus ? { productStatus: observed.productStatus } : {}) } : fallback;
   return { listing: resultListing, bindingVersion: binding.version ?? null, shop: input.shop, generation: input.generation, outcome: { ...attempt.outcome } };
 }

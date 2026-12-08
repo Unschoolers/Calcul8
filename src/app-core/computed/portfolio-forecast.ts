@@ -10,7 +10,6 @@ import type { WhatnotFeePeriodSummary } from "../shared/whatnot-fee-summary.ts";
 import { resolveEffectiveWhatnotFeeInput } from "../shared/whatnot-fee-summary.ts";
 import { getLotType } from "../shared/lot-types.ts";
 import {
-  createForecastScenario,
   type ForecastScenario,
   type ForecastScenarioUnitLabel
 } from "./forecast-scenarios.ts";
@@ -50,7 +49,7 @@ type PortfolioForecastLotInput = Pick<
   "fixedFeePerOrder"
 >;
 
-export function computeLotModeProjections(payload: {
+type ForecastInput = {
   lot: PortfolioForecastLotInput;
   summary: {
     soldPacks: number;
@@ -63,87 +62,48 @@ export function computeLotModeProjections(payload: {
   liveBoxPriceSell: number;
   liveSpotPrice: number;
   whatnotFeeSummary?: Pick<WhatnotFeePeriodSummary, "currentTier" | "periodStart"> | null;
-}): PortfolioModeProjections {
-  const totalPacks = Math.max(0, Number(payload.summary.totalPacks) || 0);
-  const soldPacks = Math.max(0, Number(payload.summary.soldPacks) || 0);
-  const remainingItems = Math.max(0, totalPacks - soldPacks);
-  if (remainingItems <= 0) {
-    return { item: null, box: null, rtyh: null };
-  }
+};
 
-  const lotTaxPercent = Math.max(0, Number(payload.lot.sellingTaxPercent) || 0);
-  const lotShipping = Math.max(0, Number(payload.lot.sellingShippingPerOrder) || 0);
-  const lotType = getLotType(payload.lot);
+function nonnegative(value: unknown): number {
+  return Math.max(0, Number(value) || 0);
+}
+
+function createPricingProjection(payload: ForecastInput) {
+  const sellingTaxPercent = nonnegative(payload.lot.sellingTaxPercent);
+  const shippingPerOrder = nonnegative(payload.lot.sellingShippingPerOrder);
   const feeProfileInput = resolveEffectiveWhatnotFeeInput(payload.lot, payload.whatnotFeeSummary);
-
-  let itemUnitPrice = 0;
-  if (lotType === "singles") {
-    const avgBasis = totalPacks > 0
-      ? (Math.max(0, Number(payload.summary.totalCost) || 0) / totalPacks)
-      : 0;
-    const lotTargetProfitPercent = payload.hasProAccess
-      ? Math.max(0, Number(payload.lot.targetProfitPercent) || 0)
-      : 0;
-    const targetNetPerItem = avgBasis * (1 + (lotTargetProfitPercent / 100));
-    itemUnitPrice = Math.max(0, calculateUnitPrice(1, targetNetPerItem, lotTaxPercent, lotShipping, feeProfileInput));
-  } else {
-    itemUnitPrice = Math.max(
-      0,
-      Number(payload.isCurrentLot ? payload.livePackPrice : payload.lot.packPrice) || 0
-    );
-  }
-
-  const item = createForecastProjectionFromUnitPrice({
-    units: remainingItems,
-    unitPrice: itemUnitPrice,
-    sellingTaxPercent: lotTaxPercent,
-    shippingPerOrder: lotShipping,
-    feeProfileInput
+  const project = (units: number, unitPrice: number) => createForecastProjectionFromUnitPrice({
+    units, unitPrice, sellingTaxPercent, shippingPerOrder, feeProfileInput
   });
+  const effectivePrice = (live: number, stored: number | undefined) => nonnegative(payload.isCurrentLot ? live : stored);
+  const singlePrice = (totalPacks: number) => {
+    const averageCost = nonnegative(payload.summary.totalCost) / totalPacks;
+    const targetProfit = payload.hasProAccess ? nonnegative(payload.lot.targetProfitPercent) : 0;
+    return Math.max(0, calculateUnitPrice(1, averageCost * (1 + targetProfit / 100), sellingTaxPercent, shippingPerOrder, feeProfileInput));
+  };
+  return { project, effectivePrice, singlePrice };
+}
 
-  if (lotType === "singles") {
-    return { item, box: null, rtyh: null };
+export function computeLotModeProjections(payload: ForecastInput): PortfolioModeProjections {
+  const totalPacks = nonnegative(payload.summary.totalPacks);
+  const remainingItems = Math.max(0, totalPacks - nonnegative(payload.summary.soldPacks));
+  if (remainingItems <= 0) return { item: null, box: null, rtyh: null };
+
+  const pricing = createPricingProjection(payload);
+  if (getLotType(payload.lot) === "singles") {
+    return { item: pricing.project(remainingItems, pricing.singlePrice(totalPacks)), box: null, rtyh: null };
   }
 
-  let box: PortfolioModeProjection | null = null;
-  const packsPerBox = Math.max(0, Number(payload.lot.packsPerBox) || 0);
-  if (packsPerBox > 0) {
-    const boxUnits = remainingItems / packsPerBox;
-    const boxUnitPrice = Math.max(
-      0,
-      Number(payload.isCurrentLot ? payload.liveBoxPriceSell : payload.lot.boxPriceSell) || 0
-    );
-    box = createForecastProjectionFromUnitPrice({
-      units: boxUnits,
-      unitPrice: boxUnitPrice,
-      sellingTaxPercent: lotTaxPercent,
-      shippingPerOrder: lotShipping,
-      feeProfileInput
-    });
-  }
-
-  let rtyh: PortfolioModeProjection | null = null;
-  if (totalPacks > 0) {
-    const lotSpotsTotal = calculateTotalSpots(
-      payload.lot.boxesPurchased,
-      payload.lot.spotsPerBox || DEFAULT_VALUES.SPOTS_PER_BOX
-    );
-    const spotUnits = (remainingItems / totalPacks) * lotSpotsTotal;
-    if (spotUnits > 0) {
-      const spotUnitPrice = Math.max(
-        0,
-        Number(payload.isCurrentLot ? payload.liveSpotPrice : payload.lot.spotPrice) || 0
-      );
-      rtyh = createForecastProjectionFromUnitPrice({
-        units: spotUnits,
-        unitPrice: spotUnitPrice,
-        sellingTaxPercent: lotTaxPercent,
-        shippingPerOrder: lotShipping,
-        feeProfileInput
-      });
-    }
-  }
-
+  const item = pricing.project(remainingItems, pricing.effectivePrice(payload.livePackPrice, payload.lot.packPrice));
+  const packsPerBox = nonnegative(payload.lot.packsPerBox);
+  const box = packsPerBox > 0
+    ? pricing.project(remainingItems / packsPerBox, pricing.effectivePrice(payload.liveBoxPriceSell, payload.lot.boxPriceSell))
+    : null;
+  const totalSpots = calculateTotalSpots(payload.lot.boxesPurchased, payload.lot.spotsPerBox || DEFAULT_VALUES.SPOTS_PER_BOX);
+  const spotUnits = remainingItems / totalPacks * totalSpots;
+  const rtyh = spotUnits > 0
+    ? pricing.project(spotUnits, pricing.effectivePrice(payload.liveSpotPrice, payload.lot.spotPrice))
+    : null;
   return { item, box, rtyh };
 }
 

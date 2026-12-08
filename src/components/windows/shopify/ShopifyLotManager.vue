@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reportRecoverableError } from "../../../app-core/shared/recoverable-error.ts";
 import { computed, nextTick, ref, watch } from "vue";
 import AppDialogShell from "../../ui/AppDialogShell.vue";
 import ShopifyProductSelection from "./ShopifyProductSelection.vue";
@@ -91,7 +92,7 @@ async function saveDetails() {
   finally { pending.value = false; }
 }
 async function create(overrides: DraftOverrides, previewToken: string) { await props.callbacks.createDraft(overrides, previewToken);
-  try { await props.callbacks.refreshListing(); } catch { /* The creation is confirmed; the listing exposes its own refresh error. */ } }
+  try { await props.callbacks.refreshListing(); } catch (error) { reportRecoverableError("shopify.listing.refresh-after-create", error); } }
 function created() { success.value = props.t("configShopifyDraftCreated"); createMounted.value = false; createStatus.value = { pending: false, canSubmit: false, dirty: false, unresolved: false }; resetDetails(); navigate("overview"); emit("created"); }
 function retryBinding() { const attempt = props.state.pendingBindingMutation; if (attempt) void saveBinding(attempt.action, { ...(attempt.variantId ? { variantId: attempt.variantId } : {}), ...(attempt.locationId ? { locationId: attempt.locationId } : {}), ...(attempt.confirmTransfer ? { confirmTransfer: true } : {}) }); }
 </script>

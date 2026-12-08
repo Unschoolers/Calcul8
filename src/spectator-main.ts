@@ -188,16 +188,6 @@ async function loadReadyState(): Promise<SpectatorReadyState> {
   };
 }
 
-async function loadState(): Promise<SpectatorPageState> {
-  try {
-    return await loadReadyState();
-  } catch (error) {
-    return error instanceof Error && error.message === "not_found"
-      ? { status: "not_found" }
-      : { status: "error" };
-  }
-}
-
 function clearReconnectTimeout(): void {
   if (reconnectTimeoutId != null) {
     window.clearTimeout(reconnectTimeoutId);

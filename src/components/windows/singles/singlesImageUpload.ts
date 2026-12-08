@@ -88,10 +88,8 @@ function resolveBoundedSize(width: number, height: number): { width: number; hei
 
 function encodeCanvasAsJpeg(canvas: HTMLCanvasElement): string {
   const qualities = [0.84, 0.74, 0.62, 0.52];
-  let latestDataUrl = "";
-
   for (const quality of qualities) {
-    latestDataUrl = canvas.toDataURL("image/jpeg", quality);
+    const latestDataUrl = canvas.toDataURL("image/jpeg", quality);
     if (getSinglesImageDataUrlByteLength(latestDataUrl) <= SINGLES_IMAGE_UPLOAD_MAX_BYTES) {
       return latestDataUrl;
     }

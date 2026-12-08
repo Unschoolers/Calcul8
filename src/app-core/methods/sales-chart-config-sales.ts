@@ -29,9 +29,9 @@ function buildSalesLineChartConfig(params: {
   const finalValue = params.values[params.values.length - 1] ?? 0;
   const lineColor = finalValue >= 0 ? "#34C759" : "#FF3B30";
   const fillColor = finalValue >= 0 ? "rgba(52, 199, 89, 0.16)" : "rgba(255, 59, 48, 0.16)";
-  const pointRadius = params.values.map((_, index) => (index === 0 ? 0 : 3));
-  const pointHoverRadius = params.values.map((_, index) => (index === 0 ? 0 : 5));
-  const pointHitRadius = params.values.map((_, index) => (index === 0 ? 0 : 10));
+  const pointRadius = Array.from(params.values.keys(), index => (index === 0 ? 0 : 3));
+  const pointHoverRadius = Array.from(params.values.keys(), index => (index === 0 ? 0 : 5));
+  const pointHitRadius = Array.from(params.values.keys(), index => (index === 0 ? 0 : 10));
 
   return {
     type: "line",

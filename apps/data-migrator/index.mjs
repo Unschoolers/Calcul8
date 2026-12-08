@@ -30,7 +30,8 @@ function loadLocalSettingsEnv() {
     parsed = JSON.parse(fs.readFileSync(apiLocalSettingsPath, "utf8"));
   } catch (error) {
     throw new Error(
-      `Failed to parse '${apiLocalSettingsPath}': ${error instanceof Error ? error.message : String(error)}`
+      `Failed to parse '${apiLocalSettingsPath}': ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error }
     );
   }
 

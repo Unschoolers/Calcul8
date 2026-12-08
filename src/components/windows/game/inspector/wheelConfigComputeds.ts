@@ -64,6 +64,53 @@ function getNeededItemsReason(language: string, needed: number, remaining: numbe
   });
 }
 
+type LiveTier = WheelConfig["tiers"][number];
+
+function validateMultiLotTier(context: WheelConfigComputedContext, tier: LiveTier, lots: ReadonlyMap<number, Lot>): string[] {
+  const language = context.preferredLanguage ?? "";
+  const candidates = getWheelTierSourceLotIds(tier)
+    .map(id => lots.get(id))
+    .filter((lot): lot is Lot => lot != null && !isSinglesLot(lot));
+  if (!candidates.length) return [translateAppMessage(language, "wheelInvalidLotMissing")];
+  const needed = Math.max(1, tier.packsCount || 1);
+  const remaining = Math.max(...candidates.map(lot => getRemainingPacksForWheelLot(context, lot.id)));
+  return tier.deductionType !== "none" && remaining < needed
+    ? [getNeededItemsReason(language, needed, remaining)] : [];
+}
+
+function validateSingleLotDeduction(context: WheelConfigComputedContext, tier: LiveTier, lotId: number): string[] {
+  const language = context.preferredLanguage ?? "";
+  if (tier.deductionType === "singles" && tier.boundSinglesId != null) {
+    const remaining = getAvailableSinglesQuantityForWheelTier(context, lotId, tier.boundSinglesId);
+    const needed = Math.max(1, tier.packsCount || 1);
+    if (remaining >= needed) return [];
+    return [remaining <= 0
+      ? translateAppMessage(language, "wheelInvalidSinglesOutOfStock")
+      : getNeededItemsReason(language, needed, remaining)];
+  }
+  if (tier.deductionType === "packs") {
+    const remaining = getRemainingPacksForWheelLot(context, lotId);
+    const needed = tier.packsCount || 0;
+    if (remaining < needed) return [getNeededItemsReason(language, needed, remaining)];
+  }
+  return [];
+}
+
+function validateLiveTier(context: WheelConfigComputedContext, tier: LiveTier, lots: ReadonlyMap<number, Lot>): InvalidLiveTier[] {
+  if (getTierChancePercent(tier) <= 0) return [];
+  const language = context.preferredLanguage ?? "";
+  const invalid = (reasons: string[]) => reasons.map(reason => ({ tierId: tier.id, label: tier.label, reason }));
+  if (!getWheelTierSourceLotIds(tier).length) return invalid([translateAppMessage(language, "wheelInvalidNoSourceLot")]);
+  if (isWheelTierMultiLot(tier)) return invalid(validateMultiLotTier(context, tier, lots));
+  if (tier.boundLotId == null) return invalid([translateAppMessage(language, "wheelInvalidNoSourceLot")]);
+  if (!lots.has(tier.boundLotId)) return invalid([translateAppMessage(language, "wheelInvalidLotMissing")]);
+  const reasons = validateSingleLotDeduction(context, tier, tier.boundLotId);
+  if (tier.isChase === true && (tier.deductionType !== "singles" || tier.boundSinglesId == null)) {
+    reasons.push(translateAppMessage(language, "wheelInvalidChaseNeedsSinglesItem"));
+  }
+  return invalid(reasons);
+}
+
 export const wheelConfigComputeds = {
   hasPendingWheelChanges(this: WheelConfigComputedContext): boolean {
     const editing = this.editingWheelConfig;
@@ -126,80 +173,9 @@ export const wheelConfigComputeds = {
 
   wheelInvalidLiveTiers(this: WheelConfigComputedContext): InvalidLiveTier[] {
     const config = this.activeWheelConfig;
-    const lots = (this.lots || []) as Lot[];
-    const preferredLanguage = this.preferredLanguage ?? "";
     if (!config) return [];
-
-    const invalid: InvalidLiveTier[] = [];
-    for (const tier of config.tiers) {
-      if (getTierChancePercent(tier) <= 0) continue;
-      const sourceLotIds = getWheelTierSourceLotIds(tier);
-      if (!sourceLotIds.length) {
-        invalid.push({ tierId: tier.id, label: tier.label, reason: translateAppMessage(preferredLanguage, "wheelInvalidNoSourceLot") });
-        continue;
-      }
-
-      if (isWheelTierMultiLot(tier)) {
-        const candidateLots = sourceLotIds
-          .map((id) => lots.find((entry) => entry.id === id))
-          .filter((entry): entry is Lot => entry != null && !isSinglesLot(entry));
-        if (!candidateLots.length) {
-          invalid.push({ tierId: tier.id, label: tier.label, reason: translateAppMessage(preferredLanguage, "wheelInvalidLotMissing") });
-          continue;
-        }
-        const needed = Math.max(1, tier.packsCount || 1);
-        const bestRemaining = Math.max(...candidateLots.map((lot) => getRemainingPacksForWheelLot(this, lot.id)));
-        if (tier.deductionType !== "none" && bestRemaining < needed) {
-          invalid.push({
-            tierId: tier.id,
-            label: tier.label,
-            reason: getNeededItemsReason(preferredLanguage, needed, bestRemaining)
-          });
-        }
-        continue;
-      }
-
-      if (tier.boundLotId == null) {
-        invalid.push({ tierId: tier.id, label: tier.label, reason: translateAppMessage(preferredLanguage, "wheelInvalidNoSourceLot") });
-        continue;
-      }
-
-      const lot = lots.find((entry) => entry.id === tier.boundLotId);
-      if (!lot) {
-        invalid.push({ tierId: tier.id, label: tier.label, reason: translateAppMessage(preferredLanguage, "wheelInvalidLotMissing") });
-        continue;
-      }
-
-      if (tier.deductionType === "singles") {
-        if (tier.boundSinglesId != null) {
-          const remaining = getAvailableSinglesQuantityForWheelTier(this, tier.boundLotId, tier.boundSinglesId);
-          const needed = Math.max(1, tier.packsCount || 1);
-          if (remaining < needed) {
-            invalid.push({
-              tierId: tier.id,
-              label: tier.label,
-              reason: remaining <= 0
-                ? translateAppMessage(preferredLanguage, "wheelInvalidSinglesOutOfStock")
-                : getNeededItemsReason(preferredLanguage, needed, remaining)
-            });
-          }
-        }
-      } else if (tier.deductionType === "packs") {
-        const remainingPacks = getRemainingPacksForWheelLot(this, tier.boundLotId);
-        if (remainingPacks < (tier.packsCount || 0)) {
-          invalid.push({
-            tierId: tier.id,
-            label: tier.label,
-            reason: getNeededItemsReason(preferredLanguage, tier.packsCount || 0, remainingPacks)
-          });
-        }
-      }
-
-      if (tier.isChase === true && (tier.deductionType !== "singles" || tier.boundSinglesId == null)) {
-        invalid.push({ tierId: tier.id, label: tier.label, reason: translateAppMessage(preferredLanguage, "wheelInvalidChaseNeedsSinglesItem") });
-      }
-    }
-    return invalid;
+    const lots = new Map((this.lots || []).map(lot => [lot.id, lot]));
+    return config.tiers.flatMap(tier => validateLiveTier(this, tier, lots));
   },
 
   wheelSpinBlockedReason(this: WheelConfigComputedContext): string {

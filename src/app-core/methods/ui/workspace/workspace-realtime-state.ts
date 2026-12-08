@@ -5,7 +5,7 @@ import {
 } from "../../../../../shared/workspace-realtime-rooms.mjs";
 import type { WorkspaceRealtimeStatus } from "../../../../types/app.ts";
 import type { WorkspaceRealtimeContext } from "../../../context/workspace.ts";
-import { getWorkspaceScopeRevision, resolveWorkspaceScopeContext, type WorkspaceScopeContext } from "../../../workspace-scope.ts";
+import { resolveWorkspaceScopeContext, type WorkspaceScopeContext } from "../../../workspace-scope.ts";
 import { canUseAuthoritativeSalesLiveApi } from "../../entity-api-shared.ts";
 
 export type RealtimeSocketState = {

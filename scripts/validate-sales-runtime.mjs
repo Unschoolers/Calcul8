@@ -101,7 +101,7 @@ async function requestJson(fetchImpl, url, { method = "GET", headers, body, time
       signal: controller.signal
     });
     let data = null;
-    try { data = await response.json(); } catch { /* Status is reported without leaking response payloads. */ }
+    try { data = await response.json(); } catch (error) { console.warn("Sales validation response could not be decoded", { status: response.status, errorType: error instanceof Error ? error.name : typeof error }); }
     return { status: response.status, ok: response.ok, data };
   } finally {
     clearTimeout(timeout);
@@ -121,7 +121,7 @@ export async function runSalesValidation({ config, fetchImpl = globalThis.fetch,
     cookie: config.cookie,
     "x-csrf-token": config.csrfToken
   };
-  const attempts = Array.from({ length: config.count }, (_, index) => ({
+  const attempts = Array.from(Array(config.count).keys(), index => ({
     id: `${idPrefix}-${index + 1}`,
     mutationId: `${idPrefix}-mutation-${index + 1}`,
     fixture: config.fixtures?.[index] ?? config
@@ -129,9 +129,9 @@ export async function runSalesValidation({ config, fetchImpl = globalThis.fetch,
   const startedAt = Date.now();
   const durations = [];
   let created = 0;
-  let verified = 0;
+  let verified;
   let cleaned = 0;
-  let failed = 0;
+  let failed;
   let cleanupFailed = 0;
   let verificationStatus = 0;
   await Promise.all(attempts.map(async ({ id, mutationId, fixture }) => {
@@ -189,7 +189,7 @@ export async function runSalesValidation({ config, fetchImpl = globalThis.fetch,
 
   // Re-read before cleanup so a response lost after commit is still recoverable.
   for (const { fixture, attempts: groupAttempts } of grouped.values()) {
-    let currentById = new Map();
+    let currentById;
     try {
       const list = await requestJson(fetchImpl, routeUrl(config.apiBase, fixture.lotId), {
         headers: { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken },

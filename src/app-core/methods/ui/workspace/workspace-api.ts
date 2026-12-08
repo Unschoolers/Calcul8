@@ -83,7 +83,7 @@ export async function fetchWorkspaceJson(
 }
 
 async function parseWorkspaceJsonResponse(response: Response): Promise<{ ok: true; response: Response; body: unknown }> {
-  let body: unknown = null;
+  let body: unknown;
   try {
     body = await response.json();
   } catch (error) {

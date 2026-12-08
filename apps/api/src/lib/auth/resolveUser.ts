@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../recoverable-error";
 import type { HttpRequest } from "@azure/functions";
 import type { ApiConfig } from "../../types";
 import { upsertUserProfile } from "../cosmos/entitlementRepository";
@@ -110,7 +111,7 @@ export async function resolveUserId(
     throw new HttpError(401, "Authentication is required.");
   }
 
-  let bearerIdentity: BearerAuthIdentity | null = null;
+  let bearerIdentity: BearerAuthIdentity | null;
   try {
     bearerIdentity = await resolveUserIdFromBearer(request, config, DEFAULT_BEARER_AUTH_PROVIDERS);
   } catch (error) {
@@ -138,8 +139,8 @@ export async function resolveUserId(
           displayNameSource: "provider",
           photoUrl: bearerIdentity.photoUrl
         });
-      } catch {
-        // Keep auth resilient even if profile enrichment fails.
+      } catch (error) {
+        reportRecoverableError("auth.profile.enrichment", error);
       }
     }
     if (options.issueSessionCookie !== false) {

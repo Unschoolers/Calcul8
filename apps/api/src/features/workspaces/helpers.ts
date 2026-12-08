@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { HttpRequest } from "@azure/functions";
+
 import { HttpError } from "../../lib/auth";
 import { getWorkspaceById, getWorkspaceMembership } from "../../lib/cosmos/workspaceRepository";
 import type {

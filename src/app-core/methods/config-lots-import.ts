@@ -180,7 +180,7 @@ function inferSinglesCsvAliasMapping(headers: string[]): SinglesCsvColumnMapping
 }
 
 function normalizeCsvHeaders(headers: string[], totalColumns: number): string[] {
-  return Array.from({ length: totalColumns }, (_, index) => {
+  return Array.from(Array(totalColumns).keys(), index => {
     const raw = headers[index] ?? "";
     return raw.trim() || `Column ${index + 1}`;
   });
