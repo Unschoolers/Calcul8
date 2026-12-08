@@ -69,6 +69,14 @@ function boxProductDetails(lot: SyncLotDto, enabled: boolean): Pick<ManagedPlan[
   };
 }
 
+/** Disabled listings always publish zero stock; enabled listings must have valid inventory. */
+function managedQuantity(lot: SyncLotDto, sales: readonly InventorySale[], enabled: boolean): number {
+  if (!enabled) return 0;
+  const inventory = calculateSealedBoxInventory({ boxesPurchased: lot.boxesPurchased ?? NaN, packsPerBox: lot.packsPerBox ?? NaN }, sales);
+  if (!inventory.valid) throw new Error(`Invalid sealed-box inventory: ${inventory.error}`);
+  return inventory.sealedBoxes;
+}
+
 /** Decide whether reconciliation owns this product before issuing any provider mutations. */
 function planBoxListing(input: ReconcileInput, previous: ShopifyListing | null): ReconcilePlan {
   const { scopeKey, shop, lot, sales } = input;
@@ -81,14 +89,13 @@ function planBoxListing(input: ReconcileInput, previous: ShopifyListing | null):
 
   const enabled = lot.shopifyEnabled === true && lot.lotType !== "singles";
   if (!enabled && !existing) return skipped();
-  const inventory = calculateSealedBoxInventory({ boxesPurchased: lot.boxesPurchased ?? NaN, packsPerBox: lot.packsPerBox ?? NaN }, sales);
-  if (!inventory.valid && enabled) throw new Error(`Invalid sealed-box inventory: ${inventory.error}`);
+  const quantity = managedQuantity(lot, sales, enabled);
   // A new listing has no remote product identity or stock history.
   const prior = existing ?? { productId: undefined, variantId: undefined, locationId: undefined, lastQuantity: 0, updatedAt: new Date(0).toISOString() };
   return {
     kind: "managed",
     enabled,
-    quantity: enabled ? inventory.sealedBoxes : 0,
+    quantity,
     product: {
       id: prior.productId,
       variantId: prior.variantId,
