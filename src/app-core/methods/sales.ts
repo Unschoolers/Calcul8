@@ -17,6 +17,7 @@ import { resolveEffectiveWhatnotFeeInput, summarizeWhatnotFeePeriod } from "../s
 import { hydrateMissingWhatnotScopeSales } from "./whatnot-fee-hydration.ts";
 import { initPortfolioCharts, initSalesChartDisplay } from "./sales-charts.ts";
 import { buildSaleSaveResult } from "./sales-core.ts";
+import { shouldSnapshotWhatnotRevenue } from "./sale-revenue-policy.ts";
 import {
     addSinglesSaleDraftLine,
     applySinglesSaleLineCardSelection,
@@ -229,14 +230,6 @@ export const salesMethods = {
 
     const pendingSale = saveResult.sale;
     const previousSale = this.editingSale;
-    const isImportedSale = Boolean(previousSale?.externalProvider || previousSale?.externalSaleId || previousSale?.externalOrderId
-      || previousSale?.externalTransactionRefs?.length);
-    const isFinancialOrDateEdit = Boolean(previousSale && (
-      previousSale.price !== pendingSale.price || previousSale.quantity !== pendingSale.quantity
-      || previousSale.buyerShipping !== pendingSale.buyerShipping || previousSale.type !== pendingSale.type
-      || previousSale.date !== pendingSale.date
-      || (previousSale.type !== "wheel" && Boolean(previousSale.priceIsTotal) !== Boolean(pendingSale.priceIsTotal))
-    ));
     const consumesMoreInventory = Math.max(0, Number(pendingSale.packsCount) || 0)
       > Math.max(0, Number(previousSale?.packsCount) || 0);
     if (currentLot?.expectedReceiptDate && consumesMoreInventory && pendingSale.type !== "wheel") {
@@ -261,10 +254,8 @@ export const salesMethods = {
         };
       }
     }
-    const shouldSnapshot = !isImportedSale && pendingSale.type !== "wheel" && (
-      (!previousSale && currentLot?.feeProfilePreset === "whatnot")
-      || (isFinancialOrDateEdit && (previousSale?.wasWhatnotSale === true
-        || (previousSale?.wasWhatnotSale !== false && currentLot?.feeProfilePreset === "whatnot")))
+    const shouldSnapshot = shouldSnapshotWhatnotRevenue(
+      previousSale, pendingSale, currentLot?.feeProfilePreset === "whatnot"
     );
     let provisionalSnapshotDeferred = false;
     if (shouldSnapshot && currentLot) {

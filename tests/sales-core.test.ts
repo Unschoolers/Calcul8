@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { NewSaleDraft, Sale, SinglesPurchaseEntry } from "../src/types/app.ts";
 import { buildSaleSaveResult, normalizeDraftSinglesSaleLines } from "../src/app-core/methods/sales-core.ts";
+import { hasFinancialSaleChange, shouldSnapshotWhatnotRevenue } from "../src/app-core/methods/sale-revenue-policy.ts";
 
 function makeDraft(overrides: Partial<NewSaleDraft> = {}): NewSaleDraft {
   return {
@@ -377,4 +378,35 @@ test("editing a singles wheel prize preserves its wheel type and inventory link"
   assert.equal(result.sale.type, "wheel");
   assert.equal(result.sale.singlesPurchaseEntryId, 101);
   assert.equal(result.sale.netRevenue, 8);
+});
+
+test("manual Whatnot snapshot policy respects historical classification and imported ownership", () => {
+  const next = makeSale({ price: 25 });
+  assert.equal(shouldSnapshotWhatnotRevenue(null, next, true), true);
+  assert.equal(shouldSnapshotWhatnotRevenue(null, next, false), false);
+  assert.equal(shouldSnapshotWhatnotRevenue(makeSale({ wasWhatnotSale: false }), next, true), false);
+  assert.equal(shouldSnapshotWhatnotRevenue(makeSale({ wasWhatnotSale: true }), next, false), true);
+  assert.equal(shouldSnapshotWhatnotRevenue(makeSale(), next, true), true);
+  assert.equal(shouldSnapshotWhatnotRevenue(makeSale({ externalSaleId: "remote" }), next, true), false);
+  assert.equal(shouldSnapshotWhatnotRevenue(null, makeSale({ type: "wheel" }), true), false);
+  assert.equal(shouldSnapshotWhatnotRevenue(makeSale({ wasWhatnotSale: true }), makeSale({ memo: "note" }), true), false);
+});
+
+test("financial changes distinguish wheel total-price normalization from ordinary sale edits", () => {
+  assert.equal(hasFinancialSaleChange(makeSale(), makeSale({ priceIsTotal: true })), true);
+  assert.equal(hasFinancialSaleChange(makeSale({ type: "wheel" }), makeSale({ type: "wheel", priceIsTotal: true })), false);
+  assert.equal(hasFinancialSaleChange(makeSale(), makeSale({ customer: "New customer" })), false);
+});
+
+test("editing a singles sale releases its own previous quantity but not another sale's stock", () => {
+  const previous = makeSale({ quantity: 2, singlesPurchaseEntryId: 101 });
+  const other = makeSale({ id: 2, singlesPurchaseEntryId: 101 });
+  const base = {
+    canUsePaidActions: true, currentLotType: "singles" as const,
+    sales: [previous, other], editingSale: previous, packsPerBox: 16,
+    singlesPurchases: [makeSinglesEntry({ quantity: 3 })]
+  };
+  const draft = (quantity: number) => makeDraft({ singlesItems: [{ lineId: 1, singlesPurchaseEntryId: 101, quantity, price: 10 }] });
+  assert.equal(buildSaleSaveResult({ ...base, newSale: draft(2) }).ok, true);
+  assert.equal(buildSaleSaveResult({ ...base, newSale: draft(3) }).ok, false);
 });
