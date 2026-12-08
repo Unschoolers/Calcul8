@@ -1,0 +1,41 @@
+name: Code quality
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: ESLint and SonarJS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Install isolated lint tools
+        run: |
+          if [ -f config/lint/package-lock.json ]; then
+            npm --prefix config/lint ci --ignore-scripts --no-audit --no-fund
+          else
+            npm run lint:install
+          fi
+      - name: Audit production code
+        run: |
+          set -o pipefail
+          npm run lint 2>&1 | tee lint-report.txt
+      - name: Retain audit and resolved dependencies
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-audit
+          path: |
+            lint-report.txt
+            config/lint/package-lock.json

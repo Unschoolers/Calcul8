@@ -1,0 +1,18 @@
+{
+  "name": "whatfees-code-quality",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0",
+    "@eslint/js": "^9.0.0",
+    "typescript-eslint": "^8.0.0",
+    "typescript": "~6.0.3",
+    "eslint-plugin-vue": "^10.0.0",
+    "vue-eslint-parser": "^10.0.0",
+    "eslint-plugin-sonarjs": "4.2.1",
+    "globals": "^16.0.0"
+  }
+}

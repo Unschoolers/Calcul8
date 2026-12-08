@@ -55,7 +55,9 @@
     "realtime:start": "npm --prefix apps/realtime run start:dev",
     "realtime:bootstrap": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/bootstrap-realtime.ps1",
     "shared:generate": "node scripts/generate-shared-contracts.mjs",
-    "shared:check": "node scripts/generate-shared-contracts.mjs --check"
+    "shared:check": "node scripts/generate-shared-contracts.mjs --check",
+    "lint:install": "npm --prefix config/lint install --ignore-scripts --no-audit --no-fund",
+    "lint": "node config/lint/node_modules/eslint/bin/eslint.js src apps/api/src apps/realtime/src apps/data-migrator shared scripts public/sw.js"
   },
   "repository": {
     "type": "git",
