@@ -120,33 +120,51 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const bindingKeys = new Set(["lotId", "mutationId", "expectedVersion", "generation", "action", "variantId", "locationId", "confirmTransfer"]);
+const actionFields: Record<BindingAction, { variant: boolean; location: boolean; transfer: boolean }> = {
+  link: { variant: true, location: true, transfer: false },
+  replace: { variant: true, location: true, transfer: true },
+  location: { variant: false, location: true, transfer: false },
+  unlink: { variant: false, location: false, transfer: false },
+  transfer: { variant: false, location: false, transfer: true }
+};
+
+function validInteger(value: unknown, minimum: number): value is number {
+  return Number.isSafeInteger(value) && Number(value) >= minimum;
+}
+
+function bindingAction(value: unknown): BindingAction | null {
+  return typeof value === "string" && bindingActions.has(value as BindingAction) ? value as BindingAction : null;
+}
+
+function validExpectedVersion(value: unknown): value is string | null {
+  return value === null || (typeof value === "string" && Boolean(value.trim()) && value.length <= 512);
+}
+
+function validOptionalId(value: unknown, pattern: RegExp): boolean {
+  return value == null || (typeof value === "string" && pattern.test(value));
+}
+
+function validBindingSelection(value: Record<string, unknown>, action: BindingAction): boolean {
+  const fields = actionFields[action];
+  if (!validOptionalId(value.variantId, variantIdPattern) || !validOptionalId(value.locationId, locationIdPattern)) return false;
+  if ((typeof value.variantId === "string") !== fields.variant || (typeof value.locationId === "string") !== fields.location) return false;
+  return value.confirmTransfer == null || (fields.transfer && typeof value.confirmTransfer === "boolean");
+}
+
 /** Normalize and validate the externally supplied binding mutation shape. */
 export function normalizeBindingMutation(value: unknown): BindingMutation | null {
-  if (!isRecord(value)) return null;
-  const allowedKeys = new Set(["lotId", "mutationId", "expectedVersion", "generation", "action", "variantId", "locationId", "confirmTransfer"]);
-  if (Object.keys(value).some(key => !allowedKeys.has(key))) return null;
-  const lotId = value.lotId;
-  const generation = value.generation;
+  if (!isRecord(value) || Object.keys(value).some(key => !bindingKeys.has(key))) return null;
+  const { lotId, generation, expectedVersion } = value;
   const mutationId = typeof value.mutationId === "string" ? value.mutationId.trim() : "";
-  const action = value.action;
-  if (!Number.isSafeInteger(lotId) || Number(lotId) <= 0 || !Number.isSafeInteger(generation) || Number(generation) < 0 ||
-    mutationId.length < 1 || mutationId.length > 128 || typeof action !== "string" || !bindingActions.has(action as BindingAction)) return null;
-  if (value.expectedVersion !== null && (typeof value.expectedVersion !== "string" || !value.expectedVersion.trim() || value.expectedVersion.length > 512)) return null;
-  if (value.confirmTransfer != null && typeof value.confirmTransfer !== "boolean") return null;
-  if (value.variantId != null && (typeof value.variantId !== "string" || !variantIdPattern.test(value.variantId))) return null;
-  if (value.locationId != null && (typeof value.locationId !== "string" || !locationIdPattern.test(value.locationId))) return null;
-
-  const normalizedAction = action as BindingAction;
-  const hasVariant = typeof value.variantId === "string";
-  const hasLocation = typeof value.locationId === "string";
-  if ((normalizedAction === "link" || normalizedAction === "replace") ? (!hasVariant || !hasLocation) :
-    normalizedAction === "location" ? (!hasLocation || hasVariant) : hasVariant || hasLocation) return null;
-  if (normalizedAction !== "replace" && normalizedAction !== "transfer" && value.confirmTransfer != null) return null;
+  const action = bindingAction(value.action);
+  if (!validInteger(lotId, 1) || !validInteger(generation, 0) || !action
+    || mutationId.length < 1 || mutationId.length > 128 || !validExpectedVersion(expectedVersion)) return null;
+  if (!validBindingSelection(value, action)) return null;
   return {
-    lotId: Number(lotId), mutationId, expectedVersion: value.expectedVersion as string | null,
-    generation: Number(generation), action: normalizedAction,
-    ...(hasVariant ? { variantId: value.variantId as string } : {}),
-    ...(hasLocation ? { locationId: value.locationId as string } : {}),
+    lotId, mutationId, expectedVersion, generation, action,
+    ...(typeof value.variantId === "string" ? { variantId: value.variantId } : {}),
+    ...(typeof value.locationId === "string" ? { locationId: value.locationId } : {}),
     ...(value.confirmTransfer === true ? { confirmTransfer: true } : {})
   };
 }

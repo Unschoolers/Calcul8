@@ -7,22 +7,36 @@ export function isShopifyLotLink(value: unknown): value is ShopifyLotLink {
     typeof value.stale === "boolean" && typeof value.disconnected === "boolean" && typeof value.attention === "boolean";
 }
 
+function validMode(value: unknown): value is ShopifyBindingMode {
+  return value === "linked" || value === "managed";
+}
+
+function validVersion(value: unknown): value is string {
+  return typeof value === "string" && Boolean(value.trim()) && value.length <= 512;
+}
+
+function validShop(value: unknown): boolean {
+  return value === null || (typeof value === "string" && /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(value));
+}
+
+function validGeneration(value: unknown): boolean {
+  return Number.isSafeInteger(value) && Number(value) >= 0;
+}
+
+function validBinding(value: unknown): value is BindingSummary["bindings"][number] {
+  return record(value) && validGeneration(value.lotId) && Number(value.lotId) > 0
+    && validMode(value.mode) && validVersion(value.version);
+}
+
 /** Validate a batch response before it can replace known link information. */
 export function isBindingSummary(value: unknown): value is BindingSummary {
-  if (!record(value) || typeof value.scopeKey !== "string" || !value.scopeKey.trim() ||
-    (value.shop !== null && (typeof value.shop !== "string" || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(value.shop))) ||
-    !Number.isSafeInteger(value.generation) || Number(value.generation) < 0 ||
-    typeof value.generatedAt !== "string" || !Number.isFinite(Date.parse(value.generatedAt)) ||
-    typeof value.complete !== "boolean" || typeof value.connected !== "boolean" || !Array.isArray(value.bindings)) return false;
+  if (!record(value) || typeof value.scopeKey !== "string" || !value.scopeKey.trim()
+    || !validShop(value.shop) || !validGeneration(value.generation)
+    || typeof value.generatedAt !== "string" || !Number.isFinite(Date.parse(value.generatedAt))
+    || typeof value.complete !== "boolean" || typeof value.connected !== "boolean" || !Array.isArray(value.bindings)) return false;
   if (value.shop === null && (value.connected || value.bindings.length)) return false;
-  const ids = new Set<number>();
-  for (const binding of value.bindings) {
-    if (!record(binding) || !Number.isSafeInteger(binding.lotId) || Number(binding.lotId) <= 0 ||
-      (binding.mode !== "linked" && binding.mode !== "managed") || typeof binding.version !== "string" ||
-      !binding.version.trim() || binding.version.length > 512 || ids.has(Number(binding.lotId))) return false;
-    ids.add(Number(binding.lotId));
-  }
-  return true;
+  if (!value.bindings.every(validBinding)) return false;
+  return new Set(value.bindings.map(binding => binding.lotId)).size === value.bindings.length;
 }
 
 /** A link badge describes the known binding, never stock or order reconciliation. */
