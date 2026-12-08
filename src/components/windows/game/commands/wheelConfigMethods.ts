@@ -105,10 +105,6 @@ function normalizeStoredWheelConfigId(value: unknown): number | null {
   return Math.floor(id);
 }
 
-function configIdExists(configs: WheelConfig[], id: number | null): id is number {
-  return id != null && configs.some((config) => config.id === id);
-}
-
 function normalizeOptionalNumericId(value: unknown): number | null {
   if (value == null || value === "") return null;
   const id = Number(value);

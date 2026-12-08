@@ -5,7 +5,7 @@ import { translateAppMessage } from "../../../../app-core/i18n/index.ts";
 import { isSinglesLot } from "../../../../app-core/shared/lot-types.ts";
 import { getRootLotSales } from "../../../../app-core/shared/sales-root-state.ts";
 import { getWheelTierSourceLotIds, isWheelTierMultiLot } from "../../../../app-core/shared/wheel-tier-sources.ts";
-import type { Lot, Sale, SinglesPurchaseEntry, WheelTier } from "../../../../types/app.ts";
+import type { Lot, Sale, WheelTier } from "../../../../types/app.ts";
 
 type WheelSalesContext = Partial<CommerceContext & Pick<CommerceMethodState, "getSalesCacheEntry" | "loadSalesForLotId">>;
 
