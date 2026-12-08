@@ -1,3 +1,4 @@
+import { omitFields } from "../../shared/omit-fields";
 import type { HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { HttpError, resolveUserId } from "../../lib/auth";
 import { executeHttpHandler, jsonResponse } from "../../lib/http";
@@ -80,8 +81,7 @@ export async function shopifyProductListing(request: HttpRequest, context: Invoc
         ...(managerRequest || (typeof mapping.version === "string" && mapping.version)
           ? { bindingVersion: mapping.version ?? null } : {}),
         ...(managerRequest ? { shop: connection.shop, generation: connection.generation ?? 0, ...await pending() } : {}) });
-      const { productStatus: _storedProductStatus, lastMutationFingerprint: _storedMutationFingerprint, price: _storedPrice, currency: _storedCurrency, observedAt: _storedObservedAt, availableLocations: _storedLocations, ...mappingWithoutStoredStatus } = mapping as ShopifyListing & { productStatus?: unknown };
-      void _storedProductStatus; void _storedMutationFingerprint;
+      const mappingWithoutStoredStatus = omitFields(mapping, ["productStatus", "lastMutationFingerprint", "price", "currency", "observedAt", "availableLocations"]);
       let listing = mapping.lifecycle === "unlinked" ? null : { ...mappingWithoutStoredStatus, mode: mapping.mode ?? "managed" };
       if (mapping.variantId && isActiveShopifyListing(mapping)) {
         try {

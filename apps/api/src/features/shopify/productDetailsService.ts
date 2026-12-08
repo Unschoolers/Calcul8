@@ -1,3 +1,4 @@
+import { omitFields } from "../../shared/omit-fields";
 import { createHash } from "node:crypto";
 import { HttpError } from "../../lib/auth";
 import { ShopifyErrorCode } from "../../shared/shopify-errors";
@@ -93,7 +94,7 @@ export async function updateShopifyProductDetails(input: ProductDetailsServiceIn
     await persist();
     if (attempt.outcome[field] !== "confirmed") break;
   }
-  const { price: _price, currency: _currency, observedAt: _observedAt, availableLocations: _locations, productStatus: _status, ...fallback } = binding;
+  const fallback = omitFields(binding, ["price", "currency", "observedAt", "availableLocations", "productStatus"]);
   const resultListing: ShopifyListing = observed ? { ...fallback, productTitle: observed.title, variantTitle: observed.variantTitle, sku: observed.sku, price: normalizeShopifyMoney(observed.price, true) ?? undefined, currency, observedAt: new Date().toISOString(), availableLocations: observed.locations.map(({ id, name }) => ({ id, name })), ...(observed.productStatus ? { productStatus: observed.productStatus } : {}) } : fallback;
   return { listing: resultListing, bindingVersion: binding.version ?? null, shop: input.shop, generation: input.generation, outcome: { ...attempt.outcome } };
 }
