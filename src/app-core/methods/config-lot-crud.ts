@@ -27,6 +27,23 @@ export type RenameLotValidationResult =
   | { ok: true; nextName: string; changed: boolean }
   | { ok: false; message: string };
 
+function inheritedSellingTax(selected: Lot | null | undefined, previous: Lot | undefined): number {
+  const rate = Number(selected?.sellingTaxPercent ?? previous?.sellingTaxPercent ?? DEFAULT_VALUES.SELLING_TAX_RATE_PERCENT);
+  return Number.isFinite(rate) && rate >= 0 ? rate : DEFAULT_VALUES.SELLING_TAX_RATE_PERCENT;
+}
+
+/** Singles are initialized as individual inventory, never as sealed bulk stock. */
+function purchaseSetupOverrides(lotType: LotType, mode: CreateNewLotOptions["purchaseUiMode"]): Partial<LotSetup> {
+  if (lotType === "singles") {
+    return {
+      costInputMode: "total", boxPriceCost: 0, boxesPurchased: 0, packsPerBox: 1,
+      purchaseShippingCost: 0, purchaseTaxPercent: 0, includeTax: false,
+      spotPrice: 0, boxPriceSell: 0, packPrice: 0
+    };
+  }
+  return mode === "simple" ? { purchaseShippingCost: 0, purchaseTaxPercent: 0 } : {};
+}
+
 export function createNewLotRecord({
   lots,
   currentLotId,
@@ -56,12 +73,6 @@ export function createNewLotRecord({
   const nextLotCatalogSource = nextLotType === "singles"
     ? normalizeSinglesCatalogSource(newLotCatalogSource, selectedLotCatalogSource)
     : "none";
-  const fallbackPreviousLot = lots.length > 0 ? lots[lots.length - 1] : null;
-  const previousSellingTaxRaw =
-    selectedLot?.sellingTaxPercent ??
-    fallbackPreviousLot?.sellingTaxPercent ??
-    DEFAULT_VALUES.SELLING_TAX_RATE_PERCENT;
-  const previousSellingTax = Number(previousSellingTaxRaw);
   const systemPricingFields = systemPricingDefaults
     ? pickSystemPricingFieldsForLot({ lotType: nextLotType }, systemPricingDefaults)
     : null;
@@ -70,32 +81,12 @@ export function createNewLotRecord({
     expectedReceiptDate: normalizeExpectedReceiptDate(newLotExpectedReceiptDate),
     ...(systemPricingFields ?? {}),
     externalSku: "",
-    sellingTaxPercent:
-      systemPricingFields
-        ? systemPricingFields.sellingTaxPercent
-        : Number.isFinite(previousSellingTax) && previousSellingTax >= 0
-        ? previousSellingTax
-        : DEFAULT_VALUES.SELLING_TAX_RATE_PERCENT,
-    purchaseDate: todayDate
+    sellingTaxPercent: systemPricingFields
+      ? systemPricingFields.sellingTaxPercent
+      : inheritedSellingTax(selectedLot, lots.at(-1)),
+    purchaseDate: todayDate,
+    ...purchaseSetupOverrides(nextLotType, purchaseUiMode)
   };
-
-  if (purchaseUiMode === "simple") {
-    nextSetup.purchaseShippingCost = 0;
-    nextSetup.purchaseTaxPercent = 0;
-  }
-
-  if (nextLotType === "singles") {
-    nextSetup.costInputMode = "total";
-    nextSetup.boxPriceCost = 0;
-    nextSetup.boxesPurchased = 0;
-    nextSetup.packsPerBox = 1;
-    nextSetup.purchaseShippingCost = 0;
-    nextSetup.purchaseTaxPercent = 0;
-    nextSetup.includeTax = false;
-    nextSetup.spotPrice = 0;
-    nextSetup.boxPriceSell = 0;
-    nextSetup.packPrice = 0;
-  }
 
   return {
     lot: {
