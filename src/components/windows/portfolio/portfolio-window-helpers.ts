@@ -226,6 +226,10 @@ export function getPortfolioSalesByUserAriaLabel(
   return template.replace(/\{\{metricLabel\}\}/g, metricLabel).replace(/\{\{period\}\}/g, getPortfolioSalesByUserPeriodLabel(period, translate));
 }
 
+function numericPulseValue(value: unknown): number {
+  return Number(value) || 0;
+}
+
 function normalizePulseRows(rows: PortfolioPulseRow[] | undefined): Array<Required<Pick<PortfolioPulseRow, "lotId" | "lotName" | "salesCount" | "totalProfit" | "soldPacks" | "totalPacks">> & { realizedProfit: number }> {
   return (Array.isArray(rows) ? rows : [])
     .map((row) => {
@@ -234,11 +238,11 @@ function normalizePulseRows(rows: PortfolioPulseRow[] | undefined): Array<Requir
       return {
         lotId,
         lotName,
-        salesCount: Number(row?.salesCount ?? 0) || 0,
-        realizedProfit: Number(row?.realizedProfit ?? row?.totalProfit ?? 0) || 0,
-        totalProfit: Number(row?.totalProfit ?? 0) || 0,
-        soldPacks: Number(row?.soldPacks ?? 0) || 0,
-        totalPacks: Number(row?.totalPacks ?? 0) || 0
+        salesCount: numericPulseValue(row?.salesCount),
+        realizedProfit: numericPulseValue(row?.realizedProfit ?? row?.totalProfit),
+        totalProfit: numericPulseValue(row?.totalProfit),
+        soldPacks: numericPulseValue(row?.soldPacks),
+        totalPacks: numericPulseValue(row?.totalPacks)
       };
     })
     .filter((row) => Number.isFinite(row.lotId) && row.lotId > 0 && row.lotName.length > 0);

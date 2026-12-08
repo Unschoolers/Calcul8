@@ -15,6 +15,23 @@ export { resetWhatnotSignedOutState, resetWhatnotTransientUiState } from "./what
 
 const confirmedPreorderImports = new WeakMap<object, Set<string>>();
 
+type FrozenDecision = { lotId?: unknown; skip?: unknown; selectedImportAction?: unknown };
+
+function decodeFrozenDecisions(payload: string, fallback: FrozenDecision[]): FrozenDecision[] {
+  try {
+    const parsed: unknown = JSON.parse(payload);
+    return Array.isArray(parsed)
+      ? parsed.filter((decision): decision is FrozenDecision => Boolean(decision) && typeof decision === "object" && !Array.isArray(decision))
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function importCount(value: unknown): number {
+  return Math.max(0, Math.floor(Number(value) || 0));
+}
+
 export const uiWhatnotMethods = {
   async refreshWhatnotStatus(): Promise<void> {
     const result = await fetchWhatnotJson(
@@ -282,15 +299,7 @@ export const uiWhatnotMethods = {
 
     const currentDecisions = buildWhatnotReviewDecisions(this.whatnotReviewRows);
     const retryPayload = this.whatnotConfirmationRetryPayload ?? JSON.stringify(currentDecisions);
-    let retryDecisions: Array<{ lotId?: unknown; skip?: unknown; selectedImportAction?: unknown }>;
-    try {
-      const parsed = JSON.parse(retryPayload) as unknown;
-      retryDecisions = Array.isArray(parsed)
-        ? parsed.filter((decision): decision is { lotId?: unknown; skip?: unknown; selectedImportAction?: unknown } => Boolean(decision) && typeof decision === "object" && !Array.isArray(decision))
-        : currentDecisions;
-    } catch {
-      retryDecisions = currentDecisions;
-    }
+    const retryDecisions = decodeFrozenDecisions(retryPayload, currentDecisions);
     const consumingDecisions = retryDecisions.filter((decision) => !decision.skip && decision.selectedImportAction !== "skip");
     const affectedLotIds = [...new Set(consumingDecisions
       .map((decision) => Math.floor(Number(decision.lotId) || 0))
@@ -370,9 +379,9 @@ export const uiWhatnotMethods = {
       const body = (result.body && typeof result.body === "object" && !Array.isArray(result.body))
         ? result.body as Record<string, unknown>
         : {};
-      const importedCount = Math.max(0, Math.floor(Number(body.importedCount) || 0));
-      const updatedCount = Math.max(0, Math.floor(Number(body.updatedCount) || 0));
-      const skippedCount = Math.max(0, Math.floor(Number(body.skippedCount) || 0));
+      const importedCount = importCount(body.importedCount);
+      const updatedCount = importCount(body.updatedCount);
+      const skippedCount = importCount(body.skippedCount);
 
       this.showWhatnotReviewDialog = false;
       resetWhatnotReviewState(this);
