@@ -110,7 +110,7 @@ export async function resolveUserId(
     throw new HttpError(401, "Authentication is required.");
   }
 
-  let bearerIdentity: BearerAuthIdentity | null = null;
+  let bearerIdentity: BearerAuthIdentity | null;
   try {
     bearerIdentity = await resolveUserIdFromBearer(request, config, DEFAULT_BEARER_AUTH_PROVIDERS);
   } catch (error) {

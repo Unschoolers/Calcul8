@@ -214,11 +214,11 @@ export function verifyStripeWebhookEvent(
     throw new Error("Stripe webhook signature verification failed.");
   }
 
-  let parsed: unknown = null;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(rawBody);
-  } catch {
-    throw new Error("Stripe webhook body is not valid JSON.");
+  } catch (error) {
+    throw new Error("Stripe webhook body is not valid JSON.", { cause: error });
   }
 
   if (typeof parsed !== "object" || parsed === null) {

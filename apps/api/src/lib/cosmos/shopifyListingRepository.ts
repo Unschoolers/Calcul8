@@ -27,7 +27,7 @@ export function createShopifyListingStore(config: ApiConfig): ShopifyListingStor
           { accessCondition: { type: "IfMatch", condition: version } }));
         else await withCosmosRetry(() => entitlements.items.create(document));
       } catch (error) {
-        if (isConflictError(error) || isPreconditionFailedError(error)) throw new Error("Shopify listing changed; retry reconciliation");
+        if (isConflictError(error) || isPreconditionFailedError(error)) throw new Error("Shopify listing changed; retry reconciliation", { cause: error });
         throw error;
       }
       const { resource } = await withCosmosRetry(() => entitlements.item(document.id, listing.scopeKey).read<ListingDocument>());

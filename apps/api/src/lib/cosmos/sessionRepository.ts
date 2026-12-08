@@ -304,7 +304,7 @@ export async function clearRefreshSessionAssociations(
   const { sessions } = getContainers(config);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const existing = await getRefreshSession(config, refreshSessionId);
-    if (!existing) throw new Error("Refresh session disappeared before association cleanup.");
+    if (!existing) throw new Error("Refresh session disappeared before association cleanup.", { cause: error });
     if (!existing.revokedAt) throw new Error("Cannot clear active refresh session associations.");
     if (existing.sessionId === null && existing.previousSessionId == null) return;
     const etag = readCosmosEtag(existing);
@@ -317,7 +317,7 @@ export async function clearRefreshSessionAssociations(
       return;
     } catch (error) {
       if (isPreconditionFailedError(error) || isConflictError(error)) continue;
-      if (isNotFoundError(error)) throw new Error("Refresh session disappeared before association cleanup.");
+      if (isNotFoundError(error)) throw new Error("Refresh session disappeared before association cleanup.", { cause: error });
       throw error;
     }
   }

@@ -143,7 +143,7 @@ export async function resolveUserIdFromSession(request: HttpRequest, config: Api
     return null;
   }
 
-  let session: SessionDocument | null = null;
+  let session: SessionDocument | null;
   try {
     session = await getSessionFn(config, sessionId);
   } catch {
@@ -423,12 +423,12 @@ export async function refreshSessionFromRequest(request: HttpRequest, config: Ap
     throw new Error("Refresh token support is not configured.");
   }
 
-  let refreshSession: RefreshSessionDocument | null = null;
+  let refreshSession: RefreshSessionDocument | null;
   try {
     refreshSession = await getRefreshSessionFn(config, refreshCookie.refreshSessionId);
-  } catch {
+  } catch (error) {
     clearRefreshCookieOnResponse(request, config);
-    throw new Error("Failed to load refresh session.");
+    throw new Error("Failed to load refresh session.", { cause: error });
   }
 
   const nowMs = Date.now();

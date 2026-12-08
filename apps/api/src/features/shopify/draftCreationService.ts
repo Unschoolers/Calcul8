@@ -23,7 +23,7 @@ export async function createShopifyDraftAttempt(input: DraftCreationServiceInput
   if (!request) throw new HttpError(400, "Invalid Shopify draft payload");
   if (request.generation !== input.generation) throw new HttpError(409, "Shopify connection changed", ShopifyErrorCode.CONNECTION_CHANGED);
   const fingerprint = hash({ scopeKey: input.scopeKey, shop: input.shop, request });
-  let saved = await input.operations.get(input.scopeKey, request.lotId, request.operationId);
+  const saved = await input.operations.get(input.scopeKey, request.lotId, request.operationId);
   if (saved && (saved.kind !== "create" || saved.fingerprint !== fingerprint)) conflict("Shopify creation payload changed; recover the original input");
   let attempt = saved as CreateAttempt | null;
   const matchesAttempt = (mapping: ShopifyListing) => attempt?.ids && mapping.shop === input.shop && isActiveShopifyListing(mapping) && mapping.mode === "linked" && mapping.lastMutationId === request.operationId && mapping.lastMutationFingerprint === fingerprint && mapping.productId === attempt.ids.productId && mapping.variantId === attempt.ids.variantId && mapping.inventoryItemId === attempt.ids.inventoryItemId && mapping.locationId === request.overrides.locationId;
