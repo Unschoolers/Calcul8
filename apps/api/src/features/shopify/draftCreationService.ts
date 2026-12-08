@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../lib/recoverable-error";
 import { createHash } from "node:crypto";
 import { HttpError } from "../../lib/auth";
 import { ShopifyErrorCode } from "../../shared/shopify-errors";
@@ -68,7 +69,9 @@ export async function createShopifyDraftAttempt(input: DraftCreationServiceInput
     try { ids = await input.client.createLinkedDraft({ handle: attempt.handle, ownershipHash: attempt.ownershipHash, ...attempt.payload, beforeMutation: guard }); }
     catch (error) {
       await guard();
-      try { recovered = await input.client.findOwnedDraft(attempt.handle, attempt.ownershipHash, attempt.payload.locationId, { variantTitle: attempt.payload.variantTitle }); } catch { /* Keep the durable uncertainty. */ }
+      try { recovered = await input.client.findOwnedDraft(attempt.handle, attempt.ownershipHash, attempt.payload.locationId, { variantTitle: attempt.payload.variantTitle }); } catch (recoveryError) {
+        reportRecoverableError("shopify.draft.recover-after-create", recoveryError);
+      }
       if (!recovered) {
         if (error && typeof error === "object" && "definitive" in error && error.definitive === true) {
           attempt.status = "failed"; await persist();

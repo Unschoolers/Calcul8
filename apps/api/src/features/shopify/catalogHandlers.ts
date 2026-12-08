@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../lib/recoverable-error";
 import { omitFields } from "../../shared/omit-fields";
 import type { HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { HttpError, resolveUserId } from "../../lib/auth";
@@ -99,7 +100,10 @@ export async function shopifyProductListing(request: HttpRequest, context: Invoc
               ...(mapping.inventoryItemId === variant.inventoryItemId && isShopifyProductStatus(variant.productStatus)
                 ? { productStatus: variant.productStatus } : {}) };
           }
-        } catch { /* Keep the persisted IDs as a useful fallback when Shopify is unavailable. */ }
+        } catch (error) {
+          reportRecoverableError("shopify.catalog.read-variant", error);
+          // Keep persisted IDs when Shopify is unavailable; do not claim a fresh observation.
+        }
       }
       const currentConnection = await getShopifyConnection(config, scope.partitionKey);
       if (currentConnection?.shop !== connection.shop || (currentConnection.generation ?? 0) !== (connection.generation ?? 0)) {

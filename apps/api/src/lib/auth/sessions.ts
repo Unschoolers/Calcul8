@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../recoverable-error";
 import { createHash, timingSafeEqual, randomBytes } from "node:crypto";
 import type { HttpRequest } from "@azure/functions";
 import type { ApiConfig, RefreshSessionDocument, SessionDocument } from "../../types";
@@ -162,8 +163,8 @@ export async function resolveUserIdFromSession(request: HttpRequest, config: Api
       if (deleteSessionFn) {
         await deleteSessionFn(config, sessionId);
       }
-    } catch {
-      // Keep auth flow resilient and proceed to bearer fallback.
+    } catch (error) {
+      reportRecoverableError("auth.session.delete-invalid", error);
     }
     clearSessionCookieOnResponse(request, config);
     return null;
@@ -176,8 +177,8 @@ export async function resolveUserIdFromSession(request: HttpRequest, config: Api
       if (deleteSessionFn) {
         await deleteSessionFn(config, sessionId);
       }
-    } catch {
-      // Keep auth flow resilient and proceed to bearer fallback.
+    } catch (error) {
+      reportRecoverableError("auth.session.delete-invalid", error);
     }
     clearSessionCookieOnResponse(request, config);
     return null;
@@ -194,8 +195,8 @@ export async function resolveUserIdFromSession(request: HttpRequest, config: Api
         idleExpiresAt
       });
       setSessionCookie(request, sessionId, config);
-    } catch {
-      // Continue using current valid session even if touch write fails.
+    } catch (error) {
+      reportRecoverableError("auth.session.touch", error);
     }
   }
 
@@ -480,8 +481,8 @@ export async function refreshSessionFromRequest(request: HttpRequest, config: Ap
     const deleteSessionFn = getCosmosFn<DeleteSessionFn>("deleteSession");
     try {
       await deleteSessionFn?.(config, sessionId);
-    } catch {
-      // The session id was never returned to the client; cleanup can be retried separately.
+    } catch (cleanupError) {
+      reportRecoverableError("auth.session.cleanup-unissued", cleanupError);
     }
     clearSessionCookieOnResponse(request, config);
     clearRefreshCookieOnResponse(request, config);

@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "./recoverable-error";
 import type { HttpRequest } from "@azure/functions";
 import type { ApiConfig } from "../types";
 import { CSRF_HEADER_NAME, hasBearerAuthHeader, parseSessionIdFromCookie } from "./auth/cookies";
@@ -135,8 +136,8 @@ function safeLogTelemetry(
     const logFn = getLoggerMethod(logger, level);
     if (!logFn) return;
     logFn(message, dimensions);
-  } catch {
-    // Never let diagnostic logging affect request handling.
+  } catch (error) {
+    reportRecoverableError("telemetry.logger", error);
   }
 }
 

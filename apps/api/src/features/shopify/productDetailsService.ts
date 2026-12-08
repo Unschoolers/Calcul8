@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../lib/recoverable-error";
 import { omitFields } from "../../shared/omit-fields";
 import { createHash } from "node:crypto";
 import { HttpError } from "../../lib/auth";
@@ -82,7 +83,10 @@ export async function updateShopifyProductDetails(input: ProductDetailsServiceIn
       if (field === "title") await input.client.updateProductTitle(binding.productId, request.draft.title, guard);
       else await input.client.updateVariantPrice(binding.productId, binding.variantId, request.draft.price, guard);
       attempt.outcome[field] = "confirmed";
-    } catch { /* A lost response can be a completed write; only matching readback resolves it. */ }
+    } catch (error) {
+      // A lost response can be a completed write; only matching readback resolves it.
+      reportRecoverableError("shopify.details.write-unknown", error);
+    }
     await guard();
     try { observed = await read(); } catch (error) {
       if (error instanceof HttpError) throw error;
