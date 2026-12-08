@@ -445,7 +445,7 @@ export async function checkpointWhatnotImportOperation(
   const operationKey = normalizeId(input.operationKey);
   if (batch.confirmationProgress?.[operationKey]) return batch;
   const etag = readCosmosEtag(batch);
-  if (!etag) throw new Error("Whatnot import batch changed while it was being confirmed.", { cause: error });
+  if (!etag) throw new Error("Whatnot import batch changed while it was being confirmed.");
 
   const document: WhatnotImportBatchDocument = {
     ...batch,
@@ -506,7 +506,7 @@ export async function initializeWhatnotConfirmationPlan(
     return batch;
   }
   const etag = readCosmosEtag(batch);
-  if (!etag) throw new Error("Whatnot import batch changed while its plan was initialized.", { cause: error });
+  if (!etag) throw new Error("Whatnot import batch changed while its plan was initialized.");
   const document: WhatnotImportBatchDocument = {
     ...batch,
     confirmationPlan: input.plan ?? [],
@@ -615,7 +615,7 @@ export async function completeWhatnotImportBatch(
   const normalizedScopeKey = normalizeId(batch.scopeKey);
   const etag = readCosmosEtag(batch);
   if (!etag) {
-    throw new Error("Whatnot import batch changed while it was being confirmed.", { cause: error });
+    throw new Error("Whatnot import batch changed while it was being confirmed.");
   }
 
   const document: WhatnotImportBatchDocument = {
