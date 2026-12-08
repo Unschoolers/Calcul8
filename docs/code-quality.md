@@ -40,3 +40,11 @@ code retains its existing Android lint workflow.
 
 The lint dependencies are isolated to avoid changing application dependency
 resolution. The lint lockfile is committed. Both local installation and CI use npm ci for reproducible dependency resolution.
+
+## Rollout
+
+Keep the repository-wide quality rollout in one draft pull request targeting
+`main`, with incremental, domain-focused commits. Verify the complete diff
+against `main` using application CI and the lint audit. Do not merge while
+required checks fail; preserve existing tests and avoid mechanical method
+splitting or suppressions that merely hide violations.
