@@ -36,17 +36,23 @@ export type RevenuePreparation =
   | { kind: "ready"; sale: Sale; snapshotDeferred: boolean }
   | { kind: "history-loading" };
 
-function readHistory(context: SalesMethodContext, lotId: number): Map<number, Sale[]> {
+function readHistory(context: SalesMethodContext, lotId: number): Map<number, Sale[]> | null {
   const currentHistory = () => new Map([[lotId, [...(context.sales || [])]]]);
   try {
     return typeof context.getAllSalesByLotId === "function"
       ? new Map(context.getAllSalesByLotId())
       : currentHistory();
   } catch (error) {
-    // Preserve the existing local fallback, but make failed reads observable.
+    // An unsuccessful history read cannot justify a durable historical tier.
     console.warn("[whatfees] Failed to load sale history for fee snapshot", error);
-    return currentHistory();
+    return null;
   }
+}
+
+function deferSnapshot(pending: Sale): RevenuePreparation {
+  const sale = { ...pending, wasWhatnotSale: true };
+  delete sale.netRevenue;
+  return { kind: "ready", sale, snapshotDeferred: true };
 }
 
 // Revenue preparation is a separate decision from whether persistence succeeds.
@@ -68,15 +74,11 @@ export function prepareSaleRevenue(
     return { kind: "history-loading" };
   }
 
-  const sale = { ...pending };
-  if (missingLotIds.length > 0) {
-    // Partial tier history must not become a durable historical fee snapshot.
-    delete sale.netRevenue;
-    sale.wasWhatnotSale = true;
-    return { kind: "ready", sale, snapshotDeferred: true };
-  }
+  if (missingLotIds.length > 0) return deferSnapshot(pending);
 
   const history = readHistory(context, lot.id);
+  if (!history || lots.some(item => !history.has(item.id))) return deferSnapshot(pending);
+  const sale = { ...pending };
   if (previous) {
     const current = history.get(lot.id) ?? [];
     history.set(lot.id, current.filter(item => item.id !== previous.id));
