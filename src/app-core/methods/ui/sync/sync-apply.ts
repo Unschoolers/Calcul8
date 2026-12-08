@@ -20,7 +20,7 @@ import {
   parseSyncSnapshotDto
 } from "./sync-contracts.ts";
 
-export interface ParsedCloudSnapshot extends SyncParsedSnapshot {}
+export type ParsedCloudSnapshot = SyncParsedSnapshot;
 
 function hasSalesDataByLot(value: Record<string, unknown[]>): boolean {
   return Object.values(value).some((sales) => Array.isArray(sales) && sales.length > 0);

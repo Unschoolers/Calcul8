@@ -41,7 +41,7 @@ function buildLinearTrend(values: number[]): number[] {
 
   const slope = denominator > 0 ? numerator / denominator : 0;
   const intercept = yMean - (slope * xMean);
-  return values.map((_, index) => intercept + (slope * index));
+  return Array.from(values.keys(), index => intercept + (slope * index));
 }
 
 function interpolatePortfolioTrendColor(value: number, minValue: number): string {
