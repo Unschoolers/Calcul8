@@ -35,7 +35,7 @@ export const PortfolioPerformanceGrid = defineComponent({
     }
   },
   emits: {
-    sort: (_key: string) => true
+    sort: (key: string) => typeof key === "string"
   },
   methods: {
     sortIcon(key: string): string {

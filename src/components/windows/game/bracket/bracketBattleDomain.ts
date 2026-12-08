@@ -209,7 +209,7 @@ function normalizePrizeInputs(input: CreateBracketBattleSessionInput, matchCount
 }
 
 function shuffleIndexes(count: number, randomInt: (minInclusive: number, maxInclusive: number) => number): number[] {
-  const indexes = Array.from({ length: count }, (_unused, index) => index);
+  const indexes = Array.from(Array(count).keys(), index => index);
   for (let index = indexes.length - 1; index > 0; index -= 1) {
     const swapIndex = randomInt(0, index);
     const current = indexes[index]!;

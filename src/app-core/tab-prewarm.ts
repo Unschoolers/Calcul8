@@ -41,7 +41,7 @@ function resolveIdleWindow(): IdleWindow | null {
   return window as unknown as IdleWindow;
 }
 
-function clearSchedule(context: object, schedule: TabPrewarmSchedule): void {
+function clearSchedule(schedule: TabPrewarmSchedule): void {
   if (schedule.timeoutId != null) {
     globalThis.clearTimeout(schedule.timeoutId);
     schedule.timeoutId = null;
@@ -57,13 +57,13 @@ function clearSchedule(context: object, schedule: TabPrewarmSchedule): void {
 export function cancelTabPrewarm(context: object): void {
   const schedule = schedules.get(context);
   if (!schedule) return;
-  clearSchedule(context, schedule);
+  clearSchedule(schedule);
   schedules.delete(context);
 }
 
 function queueNextPrewarm(context: TabPrewarmContext, delayMs: number): void {
   const schedule = getSchedule(context);
-  clearSchedule(context, schedule);
+  clearSchedule(schedule);
   schedule.timeoutId = globalThis.setTimeout(() => {
     schedule.timeoutId = null;
     runNextPrewarm(context);

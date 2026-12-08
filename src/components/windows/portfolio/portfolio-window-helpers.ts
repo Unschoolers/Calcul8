@@ -46,7 +46,7 @@ function resolvePortfolioCopy(
 export function getPortfolioCopy(context: Record<string, unknown>): PortfolioCopyFn {
   const copy = context.portfolioCopy;
   if (typeof copy !== "function") {
-    return (_key, fallback) => fallback;
+    return (...[, fallback]) => fallback;
   }
   return (key, fallback) => (copy as PortfolioCopyFn).call(context, key, fallback);
 }

@@ -632,7 +632,7 @@ export const PortfolioWindowDefinition = {
       };
 
       const displayInsights = insights.map(toDisplayInsight);
-      const primaryAction = displayInsights.find((insight, index) => insights[index]?.kind === "next_move");
+      const primaryAction = displayInsights[insights.findIndex(insight => insight.kind === "next_move")];
       return primaryAction
         ? [primaryAction, ...displayInsights.filter((insight) => insight !== primaryAction)]
         : displayInsights;

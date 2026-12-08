@@ -73,7 +73,7 @@ export function buildGameSpectatorQrImageUrl(publicUrl: string): string {
   return qrUrl.toString();
 }
 
-function getTierHitCount(config: WheelConfig, vm: GameSpectatorVm, tierId: string): number {
+function getTierHitCount(vm: GameSpectatorVm, tierId: string): number {
   const slots = getWheelDisplaySlots(vm);
   const spinCounts = getWheelDisplaySpinCounts(vm);
   let total = 0;
@@ -150,7 +150,7 @@ function buildTierHeatInput(
   );
   const costPerTier = Number(tier.costPerTier) || 0;
   const profitPerSpin = netRevenuePerSpin - costPerTier;
-  const hitCount = getTierHitCount(config, vm, tier.id);
+  const hitCount = getTierHitCount(vm, tier.id);
   const totalSpins = getWheelDisplayTotalSpins(vm);
   const displaySlots = getWheelDisplaySlots(vm);
   const latestTierHit = getWheelDisplayFairnessHistoryEntries(vm)
@@ -211,7 +211,7 @@ function buildChaseBoard(vm: GameSpectatorVm, config: WheelConfig | null): {
   for (const tier of config.tiers) {
     if (tier.isChase !== true) continue;
     const remainingHits = getTierRemainingHits(vm, tier);
-    const hitCount = getTierHitCount(config, vm, tier.id);
+    const hitCount = getTierHitCount(vm, tier.id);
     board.push({
       tierId: tier.id,
       label: tier.label,
