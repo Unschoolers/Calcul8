@@ -74,22 +74,24 @@ function planBoxListing(input: ReconcileInput, previous: ShopifyListing | null):
   if (!enabled && !existing) return skipped();
   const inventory = calculateSealedBoxInventory({ boxesPurchased: lot.boxesPurchased ?? NaN, packsPerBox: lot.packsPerBox ?? NaN }, sales);
   if (!inventory.valid && enabled) throw new Error(`Invalid sealed-box inventory: ${inventory.error}`);
+  // A new listing has no remote product identity or stock history.
+  const prior = existing ?? { productId: undefined, variantId: undefined, locationId: undefined, lastQuantity: 0, updatedAt: new Date(0).toISOString() };
   return {
     kind: "managed",
     enabled,
     quantity: enabled ? inventory.sealedBoxes : 0,
     product: {
-      id: existing?.productId,
-      variantId: existing?.variantId,
+      id: prior.productId,
+      variantId: prior.variantId,
       handle: shopifyBoxHandle(scopeKey, lot.id),
       title: `${nonblank(lot.name) ?? `Lot ${lot.id}`} — sealed box`,
       sku: nonblank(lot.externalSku) ?? `CALCUL8-${lot.id}-BOX`,
       price: managedPrice(lot.boxPriceSell, enabled),
       active: enabled && Boolean(existing),
-      locationId: existing?.locationId
+      locationId: prior.locationId
     },
-    previousQuantity: existing?.lastQuantity ?? 0,
-    previousUpdatedAt: existing?.updatedAt ?? new Date(0).toISOString(),
+    previousQuantity: prior.lastQuantity ?? 0,
+    previousUpdatedAt: prior.updatedAt ?? new Date(0).toISOString(),
     version: previous?.version
   };
 }
