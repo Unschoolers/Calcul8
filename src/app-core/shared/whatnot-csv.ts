@@ -185,7 +185,7 @@ function resolveCsvColumnIndex(headers: string[], aliases: string[]): number {
 }
 
 function normalizeCsvHeaders(headers: string[], totalColumns: number): string[] {
-  return Array.from({ length: totalColumns }, (_, index) => {
+  return Array.from(Array(totalColumns).keys(), index => {
     const raw = headers[index] ?? "";
     return raw.trim() || `Column ${index + 1}`;
   });
@@ -506,26 +506,7 @@ export function buildWhatnotCsvImportDraft(raw: string): WhatnotCsvImportDraft |
   if (rows.length === 0) return null;
 
   const firstRow = rows[0];
-  const headerMatches = [
-    resolveCsvColumnIndex(firstRow, CSV_TITLE_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_LISTING_TITLE_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_BUYER_NAME_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_ORDER_PLACED_AT_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_ORIGINAL_ITEM_PRICE_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_SKU_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_PRODUCT_CATEGORY_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_QUANTITY_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_PRICE_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_SHIPPING_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_DATE_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_STATUS_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_EXTERNAL_SALE_ID_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_EXTERNAL_ORDER_ID_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_EXTERNAL_ORDER_ITEM_ID_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_EXTERNAL_ACCOUNT_ID_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_SALE_TYPE_ALIASES),
-    resolveCsvColumnIndex(firstRow, CSV_PACKS_COUNT_ALIASES)
-  ];
+  const headerMatches = Object.values(buildMapping(firstRow));
   const hasHeaderMatch = headerMatches.some((index) => isValidCsvColumnIndex(index, firstRow.length));
 
   const dataRows = hasHeaderMatch ? rows.slice(1) : rows;
@@ -548,6 +529,103 @@ export function buildWhatnotCsvImportDraft(raw: string): WhatnotCsvImportDraft |
   };
 }
 
+type RawReviewRow = Record<string, unknown>;
+type MappedCsvRow = Record<keyof WhatnotCsvColumnMapping, string>;
+const mappedFields = Object.keys(buildMapping([])) as Array<keyof WhatnotCsvColumnMapping>;
+
+function decodeMappedRow(row: string[], headersLength: number, mapping: WhatnotCsvColumnMapping): MappedCsvRow {
+  const result = {} as MappedCsvRow;
+  for (const field of mappedFields) {
+    const index = mapping[field];
+    result[field] = isValidCsvColumnIndex(index, headersLength) ? (row[index] ?? "") : "";
+  }
+  return result;
+}
+
+function text(value: unknown): string {
+  return String(value ?? "").trim();
+}
+
+function optionalText(value: unknown): string | undefined {
+  return text(value) || undefined;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  return Number(value) || undefined;
+}
+
+function numericOrZero(value: unknown): number {
+  return Number(value) || 0;
+}
+
+function firstDefined(row: RawReviewRow, ...keys: string[]): unknown {
+  for (const key of keys) {
+    const value = row[key];
+    if (value != null) return value;
+  }
+  return undefined;
+}
+
+function positiveCount(row: RawReviewRow, ...keys: string[]): number | null {
+  return parsePositiveIntegerOrNull(text(firstDefined(row, ...keys)));
+}
+
+function explicitSaleType(value: unknown): WhatnotMappedSaleType | null {
+  const normalized = text(value).toLowerCase();
+  return normalized === "pack" || normalized === "box" || normalized === "rtyh" ? normalized : null;
+}
+
+function importIdentity(row: RawReviewRow, index: number) {
+  const externalSaleId = buildValueOrFallback(row, ["externalSaleId", "saleId"], buildRowId(row, index));
+  const externalOrderId = buildValueOrFallback(row, ["externalOrderId", "orderId"], externalSaleId);
+  const externalOrderItemId = buildValueOrFallback(row, ["externalOrderItemId", "orderItemId", "itemId"], externalSaleId);
+  const externalAccountId = buildValueOrFallback(row, ["externalAccountId", "accountId", "sellerId"], "");
+  const rowId = buildValueOrFallback(row, ["rowId"], externalSaleId || externalOrderItemId || `whatnot-row:${index + 1}`);
+  return { rowId, externalSaleId, externalOrderId, externalOrderItemId, externalAccountId };
+}
+
+function csvIdentity(row: MappedCsvRow, index: number, fallbackAccount: string) {
+  const rowId = buildRowId(row, index);
+  const externalSaleId = buildValueOrFallback(row, ["externalSaleId"], rowId);
+  return {
+    rowId, externalSaleId,
+    externalOrderId: buildValueOrFallback(row, ["externalOrderId"], rowId),
+    externalOrderItemId: buildValueOrFallback(row, ["externalOrderItemId", "externalSaleId"], rowId),
+    externalAccountId: text(row.externalAccountId) || text(fallbackAccount)
+  };
+}
+
+function createCsvReviewRow(row: MappedCsvRow, index: number, fallbackAccount: string): WhatnotImportReviewRow {
+  const title = text(row.title);
+  const placedDate = normalizeDateOnly(row.orderPlacedAt);
+  const date = placedDate ?? normalizeDateOnly(row.date);
+  return {
+    ...csvIdentity(row, index, fallbackAccount),
+    title,
+    listingTitle: text(row.listingTitle) || title,
+    sku: optionalText(row.sku),
+    productCategory: optionalText(row.productCategory),
+    buyerName: optionalText(row.buyerName),
+    quantity: parsePositiveIntegerOrNull(row.quantity) ?? 1,
+    price: parseCurrencyLikeNumber(row.price),
+    originalItemPrice: optionalNumber(parseCurrencyLikeNumber(row.originalItemPrice)),
+    buyerShipping: parseCurrencyLikeNumber(row.buyerShipping),
+    date: date ?? text(row.date),
+    orderPlacedAt: optionalText(placedDate ?? row.orderPlacedAt),
+    orderPlacedAtRaw: optionalText(row.orderPlacedAt),
+    orderStatus: text(row.orderStatus),
+    action: "create",
+    suggestedSaleType: inferWhatnotSaleType(row.saleType, title) ?? undefined,
+    suggestedPacksCount: parsePositiveIntegerOrNull(row.packsCount) ?? undefined,
+    matchSource: "none",
+    requiresManualReview: true,
+    selectedLotId: null,
+    selectedSaleType: null,
+    selectedPacksCount: null,
+    skipImport: false
+  };
+}
+
 export function parseWhatnotCsvRowsWithMapping(
   rows: string[][],
   headersLength: number,
@@ -557,188 +635,90 @@ export function parseWhatnotCsvRowsWithMapping(
   const entries: WhatnotImportReviewRow[] = [];
   let skippedCount = 0;
 
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
-    if (!row.some((cell) => String(cell || "").trim().length > 0)) continue;
-
-    const rawTitle = isValidCsvColumnIndex(mapping.title, headersLength) ? row[mapping.title] ?? "" : "";
-    const rawListingTitle = isValidCsvColumnIndex(mapping.listingTitle, headersLength) ? row[mapping.listingTitle] ?? "" : "";
-    const rawBuyerName = isValidCsvColumnIndex(mapping.buyerName, headersLength) ? row[mapping.buyerName] ?? "" : "";
-    const rawOrderPlacedAt = isValidCsvColumnIndex(mapping.orderPlacedAt, headersLength) ? row[mapping.orderPlacedAt] ?? "" : "";
-    const rawOriginalItemPrice = isValidCsvColumnIndex(mapping.originalItemPrice, headersLength) ? row[mapping.originalItemPrice] ?? "" : "";
-    const title = rawTitle.trim();
-    if (!title) {
+  for (const [index, raw] of rows.entries()) {
+    if (!raw.some(cell => String(cell || "").trim().length > 0)) continue;
+    const row = decodeMappedRow(raw, headersLength, mapping);
+    if (!text(row.title) || text(row.orderStatus).toUpperCase() === "TIP") {
       skippedCount += 1;
       continue;
     }
-
-    const rawSku = isValidCsvColumnIndex(mapping.sku, headersLength) ? row[mapping.sku] ?? "" : "";
-    const rawProductCategory = isValidCsvColumnIndex(mapping.productCategory, headersLength) ? row[mapping.productCategory] ?? "" : "";
-    const rawQuantity = isValidCsvColumnIndex(mapping.quantity, headersLength) ? row[mapping.quantity] ?? "" : "";
-    const rawPrice = isValidCsvColumnIndex(mapping.price, headersLength) ? row[mapping.price] ?? "" : "";
-    const rawShipping = isValidCsvColumnIndex(mapping.buyerShipping, headersLength) ? row[mapping.buyerShipping] ?? "" : "";
-    const rawDate = isValidCsvColumnIndex(mapping.date, headersLength) ? row[mapping.date] ?? "" : "";
-    const rawOrderStatus = isValidCsvColumnIndex(mapping.orderStatus, headersLength) ? row[mapping.orderStatus] ?? "" : "";
-    const normalizedOrderStatus = rawOrderStatus.trim().toUpperCase();
-    if (normalizedOrderStatus === "TIP") {
-      skippedCount += 1;
-      continue;
-    }
-    const rawExternalSaleId = isValidCsvColumnIndex(mapping.externalSaleId, headersLength) ? row[mapping.externalSaleId] ?? "" : "";
-    const rawExternalOrderId = isValidCsvColumnIndex(mapping.externalOrderId, headersLength) ? row[mapping.externalOrderId] ?? "" : "";
-    const rawExternalOrderItemId = isValidCsvColumnIndex(mapping.externalOrderItemId, headersLength) ? row[mapping.externalOrderItemId] ?? "" : "";
-    const rawExternalAccountId = isValidCsvColumnIndex(mapping.externalAccountId, headersLength)
-      ? row[mapping.externalAccountId] ?? ""
-      : "";
-    const externalAccountId = rawExternalAccountId.trim() || String(fallbackExternalAccountId ?? "").trim();
-    const rawSaleType = isValidCsvColumnIndex(mapping.saleType, headersLength) ? row[mapping.saleType] ?? "" : "";
-    const rawPacksCount = isValidCsvColumnIndex(mapping.packsCount, headersLength) ? row[mapping.packsCount] ?? "" : "";
-
-    const quantity = parsePositiveIntegerOrNull(rawQuantity) ?? 1;
-    const price = parseCurrencyLikeNumber(rawPrice);
-    const buyerShipping = parseCurrencyLikeNumber(rawShipping);
-    const date = normalizeDateOnly(rawOrderPlacedAt) ?? normalizeDateOnly(rawDate);
-    const suggestedSaleType = inferWhatnotSaleType(rawSaleType, title);
-    const suggestedPacksCount = parsePositiveIntegerOrNull(rawPacksCount) ?? undefined;
-    const rowId = buildRowId({
-      externalSaleId: rawExternalSaleId,
-      externalOrderItemId: rawExternalOrderItemId,
-      externalOrderId: rawExternalOrderId,
-      externalAccountId: rawExternalAccountId,
-      rowId: `whatnot-csv:${index + 1}`
-    }, index);
-    const externalSaleId = buildValueOrFallback({ externalSaleId: rawExternalSaleId }, ["externalSaleId"], rowId);
-    const externalOrderItemId = buildValueOrFallback(
-      { externalOrderItemId: rawExternalOrderItemId, externalSaleId: rawExternalSaleId },
-      ["externalOrderItemId", "externalSaleId"],
-      rowId
-    );
-
-    entries.push({
-      rowId,
-      externalSaleId,
-      externalOrderId: buildValueOrFallback({ externalOrderId: rawExternalOrderId }, ["externalOrderId"], rowId),
-      externalOrderItemId,
-      externalAccountId: externalAccountId,
-      title,
-      listingTitle: rawListingTitle.trim() || title,
-      sku: rawSku.trim() || undefined,
-      productCategory: rawProductCategory.trim() || undefined,
-      buyerName: rawBuyerName.trim() || undefined,
-      quantity,
-      price,
-      originalItemPrice: parseCurrencyLikeNumber(rawOriginalItemPrice) || undefined,
-      buyerShipping,
-      date: date ?? rawDate.trim(),
-      orderPlacedAt: (normalizeDateOnly(rawOrderPlacedAt) ?? rawOrderPlacedAt.trim()) || undefined,
-      orderPlacedAtRaw: rawOrderPlacedAt.trim() || undefined,
-      orderStatus: rawOrderStatus.trim(),
-      action: "create",
-      suggestedSaleType: suggestedSaleType ?? undefined,
-      suggestedPacksCount,
-      matchSource: "none",
-      requiresManualReview: true,
-      selectedLotId: null,
-      selectedSaleType: null,
-      selectedPacksCount: null,
-      skipImport: false
-    });
+    entries.push(createCsvReviewRow(row, index, fallbackExternalAccountId));
   }
+  return { entries, skippedCount };
+}
 
+function normalizeReviewSelection(row: RawReviewRow, title: string) {
+  const rawType = firstDefined(row, "saleType", "type", "mode");
+  const suggestedSaleType = explicitSaleType(firstDefined(row, "suggestedSaleType", "saleType", "type", "mode"))
+    ?? inferWhatnotSaleType(rawType, title) ?? undefined;
   return {
-    entries,
-    skippedCount
+    suggestedSaleType,
+    selectedSaleType: explicitSaleType(firstDefined(row, "selectedSaleType", "suggestedSaleType")),
+    suggestedPacksCount: positiveCount(row, "suggestedPacksCount", "packsCount", "packs") ?? undefined,
+    selectedPacksCount: positiveCount(row, "selectedPacksCount", "suggestedPacksCount", "packsCount", "packs"),
+    suggestedLotId: positiveCount(row, "suggestedLotId", "lotId") ?? undefined,
+    selectedLotId: positiveCount(row, "selectedLotId", "suggestedLotId", "lotId")
+  };
+}
+
+function inferTargetKind(action: WhatnotReviewImportAction, candidate: WhatnotManualDuplicateCandidate | null, existingSaleId: string): WhatnotImportDecisionKind | null {
+  if (action === "create") return "new";
+  if (action !== "update_existing") return null;
+  if (candidate) return "manual_candidate";
+  return existingSaleId ? "whatnot_mapping" : null;
+}
+
+function normalizeReviewDecision(row: RawReviewRow) {
+  const action: WhatnotSaleImportAction = row.action === "update" || row.action === "skip" ? row.action : "create";
+  const manualDuplicateCandidate = normalizeWhatnotManualDuplicateCandidate(row.manualDuplicateCandidate);
+  const selectedImportAction = normalizeWhatnotReviewImportAction(row.selectedImportAction, action);
+  const existingSaleId = text(row.existingSaleId);
+  const targetKind = normalizeWhatnotImportDecisionKind(row.targetKind)
+    ?? inferTargetKind(selectedImportAction, manualDuplicateCandidate, existingSaleId);
+  const inferredTarget = selectedImportAction === "update_existing"
+    ? manualDuplicateCandidate?.saleId || existingSaleId : "";
+  const targetSaleId = text(row.targetSaleId) || inferredTarget;
+  return {
+    action, manualDuplicateCandidate, selectedImportAction, targetKind,
+    existingSaleId: optionalText(existingSaleId),
+    targetSaleId: optionalText(targetSaleId),
+    skipImport: row.skipImport === true || action === "skip" || selectedImportAction === "skip"
+  };
+}
+
+function normalizeReviewDetails(row: RawReviewRow) {
+  return {
+    listingTitle: optionalText(firstDefined(row, "listingTitle", "title", "name")),
+    sku: optionalText(row.sku),
+    productCategory: optionalText(row.productCategory),
+    buyerName: optionalText(firstDefined(row, "buyerName", "customer")),
+    quantity: Math.max(1, Math.floor(Number(row.quantity) || 1)),
+    price: numericOrZero(row.price),
+    originalItemPrice: optionalNumber(row.originalItemPrice),
+    buyerShipping: numericOrZero(row.buyerShipping),
+    date: text(row.date),
+    orderPlacedAt: optionalText(row.orderPlacedAt),
+    orderPlacedAtRaw: optionalText(row.orderPlacedAtRaw),
+    orderStatus: text(row.orderStatus),
+    listingId: optionalText(row.listingId),
+    productId: optionalText(row.productId),
+    variantId: optionalText(row.variantId)
   };
 }
 
 export function normalizeWhatnotReviewRows(rows: unknown[]): WhatnotImportReviewRow[] {
   return rows.flatMap((rawRow, index): WhatnotImportReviewRow[] => {
-    if (!rawRow || typeof rawRow !== "object" || Array.isArray(rawRow)) {
-      return [];
-    }
-
-    const row = rawRow as Record<string, unknown>;
+    if (!rawRow || typeof rawRow !== "object" || Array.isArray(rawRow)) return [];
+    const row = rawRow as RawReviewRow;
     const title = buildValueOrFallback(row, ["title", "name", "product", "item", "description"], `Whatnot row ${index + 1}`);
-    const suggestedSaleType = (() => {
-      const explicit = String(row.suggestedSaleType ?? row.saleType ?? row.type ?? row.mode ?? "").trim().toLowerCase();
-      if (explicit === "pack" || explicit === "box" || explicit === "rtyh") {
-        return explicit as WhatnotMappedSaleType;
-      }
-      return inferWhatnotSaleType(row.saleType ?? row.type ?? row.mode, title) ?? undefined;
-    })();
-    const selectedSaleType = (() => {
-      const explicit = String(row.selectedSaleType ?? row.suggestedSaleType ?? "").trim().toLowerCase();
-      if (explicit === "pack" || explicit === "box" || explicit === "rtyh") {
-        return explicit as WhatnotMappedSaleType;
-      }
-      return null;
-    })();
-    const suggestedPacksCount = parsePositiveIntegerOrNull(String(row.suggestedPacksCount ?? row.packsCount ?? row.packs ?? ""));
-    const selectedPacksCount = parsePositiveIntegerOrNull(String(row.selectedPacksCount ?? row.suggestedPacksCount ?? row.packsCount ?? row.packs ?? ""));
-    const suggestedLotId = parsePositiveIntegerOrNull(String(row.suggestedLotId ?? row.lotId ?? ""));
-    const selectedLotId = parsePositiveIntegerOrNull(String(row.selectedLotId ?? row.suggestedLotId ?? row.lotId ?? ""));
-    const externalSaleId = buildValueOrFallback(row, ["externalSaleId", "saleId"], buildRowId(row, index));
-    const externalOrderId = buildValueOrFallback(row, ["externalOrderId", "orderId"], externalSaleId);
-    const externalOrderItemId = buildValueOrFallback(row, ["externalOrderItemId", "orderItemId", "itemId"], externalSaleId);
-    const externalAccountId = buildValueOrFallback(row, ["externalAccountId", "accountId", "sellerId"], "");
-    const rowId = buildValueOrFallback(row, ["rowId"], externalSaleId || externalOrderItemId || `whatnot-row:${index + 1}`);
-    const action = row.action === "update" || row.action === "skip" ? row.action : "create";
-    const manualDuplicateCandidate = normalizeWhatnotManualDuplicateCandidate(row.manualDuplicateCandidate);
-    const selectedImportAction = normalizeWhatnotReviewImportAction(row.selectedImportAction, action);
-    const targetKind = normalizeWhatnotImportDecisionKind(row.targetKind)
-      ?? (selectedImportAction === "update_existing"
-        ? (manualDuplicateCandidate
-          ? "manual_candidate"
-          : String(row.existingSaleId ?? "").trim()
-            ? "whatnot_mapping"
-            : null)
-        : selectedImportAction === "create"
-          ? "new"
-          : null);
-    const targetSaleId = String(row.targetSaleId ?? "").trim()
-      || (selectedImportAction === "update_existing"
-        ? manualDuplicateCandidate?.saleId || String(row.existingSaleId ?? "").trim()
-        : "");
-    const matchSource = row.matchSource === "remembered" || row.matchSource === "title" ? row.matchSource : "none";
-    const requiresManualReview = row.requiresManualReview === false ? false : true;
-
     return [{
-      rowId,
-      externalSaleId,
-      externalOrderId,
-      externalOrderItemId,
-      externalAccountId,
+      ...importIdentity(row, index),
       title,
-      listingTitle: String(row.listingTitle ?? row.title ?? row.name ?? "").trim() || undefined,
-      sku: String(row.sku ?? "").trim() || undefined,
-      productCategory: String(row.productCategory ?? "").trim() || undefined,
-      buyerName: String(row.buyerName ?? row.customer ?? "").trim() || undefined,
-      quantity: Math.max(1, Math.floor(Number(row.quantity) || 1)),
-      price: Number(row.price) || 0,
-      originalItemPrice: Number(row.originalItemPrice) || undefined,
-      buyerShipping: Number(row.buyerShipping) || 0,
-      date: String(row.date ?? "").trim(),
-      orderPlacedAt: String(row.orderPlacedAt ?? "").trim() || undefined,
-      orderPlacedAtRaw: String(row.orderPlacedAtRaw ?? "").trim() || undefined,
-      orderStatus: String(row.orderStatus ?? "").trim(),
-      listingId: String(row.listingId ?? "").trim() || undefined,
-      productId: String(row.productId ?? "").trim() || undefined,
-      variantId: String(row.variantId ?? "").trim() || undefined,
-      action,
-      suggestedLotId: suggestedLotId ?? undefined,
-      suggestedSaleType,
-      suggestedPacksCount: suggestedPacksCount ?? undefined,
-      matchSource,
-      existingSaleId: String(row.existingSaleId ?? "").trim() || undefined,
-      requiresManualReview,
-      selectedLotId: selectedLotId ?? null,
-      selectedSaleType,
-      selectedPacksCount: selectedPacksCount ?? null,
-      selectedImportAction,
-      targetKind,
-      targetSaleId: targetSaleId || undefined,
-      manualDuplicateCandidate,
-      skipImport: row.skipImport === true || action === "skip" || selectedImportAction === "skip"
+      ...normalizeReviewDetails(row),
+      ...normalizeReviewSelection(row, title),
+      ...normalizeReviewDecision(row),
+      matchSource: row.matchSource === "remembered" || row.matchSource === "title" ? row.matchSource : "none",
+      requiresManualReview: row.requiresManualReview !== false
     }];
   });
 }
