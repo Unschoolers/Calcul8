@@ -6,7 +6,7 @@ import type { BracketBattleConfig, WheelConfig } from "../../../../types/app.ts"
 import AppConfirmDialog from "../../../ui/AppConfirmDialog.vue";
 import { gameContextProp, getGameContextSource, setupGameContext } from "../../shared/contextBridge.ts";
 import type { GameHostState } from "../services/gameHostState.ts";
-import type { GameStageOverlayAnchor, GameStageOverlayCommand } from "../overlay/gameStageOverlayTypes.ts";
+import type { GameStageOverlayAnchor } from "../overlay/gameStageOverlayTypes.ts";
 import { createBracketBattleOverlayAnchor } from "./bracketBattleOverlayAnchors.ts";
 import { clearGamePreorderConfirmations, confirmGamePreorderConsumption } from "../services/gamePreorderConfirmation.ts";
 import { captureGameOutcomeGuard } from "../services/gameOutcomeSettlement.ts";

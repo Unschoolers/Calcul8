@@ -17,7 +17,6 @@ import {
   type PurchaseProviderDeps
 } from "./entitlements-purchase-provider.ts";
 import {
-  defaultPlayPurchaseDeps,
   startPlayPurchaseFlow as startPlayPurchaseFlowInternal,
   verifyPlayPurchaseFlow as verifyPlayPurchaseFlowInternal,
   type PlayPurchaseDeps

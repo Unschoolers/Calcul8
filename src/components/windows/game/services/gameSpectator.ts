@@ -14,7 +14,7 @@ import {
     resolveFeaturedGameHeatCandidate,
     type GameHeatTierInput
 } from "../../../../app-core/shared/game-heat.ts";
-import type { BracketBattleRoll, BracketBattleSession } from "../bracket/bracketBattleDomain.ts";
+import type { BracketBattleRoll } from "../bracket/bracketBattleDomain.ts";
 import { isBracketBattleSession } from "../bracket/bracketBattleHostFlow.ts";
 import {
     buildBracketBattleSpectatorSnapshot,

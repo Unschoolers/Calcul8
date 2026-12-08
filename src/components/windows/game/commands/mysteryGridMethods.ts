@@ -8,7 +8,6 @@ import {
   createMysteryGridRevealPlan,
   getMysteryGridOutcomeCount,
   pickUnrevealedMysteryGridCellIndex,
-  resolveMysteryGridSlotIndex,
   type MysteryGridCellState
 } from "../../../../app-core/shared/game-domain.ts";
 import { getWheelDisplayConfig } from "../coordinator/gameComputedShared.ts";

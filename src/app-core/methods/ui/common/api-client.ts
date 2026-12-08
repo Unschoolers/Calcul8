@@ -5,7 +5,7 @@ import {
 } from "../../../auth/index.ts";
 import type { AuthEntitlementSessionContext } from "../../../context/entitlements.ts";
 import { STORAGE_KEYS } from "../../../storageKeys.ts";
-import { isApiNetworkFailure, isApiRequestAborted } from "../../../shared/api-error-message.ts";
+import { isApiRequestAborted } from "../../../shared/api-error-message.ts";
 import { handleExpiredAuth } from "../entitlements/entitlement-cache.ts";
 
 export { isApiNetworkFailure, isApiRequestAborted } from "../../../shared/api-error-message.ts";
@@ -302,9 +302,9 @@ export async function fetchWithRetry(
       await sleep(delayMs, callerSignal);
     } catch (error) {
       if (callerSignal?.aborted || (isApiRequestAborted(error) && !timedOut)) throw createAbortError();
-      if (timedOut) error = new DOMException("The request timed out.", "TimeoutError");
-      if (!isRetryableError(error) || attempt >= permittedAttempts) {
-        throw error;
+      const failure = timedOut ? new DOMException("The request timed out.", "TimeoutError") : error;
+      if (!isRetryableError(failure) || attempt >= permittedAttempts) {
+        throw failure;
       }
       const exponentialDelayMs = baseDelayMs * Math.pow(2, attempt - 1);
       const jitterMs = Math.round(Math.random() * 200);
