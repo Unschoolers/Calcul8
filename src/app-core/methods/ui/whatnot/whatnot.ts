@@ -282,7 +282,7 @@ export const uiWhatnotMethods = {
 
     const currentDecisions = buildWhatnotReviewDecisions(this.whatnotReviewRows);
     const retryPayload = this.whatnotConfirmationRetryPayload ?? JSON.stringify(currentDecisions);
-    let retryDecisions: Array<{ lotId?: unknown; skip?: unknown; selectedImportAction?: unknown }> = currentDecisions;
+    let retryDecisions: Array<{ lotId?: unknown; skip?: unknown; selectedImportAction?: unknown }>;
     try {
       const parsed = JSON.parse(retryPayload) as unknown;
       retryDecisions = Array.isArray(parsed)

@@ -1,3 +1,4 @@
+import { reportRecoverableError } from "../../../app-core/shared/recoverable-error.ts";
 import AppActionButton from "../../ui/AppActionButton.vue";
 import AppDialogShell from "../../ui/AppDialogShell.vue";
 import AppFormLayout from "../../ui/AppFormLayout.vue";
@@ -695,16 +696,16 @@ export const LiveSinglesPanel = {
         const raw = localStorage.getItem(STORAGE_KEYS.LIVE_SINGLES_MODE);
         if (!isLiveSinglesPricingMode(raw)) return;
         this.liveSinglesPricingMode = raw;
-      } catch {
-        // Ignore storage read errors.
+      } catch (error) {
+        reportRecoverableError("singles.live-mode.read", error);
       }
     },
 
     persistLiveSinglesMode(this: LiveSinglesPanelThis): void {
       try {
         localStorage.setItem(STORAGE_KEYS.LIVE_SINGLES_MODE, this.liveSinglesPricingMode);
-      } catch {
-        // Ignore storage write errors.
+      } catch (error) {
+        reportRecoverableError("singles.live-mode.write", error);
       }
     }
   },

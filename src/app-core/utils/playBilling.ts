@@ -12,7 +12,10 @@ interface DigitalGoodsWindow {
 }
 
 declare global {
-  interface Window extends DigitalGoodsWindow {}
+  interface Window {
+    getDigitalGoodsService?: DigitalGoodsWindow["getDigitalGoodsService"];
+    PaymentRequest?: DigitalGoodsWindow["PaymentRequest"];
+  }
 }
 
 export interface PlayPurchaseTokenResult {

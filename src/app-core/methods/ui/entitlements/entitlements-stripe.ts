@@ -230,7 +230,7 @@ async function startStripeCheckout(
     return null;
   }
 
-  let payload: Record<string, unknown> | null = null;
+  let payload: Record<string, unknown> | null;
   try {
     payload = await response.json() as Record<string, unknown>;
   } catch {

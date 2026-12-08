@@ -25,7 +25,7 @@ export async function resolveWheelFairnessSpin(
 
   const clientSeed = generateCryptoSeed();
   const layoutHash = await hashWheelLayoutForFairness(slots);
-  let commit = null;
+  let commit;
   try {
     commit = await createWheelFairnessCommit(slotCount, layoutHash);
   } catch {
