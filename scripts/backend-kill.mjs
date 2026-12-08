@@ -23,7 +23,7 @@ function run(command, argsList) {
 }
 
 function findWindowsPidsForPort(port) {
-  let output = "";
+  let output;
   try {
     output = run("netstat", ["-ano", "-p", "TCP"]);
   } catch {

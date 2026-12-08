@@ -130,7 +130,7 @@ function createBootstrapRetryLoader(entryPath) {
 }
 
 const htmlSource = await readFile(indexHtmlPath, "utf8");
-const entryScriptMatch = htmlSource.match(/  <script type="module" crossorigin src="(\.\/assets\/[^"]+\.js)"><\/script>\r?\n/);
+const entryScriptMatch = htmlSource.match(/ {2}<script type="module" crossorigin src="(\.\/assets\/[^"]+\.js)"><\/script>\r?\n/);
 
 if (!entryScriptMatch) {
   throw new Error(`Could not find the built entry script tag in ${indexHtmlPath}.`);
