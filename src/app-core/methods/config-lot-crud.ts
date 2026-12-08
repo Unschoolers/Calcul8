@@ -83,7 +83,7 @@ export function createNewLotRecord({
     externalSku: "",
     sellingTaxPercent: systemPricingFields
       ? systemPricingFields.sellingTaxPercent
-      : inheritedSellingTax(selectedLot, lots.at(-1)),
+      : inheritedSellingTax(selectedLot, lots[lots.length - 1]),
     purchaseDate: todayDate,
     ...purchaseSetupOverrides(nextLotType, purchaseUiMode)
   };
