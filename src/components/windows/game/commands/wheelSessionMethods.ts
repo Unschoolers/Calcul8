@@ -76,13 +76,13 @@ function decodeStoredWheelConfigSession(value: unknown): StoredWheelConfigSessio
   const rawFields = value as UnknownFields;
   const legacyPendingInventoryIssues = rawFields[LEGACY_PENDING_ISSUES_KEY];
   const {
-    activeWheelConfigId: _rootOnly,
     wheelSpinCounts: rawSpinCounts,
     wheelPreviewSpinCounts: rawPreviewSpinCounts,
     wheelSlotTiers: rawSlotTiers,
     wheelPreviewSlotTiers: rawPreviewSlotTiers,
     ...legacyFields
   } = rawFields;
+  delete legacyFields.activeWheelConfigId;
   delete legacyFields[LEGACY_PENDING_ISSUES_KEY];
   const normalizeCounts = (raw: unknown): number[] | null => {
     if (!Array.isArray(raw)) return null;

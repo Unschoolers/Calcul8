@@ -405,7 +405,7 @@ function parseArgs(argv) {
     if (!arg.startsWith("--")) continue;
     const [rawKey, ...rawValueParts] = arg.slice(2).split("=");
     const value = rawValueParts.length ? rawValueParts.join("=") : "true";
-    const key = rawKey.replace(/-([a-z])/g, (_, letter) => String(letter).toUpperCase());
+    const key = rawKey.replace(/-([a-z])/g, match => match.slice(1).toUpperCase());
     result[key] = value;
   }
   return result;

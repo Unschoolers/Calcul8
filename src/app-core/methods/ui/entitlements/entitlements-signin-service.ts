@@ -491,8 +491,7 @@ export async function promptGoogleSignInFlow(
   }
 }
 
-export function openVerifyPurchaseModalFlow(app: VerifyPurchaseModalContext, deps: Partial<SignInDeps> = {}): void {
-  const resolvedDeps = { ...defaultDeps, ...deps } satisfies SignInDeps;
+export function openVerifyPurchaseModalFlow(app: VerifyPurchaseModalContext): void {
   if (!app.showManualPurchaseVerify) {
     return;
   }

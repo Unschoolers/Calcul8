@@ -107,10 +107,10 @@ function createBridgeFromSource(sourceCtx: WindowContext, options: BridgeOptions
   const bridge = new Proxy(
     {},
     {
-      has(_target, key: string | symbol) {
+      has(...[, key]: [object, string | symbol]) {
         return hasKey(key);
       },
-      getOwnPropertyDescriptor(_target, key: string | symbol) {
+      getOwnPropertyDescriptor(...[, key]: [object, string | symbol]) {
         if (!hasKey(key) || isReservedVueKey(key)) {
           return undefined;
         }
@@ -121,14 +121,14 @@ function createBridgeFromSource(sourceCtx: WindowContext, options: BridgeOptions
           value: readValue(key)
         };
       },
-      get(_target, key: string | symbol) {
+      get(...[, key]: [object, string | symbol]) {
         const value = readValue(key);
         if (typeof value === "function") {
           return value.bind(sourceCtx);
         }
         return value;
       },
-      set(_target, key: string | symbol, value: unknown) {
+      set(...[, key, value]: [object, string | symbol, unknown]) {
         if (isBlockedKey(key)) {
           if (owningInstance?.data && Reflect.has(owningInstance.data, key)) {
             Reflect.set(owningInstance.data, key, value, owningInstance.data);

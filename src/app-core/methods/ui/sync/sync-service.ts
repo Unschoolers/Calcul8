@@ -102,7 +102,7 @@ const defaultDeps: SyncServiceDeps = {
     }
     localStorage.removeItem(key);
   },
-  hasStorageItem: (_scope, key) => !!localStorage.getItem(key),
+  hasStorageItem: (...[, key]) => !!localStorage.getItem(key),
   now: () => Date.now()
 };
 
