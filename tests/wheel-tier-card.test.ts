@@ -14,6 +14,13 @@ function testGame(view: Record<string, unknown>) {
     view,
     commands: {
       applyWheelConfig: (view.applyWheelConfig as () => void) || (() => undefined),
+      commitTierDraft(tierId: WheelTier["id"], draft: WheelTier) {
+        const config = view.editingWheelConfig as { tiers: WheelTier[] } | undefined;
+        const tier = config?.tiers.find(candidate => candidate.id === tierId);
+        if (!tier || draft.id !== tierId) return false;
+        Object.assign(tier, draft);
+        return true;
+      },
       removeTier: (view.removeTier as (index: number) => void) || (() => undefined),
       isBoundLotSingles: (view.isBoundLotSingles as (tier: WheelTier) => boolean) || (() => false),
       getTierInventoryMeta: (view.getTierInventoryMeta as (tier: WheelTier) => { text: string; warning: boolean } | null) || (() => null)
@@ -46,7 +53,7 @@ test("finishTierEditor closes the editor and auto-applies when the wheel can app
   const tier = { id: 1, label: "Original", color: "#fff", packsCount: 1, costPerTier: 1, chancePercent: 50 };
   const applyWheelConfig = vi.fn();
   const vm = {
-    game: testGame({ canApplyWheelConfig: true, applyWheelConfig }),
+    game: testGame({ canApplyWheelConfig: true, applyWheelConfig, editingWheelConfig: { tiers: [tier] } }),
     editorOpen: true,
     editorDraft: { ...tier, label: "Draft" },
     tier,
@@ -66,7 +73,7 @@ test("finishTierEditor closes the editor without auto-applying when the wheel ca
   const tier = { id: 1, label: "Original", color: "#fff", packsCount: 1, costPerTier: 1, chancePercent: 50 };
   const applyWheelConfig = vi.fn();
   const vm = {
-    game: testGame({ canApplyWheelConfig: false, applyWheelConfig }),
+    game: testGame({ canApplyWheelConfig: false, applyWheelConfig, editingWheelConfig: { tiers: [tier] } }),
     editorOpen: true,
     editorDraft: { ...tier, label: "Draft" },
     tier,

@@ -101,7 +101,7 @@ async function requestJson(fetchImpl, url, { method = "GET", headers, body, time
       signal: controller.signal
     });
     let data = null;
-    try { data = await response.json(); } catch { /* Status is reported without leaking response payloads. */ }
+    try { data = await response.json(); } catch (error) { console.warn("Sales validation response could not be decoded", { status: response.status, errorType: error instanceof Error ? error.name : typeof error }); }
     return { status: response.status, ok: response.ok, data };
   } finally {
     clearTimeout(timeout);

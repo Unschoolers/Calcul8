@@ -1,4 +1,14 @@
+import { reportRecoverableError } from "../../../../app-core/shared/recoverable-error.ts";
+
 let wheelAudioCtx: AudioContext | null = null;
+let reportedAudioFailure = false;
+
+function reportAudioFailure(error: unknown): void {
+  // A denied autoplay request may recur on every tick; report it only once.
+  if (reportedAudioFailure) return;
+  reportedAudioFailure = true;
+  reportRecoverableError("wheel.audio", error);
+}
 
 function getWheelAudioContext(): AudioContext | null {
   const AudioCtor = (globalThis as unknown as {
@@ -11,7 +21,7 @@ function getWheelAudioContext(): AudioContext | null {
     wheelAudioCtx = new AudioCtor();
   }
   if (wheelAudioCtx.state === "suspended") {
-    void wheelAudioCtx.resume();
+    void wheelAudioCtx.resume().catch(reportAudioFailure);
   }
   return wheelAudioCtx;
 }
@@ -38,8 +48,8 @@ function playTone(params: {
     gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
     osc.start(startAt);
     osc.stop(startAt + duration);
-  } catch {
-    // Audio is decorative. Browser autoplay policy or missing Web Audio support should never block gameplay.
+  } catch (error) {
+    reportAudioFailure(error);
   }
 }
 

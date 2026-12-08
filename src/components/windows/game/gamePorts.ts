@@ -34,6 +34,7 @@ export type FocusedGameView = {
 
 export type FocusedGameCommands = {
   applyWheelConfig(): void;
+  commitTierDraft(tierId: WheelTier["id"], draft: WheelTier): boolean;
   canTierBeChase(tier: WheelTier): boolean;
   getSinglesItemsForTier(tier: WheelTier): Array<{ title: string; value: number | null; image?: string; cardNumber?: string; stockLabel?: string }>;
   getTierInventoryMeta(tier: WheelTier): { text: string; warning: boolean } | null;
