@@ -85,7 +85,7 @@ const status = computed(() => {
 </template>
 
 <style scoped>
-.whatnot-lot-setup { border-color: rgba(var(--v-theme-secondary), .36); border-top: 3px solid rgb(var(--v-theme-secondary)); background: rgb(var(--v-theme-surface)); }
+.whatnot-lot-setup { border-color: var(--app-border); background: var(--app-heading-marker) top / 100% 3px no-repeat, var(--app-surface-solid); }
 .whatnot-fee-summary { min-width: 0; }
 .whatnot-fee-summary__top { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
 .whatnot-fee-summary h4 { margin: 0; font-size: .875rem; font-weight: 600; }
@@ -95,7 +95,7 @@ const status = computed(() => {
 .whatnot-fee-summary__bar { margin-block: .25rem .45rem; }
 .whatnot-fee-summary__warning { margin: .35rem 0; color: rgb(var(--v-theme-warning)); font-size: .75rem; }
 .whatnot-fee-summary__details { margin-top: .3rem; font-size: .75rem; }
-.whatnot-fee-summary__details summary { color: rgb(var(--v-theme-secondary)); cursor: pointer; }
+.whatnot-fee-summary__details summary { color: rgb(var(--v-theme-primary)); cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 .whatnot-fee-summary__details p { margin: .35rem 0; line-height: 1.4; }
 @media (max-width: 480px) {
   .whatnot-fee-summary__top { align-items: center; flex-wrap: wrap; }

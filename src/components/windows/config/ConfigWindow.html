@@ -111,7 +111,7 @@
                         </div>
 
                         <v-row density="comfortable" class="app-form-row">
-                            <v-col :cols="6">
+                            <v-col class="flex-grow-1" style="min-width: 0">
                               <v-text-field
                               id="guided-onboarding-bulk-cost-input"
                               :model-value="purchaseCostInputValue"
@@ -124,7 +124,7 @@
                               @update:model-value="updatePurchaseCostInput"
                             ></v-text-field>
                           </v-col>
-                          <v-col :cols="4">
+                          <v-col cols="auto">
                             <v-btn-toggle
                               v-model="currency"
                               mandatory
@@ -143,7 +143,7 @@
                           {{ t('configPurchaseCostExclusionsHint') }}
                         </div>
 
-                        <v-alert v-if="conversionInfo" type="info" density="compact" class="mt-2">
+                        <v-alert v-if="conversionInfo" type="info" variant="tonal" density="compact" class="mt-2">
                           {{ conversionInfo }}
                         </v-alert>
 

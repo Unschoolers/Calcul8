@@ -73,7 +73,7 @@
         <app-metric-value
           v-if="saleSecondaryProfitLabel(sale)"
           kind="money"
-          :tone="saleProfitValue(sale) >= 0 ? 'positive' : 'negative'"
+          :tone="(saleProfitPreview(sale)?.allCostValue ?? 0) >= 0 ? 'positive' : 'negative'"
           value-class="sales-history-ledger__profit-value app-dense-metric__value"
         >
           {{ saleSecondaryProfitLabel(sale) }}

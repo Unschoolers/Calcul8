@@ -109,7 +109,7 @@ test("buildSalesTrendChartConfig uses the first sale date for the initial label"
 
   assert.equal(config?.type, "line");
   assert.deepEqual(config?.data.labels, ["", "C:2026-02-20"]);
-  assert.equal(config?.data.datasets[0]?.borderColor, "#34C759");
+  assert.equal(config?.data.datasets[0]?.borderColor, "#72DFBA");
   assert.deepEqual(config?.data.datasets[0]?.pointRadius, [0, 3]);
   assert.deepEqual(config?.data.datasets[0]?.pointHoverRadius, [0, 5]);
   const tooltipTitle = (config?.options?.plugins?.tooltip?.callbacks?.title as ((items: Array<{ dataIndex?: number }>) => string) | undefined)?.([{ dataIndex: 1 }]);
@@ -131,7 +131,7 @@ test("buildSalesProfitTrendChartConfig plots cumulative realized sale profit", (
   assert.equal(config?.type, "line");
   assert.deepEqual(config?.data.labels, ["", "C:2026-02-20", "C:2026-02-22"]);
   assert.deepEqual(config?.data.datasets[0]?.data, [0, -5, 7]);
-  assert.equal(config?.data.datasets[0]?.borderColor, "#34C759");
+  assert.equal(config?.data.datasets[0]?.borderColor, "#72DFBA");
   const tooltipTitle = (config?.options?.plugins?.tooltip?.callbacks?.title as ((items: Array<{ dataIndex?: number }>) => string) | undefined)?.([{ dataIndex: 2 }]);
   const tooltipLabel = (config?.options?.plugins?.tooltip?.callbacks?.label as ((context: { parsed?: { y?: number } }) => string) | undefined)?.({ parsed: { y: 7 } });
   assert.equal(tooltipTitle, "D:2026-02-22");
@@ -152,7 +152,7 @@ test("buildSalesPieChartConfig uses card inventory labels for singles lots", () 
   assert.equal(config.type, "pie");
   assert.deepEqual(config.data.labels, ["Sold items: 3", "Remaining items: 7"]);
   assert.deepEqual(config.data.datasets[0]?.data, [3, 7]);
-  assert.deepEqual(config.data.datasets[0]?.backgroundColor, ["#D7A300", "#8A6A1F"]);
+  assert.deepEqual(config.data.datasets[0]?.backgroundColor, ["#FF914D", "#FFD166"]);
   assert.equal(config.options?.maintainAspectRatio, true);
   assert.equal(config.options?.aspectRatio, 2);
   assert.equal(config.options?.plugins?.legend?.position, "bottom");
@@ -379,6 +379,19 @@ test("buildPortfolioHistoryChartConfig creates a trend config with target datase
   assert.equal(tick?.(-0.0000004, 0, [{ value: -0.0000004 }, { value: 0 }]), "$0");
 });
 
+test("an overview with a single trading date still paints a recovery point", () => {
+  const lot = makeLot();
+  const chart = buildPortfolioHistoryChartConfig({
+    portfolioChartView: "trend", overviewMode: true, filteredLots: [lot],
+    allLotPerformance: [makePerformance()],
+    salesByLotId: new Map([[lot.id, [makeSale({ date: lot.purchaseDate })]]]),
+    formatCurrency, formatDate, todayDate: "2026-02-22"
+  });
+  assert.equal(chart?.data.labels?.length, 1);
+  assert.ok(chart?.type === "line");
+  assert.ok(Number(chart.data.datasets[0]?.pointRadius) >= 4);
+});
+
 test("portfolio overview plots the actual recovery data without the hidden target legend", () => {
   const params: Parameters<typeof buildPortfolioHistoryChartConfig>[0] = {
     portfolioChartView: "trend", filteredLots: [makeLot()], allLotPerformance: [makePerformance()],
@@ -556,7 +569,7 @@ test("buildPortfolioSalesByUserChartConfig creates a stacked area line chart wit
       ],
       series: [
         { key: "owner-1", label: "Jules", values: [0, 20, 120], total: 140, color: "#F7B500" },
-        { key: "member-2", label: "Wyatt", values: [10, 0, 40], total: 50, color: "#34C759" }
+        { key: "member-2", label: "Wyatt", values: [10, 0, 40], total: 50, color: "#72DFBA" }
       ]
     },
     metric: "revenue",
@@ -613,4 +626,35 @@ test("portfolio margin style distinguishes losses and profits in each theme with
   assert.deepEqual(dark?.data.datasets[0]?.data, light?.data.datasets[0]?.data);
   assert.equal(dark?.options?.plugins?.tooltip?.bodyColor, "#FFF2E3");
   assert.equal(light?.options?.plugins?.tooltip?.bodyColor, "#342634");
+});
+
+test("sales charts adapt their readable colors to the theme without changing values", () => {
+  const base = { soldPacks: 3, totalPacks: 10, currentLotType: "singles" as const,
+    soldNet: 30, unsoldNet: 70, formatCurrency: (value: number) => String(value), compactMode: true };
+  const dark = buildSalesPieChartConfig(base);
+  const light = buildSalesPieChartConfig({ ...base, lightMode: true });
+  assert.deepEqual(dark.data.datasets[0]?.data, light.data.datasets[0]?.data);
+  assert.notDeepEqual(dark.data.datasets[0]?.backgroundColor, light.data.datasets[0]?.backgroundColor);
+  assert.notEqual(dark.options?.plugins?.legend?.labels?.color, light.options?.plugins?.legend?.labels?.color);
+  assert.notEqual(dark.options?.plugins?.tooltip?.backgroundColor, light.options?.plugins?.tooltip?.backgroundColor);
+});
+
+test("sales charts localize dataset and tooltip labels without changing values", () => {
+  const common = { sales: [makeSale({ date: "2026-02-20" })], formatCurrency, formatDate, formatCompactDate: formatDate };
+  const revenue = buildSalesTrendChartConfig({ ...common, totalCaseCost: 100, sellingTaxPercent: 15, preferredLanguage: "fr-CA" });
+  const profit = buildSalesProfitTrendChartConfig({ ...common, calculateSaleProfit: () => 7, preferredLanguage: "fr-CA" });
+  assert.equal(revenue?.data.datasets[0]?.label, "Revenus des ventes");
+  assert.equal(profit?.data.datasets[0]?.label, "Profit réalisé");
+  const label = profit?.options?.plugins?.tooltip?.callbacks?.label as ((context: { parsed: { y: number } }) => string);
+  assert.equal(label({ parsed: { y: 7 } }), "Profit réalisé: $7.00");
+  assert.deepEqual(profit?.data.datasets[0]?.data, [0, 7]);
+});
+
+test("sales pie labels localize both inventory and monetary views", () => {
+  const common = { soldPacks: 3, totalPacks: 10, soldNet: 30, unsoldNet: 70, formatCurrency, preferredLanguage: "fr-CA" };
+  const singles = buildSalesPieChartConfig({ ...common, currentLotType: "singles" });
+  assert.deepEqual(singles.data.labels, ["Articles vendus : 3", "Articles restants : 7"]);
+  const other = buildSalesPieChartConfig({ ...common, currentLotType: "sealed" as never });
+  assert.deepEqual(other.data.labels, ["Vendu (net) : $30.00 | 3 articles", "Invendu (net estimé) : $70.00 | 7 articles"]);
+  assert.deepEqual(other.data.datasets[0]?.data, [30, 70]);
 });

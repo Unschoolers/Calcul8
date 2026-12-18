@@ -8,38 +8,18 @@
   box-shadow: var(--app-shadow-md);
 }
 
-.config-card:not(.config-summary-hero)::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background: linear-gradient(90deg, rgba(var(--v-theme-secondary), 0.95), rgba(var(--v-theme-secondary), 0.22));
-}
-
-.v-theme--unionArenaDark .config-card {
-  border-color: var(--app-stroke-strong);
-  background: var(--app-surface-raised);
-  box-shadow: var(--app-shadow-lg);
-}
-
-.v-theme--unionArenaLight .config-card {
-  border-color: var(--app-stroke-strong);
-  background:
-    linear-gradient(180deg, rgba(var(--v-theme-surface-bright), 0.985), rgba(var(--v-theme-surface), 0.965));
-  box-shadow: var(--app-shadow-lg);
-}
-
 .config-card .v-card-title {
   min-height: 0;
   padding: 1rem 1.15rem 0.35rem;
   background: transparent;
   border-bottom: 0;
-  color: rgba(var(--v-theme-secondary), 0.96);
-  font-size: var(--app-font-size-body-sm) !important;
+  color: var(--app-text);
+  font-size: var(--app-font-size-title-sm) !important;
   font-weight: var(--app-font-weight-emphasis);
-  letter-spacing: var(--app-letter-spacing-section);
+  letter-spacing: -0.015em;
   line-height: 1.2;
-  text-transform: uppercase;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .config-card .v-card-title .v-icon {
@@ -201,19 +181,8 @@
 }
 
 .config-summary-hero {
-  position: relative;
-  overflow: hidden;
-  border-color: rgba(var(--v-theme-secondary), 0.28);
-  background:
-    radial-gradient(120% 140% at 100% 0%, rgba(var(--v-theme-secondary), 0.16), transparent 52%),
-    linear-gradient(160deg, rgba(var(--v-theme-surface), 0.98), rgba(var(--v-theme-surface), 0.93));
-}
-
-.v-theme--unionArenaLight .config-summary-hero {
-  border-color: rgba(var(--v-theme-secondary), 0.42);
-  background:
-    radial-gradient(120% 140% at 100% 0%, rgba(var(--v-theme-secondary), 0.22), transparent 50%),
-    linear-gradient(160deg, rgba(var(--v-theme-surface-bright), 0.99), rgba(var(--v-theme-surface), 0.955));
+  border-color: var(--app-border);
+  background: var(--app-hero-surface);
 }
 
 .config-summary-hero::before {
@@ -222,7 +191,7 @@
   inset: 0 auto auto 0;
   width: 100%;
   height: 4px;
-  background: linear-gradient(90deg, rgba(var(--v-theme-secondary), 0.95), rgba(var(--v-theme-secondary), 0.2));
+  background: var(--app-heading-marker);
 }
 
 .config-summary-hero__body {
@@ -454,4 +423,28 @@
     gap: 0.2rem 0.6rem;
   }
 
+}
+
+.config-card .segment-toggle,
+.config-card .pill-toggle {
+  height: auto !important;
+}
+
+.config-card .segment-toggle { flex-wrap: wrap; }
+
+.config-card .segment-toggle .v-btn,
+.config-card .pill-toggle .v-btn {
+  min-height: var(--app-touch-target-min) !important;
+  height: auto !important;
+}
+
+.config-card .pill-toggle .v-btn {
+  min-width: var(--app-touch-target-min);
+  padding-inline: 0.65rem;
+}
+
+.config-summary-hero__value,
+.config-summary-hero__sub,
+.config-summary-pill {
+  overflow-wrap: anywhere;
 }

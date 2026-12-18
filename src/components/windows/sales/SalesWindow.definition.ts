@@ -560,16 +560,6 @@ export const SalesWindowDefinition = {
       const current = Math.max(0, Number(vm.liveForecastScenarioIndex) || 0);
       const next = (current + direction + scenarios.length) % scenarios.length;
       vm.liveForecastScenarioIndex = next;
-    },
-
-    salesHistorySummaryValueStyle(this: Record<string, unknown>): Record<string, string> {
-      const percent = Math.max(0, Math.min(100, Number(this.salesHistorySoldPercent) || 0));
-      const hue = percent <= 50
-        ? 4 + ((48 - 4) * (percent / 50))
-        : 48 + ((135 - 48) * ((percent - 50) / 50));
-      return {
-        color: `hsl(${hue.toFixed(1)}deg 82% 56%)`
-      };
     }
   },
   mounted(this: Record<string, unknown>) {

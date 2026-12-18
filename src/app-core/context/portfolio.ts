@@ -20,6 +20,7 @@ import type {
   AppVueContext,
   FeatureComputedObject,
   FeatureMethodImplementation,
+  RuntimeComputedState,
   RuntimeMethodState
 } from "./runtime.ts";
 
@@ -111,6 +112,7 @@ type PortfolioState = Pick<
 >;
 
 export type PortfolioContext = PortfolioState &
+  Pick<RuntimeComputedState, "isDark"> &
   PortfolioComputedState &
   Pick<CommerceComputedState, "whatnotFeeSummary" | "lotItems"> &
   Pick<CommerceMethodState, "getAllSalesByLotId" | "getSalesCacheEntry" | "getSalesStorageKey" | "loadSalesForLotId" | "initSalesChart"> &

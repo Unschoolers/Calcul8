@@ -256,5 +256,6 @@
   "configShopifyKeepEditing": "Continuer la modification",
   "configShopifyDiscard": "Abandonner les modifications",
   "configShopifyBack": "Retour",
-  "configShopifyImagePermissionRequired": "Reconnectez Shopify pour autoriser l’envoi d’images de produits. Votre image d’inventaire est déjà enregistrée."
+  "configShopifyImagePermissionRequired": "Reconnectez Shopify pour autoriser l’envoi d’images de produits. Votre image d’inventaire est déjà enregistrée.",
+  "configSinglesConversionSummary": "Coûts d’achat convertis en {{currency}}. Total : ≈ {{amount}} $ {{currency}}"
 }

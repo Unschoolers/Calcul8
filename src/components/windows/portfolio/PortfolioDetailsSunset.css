@@ -1,7 +1,7 @@
 /* Portfolio-only reference design. The shared grid keeps all existing data and actions. */
 .portfolio-sunset .portfolio-performance-card {
-  background: var(--pf-surface-raised);
-  border: 1px solid var(--pf-border);
+  background: var(--app-surface-solid);
+  border: 1px solid var(--app-border);
   border-radius: 1rem !important;
   box-shadow: none;
 }
@@ -10,14 +10,14 @@
 
 .portfolio-sunset .portfolio-performance-card .portfolio-section-title-bar {
   padding: 1rem 1rem 0.7rem;
-  color: var(--pf-text);
+  color: var(--app-text);
   font-size: 1.05rem !important;
   letter-spacing: 0;
   text-transform: none;
 }
 
-.portfolio-sunset .portfolio-performance-card .portfolio-section-title-bar .v-icon { color: var(--pf-accent) !important; }
-.portfolio-sunset .portfolio-performance-card .v-divider { border-color: var(--pf-border); }
+.portfolio-sunset .portfolio-performance-card .portfolio-section-title-bar .v-icon { color: var(--app-accent) !important; }
+.portfolio-sunset .portfolio-performance-card .v-divider { border-color: var(--app-border); }
 
 .portfolio-sunset .portfolio-performance-sheet-switch {
   border: 0;
@@ -29,36 +29,36 @@
 .portfolio-sunset .portfolio-performance-sheet-switch__label,
 .portfolio-sunset .portfolio-performance-sheet-switch__title,
 .portfolio-sunset .portfolio-performance-summary-label {
-  color: var(--pf-muted);
+  color: var(--app-muted);
   text-transform: none;
   letter-spacing: 0;
   font-size: 0.78rem;
 }
 
 .portfolio-sunset .portfolio-performance-mode-toggle {
-  border-color: var(--pf-border);
+  border-color: var(--app-border);
   border-radius: 0.65rem;
-  background: var(--pf-surface);
+  background: var(--app-canvas);
 }
 
-.portfolio-sunset .portfolio-performance-mode-toggle .v-btn { color: var(--pf-muted); font-size: 0.85rem; }
-.portfolio-sunset .portfolio-performance-mode-toggle .v-btn--active { background: var(--pf-accent); color: #29252e; }
+.portfolio-sunset .portfolio-performance-mode-toggle .v-btn { color: var(--app-muted); font-size: 0.85rem; }
+.portfolio-sunset .portfolio-performance-mode-toggle .v-btn--active { background: var(--app-accent); color: var(--app-on-accent); }
 
 .portfolio-sunset .portfolio-performance-summary {
   gap: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
-.portfolio-sunset .portfolio-performance-summary-stat.is-success .portfolio-performance-summary-value { color: var(--pf-positive); }
-.portfolio-sunset .portfolio-performance-summary-stat.is-error .portfolio-performance-summary-value { color: var(--pf-negative); }
-.portfolio-sunset .portfolio-performance-summary-divider { background: var(--pf-border); }
+.portfolio-sunset .portfolio-performance-summary-stat.is-success .portfolio-performance-summary-value { color: var(--app-profit-positive); }
+.portfolio-sunset .portfolio-performance-summary-stat.is-error .portfolio-performance-summary-value { color: var(--app-profit-negative); }
+.portfolio-sunset .portfolio-performance-summary-divider { background: var(--app-border); }
 
 .portfolio-sunset .portfolio-financial-receipt-group { margin-bottom: 0.65rem; }
 .portfolio-sunset .portfolio-financial-receipt-group__title {
-  background: color-mix(in srgb, var(--pf-accent) 10%, var(--pf-surface));
+  background: color-mix(in srgb, var(--app-accent) 10%, var(--app-canvas));
   border: 0;
   border-radius: 0.55rem 0.55rem 0 0;
   padding: 0.6rem 0.7rem;
-  color: var(--pf-text);
+  color: var(--app-text);
   font-size: 0.84rem;
   font-weight: 700;
 }
@@ -66,71 +66,71 @@
 .portfolio-sunset .portfolio-performance-grid__row:nth-child(odd) {
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--pf-border);
+  border-bottom: 1px solid var(--app-border);
   border-radius: 0;
   padding: 0.8rem 0.7rem;
 }
 .portfolio-sunset .portfolio-performance-grid__row > span,
-.portfolio-sunset .portfolio-performance-grid__head { color: var(--pf-muted); }
+.portfolio-sunset .portfolio-performance-grid__head { color: var(--app-muted); }
 .portfolio-sunset .portfolio-performance-grid__head {
   font-size: 0.75rem;
   text-transform: none;
   letter-spacing: 0;
 }
-.portfolio-sunset .portfolio-performance-grid__primary { color: var(--pf-text) !important; }
+.portfolio-sunset .portfolio-performance-grid__primary { color: var(--app-text) !important; }
 .portfolio-sunset .portfolio-performance-grid__cell--number { font-variant-numeric: tabular-nums; }
 .portfolio-sunset .portfolio-performance-grid__sort-button:focus-visible,
-.portfolio-sunset .portfolio-performance-grid__sort:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+.portfolio-sunset .portfolio-performance-grid__sort:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
 .portfolio-sunset .portfolio-customer-performance .portfolio-performance-grid__row:hover,
 .portfolio-sunset .portfolio-customer-performance .portfolio-performance-grid__row:focus-visible {
-  background: color-mix(in srgb, var(--pf-accent) 10%, var(--pf-surface-raised));
+  background: color-mix(in srgb, var(--app-accent) 10%, var(--app-surface-solid));
   transform: none;
 }
 .portfolio-sunset .portfolio-performance-grid__sort {
   min-height: 40px;
   height: auto;
-  border-color: var(--pf-border);
-  background: var(--pf-surface);
-  color: var(--pf-muted);
+  border-color: var(--app-border);
+  background: var(--app-canvas);
+  color: var(--app-muted);
   font-size: 0.78rem;
   padding-inline: 0.55rem;
 }
 .portfolio-sunset .portfolio-performance-grid__sort.is-active {
-  background: var(--pf-accent);
-  border-color: var(--pf-accent);
-  color: #29252e;
+  background: var(--app-accent);
+  border-color: var(--app-accent);
+  color: var(--app-on-accent);
 }
 .portfolio-sunset .portfolio-lot-profit-value.is-positive,
-.portfolio-sunset .portfolio-lot-status-icon.is-positive { color: var(--pf-positive); }
+.portfolio-sunset .portfolio-lot-status-icon.is-positive { color: var(--app-profit-positive); }
 .portfolio-sunset .portfolio-lot-profit-value.is-negative,
-.portfolio-sunset .portfolio-lot-status-icon.is-negative { color: var(--pf-negative); }
+.portfolio-sunset .portfolio-lot-status-icon.is-negative { color: var(--app-profit-negative); }
 .portfolio-sunset .portfolio-performance-rail-title {
-  color: var(--pf-text);
+  color: var(--app-text);
   font-size: 0.9rem;
   letter-spacing: 0;
   text-transform: none;
 }
 .portfolio-sunset .portfolio-performance-rail-card {
-  background: var(--pf-surface);
+  background: var(--app-canvas);
   border: 0;
   border-radius: 0.65rem;
 }
 .portfolio-sunset .portfolio-performance-rail-card__icon {
-  background: color-mix(in srgb, var(--pf-accent) 18%, transparent);
+  background: color-mix(in srgb, var(--app-accent) 18%, transparent);
   border: 0;
-  color: var(--pf-gold-text);
+  color: var(--app-secondary-solid);
 }
 .portfolio-sunset .portfolio-performance-rail-card__label {
-  color: var(--pf-muted);
+  color: var(--app-muted);
   text-transform: none;
   letter-spacing: 0;
   font-size: 0.78rem;
 }
-.portfolio-sunset .portfolio-performance-rail-card__value { color: var(--pf-text); }
-.portfolio-sunset .portfolio-performance-rail-card__meta { color: var(--pf-muted); }
+.portfolio-sunset .portfolio-performance-rail-card__value { color: var(--app-text); }
+.portfolio-sunset .portfolio-performance-rail-card__meta { color: var(--app-muted); }
 @media (max-width: 900px) {
   .portfolio-sunset .portfolio-performance-grid__row > span::before {
-    color: var(--pf-muted);
+    color: var(--app-muted);
     font-size: 0.75rem;
     text-transform: none;
     letter-spacing: 0;

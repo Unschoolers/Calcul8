@@ -310,18 +310,6 @@ export const wheelSpinMethods = {
 
     if (!slots.length) {
       this._wheelStaticRenderCache = undefined;
-      const cx = Math.round(size / 2);
-      const cy = Math.round(size / 2);
-      const r = Math.round(size / 2 - 10);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, 2 * Math.PI);
-      ctx.fillStyle = "#1e2540";
-      ctx.fill();
-      ctx.fillStyle = "#5a6080";
-      ctx.font = "16px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(translateAppMessage(this.preferredLanguage, "wheelCanvasEmptyStateLabel"), cx, cy);
       return;
     }
 

@@ -71,3 +71,21 @@ test("French sales ledger shows Items, sorts by Acheteur, and opens the selected
   await fireEvent.click(buyerButton);
   expect(buyer).toHaveBeenCalledWith("Julien");
 });
+
+test("French market and cost comparisons use their own sign and color", () => {
+  const { container } = renderWithApp(Ledger, { props: {
+    sales: [{ id: 1, type: "pack", quantity: 1, price: 10, date: "2026-04-01" }],
+    t: (key: string) => translateAppMessage("fr-CA", key),
+    formatDate: String, fmtCurrency: (n: number) => n.toFixed(2), fmtUnits: String,
+    getSaleIcon: () => "mdi-tag", getSaleColor: () => "primary", calculateSaleProfit: () => 2,
+    getSaleProfitPreview: () => ({
+      value: -4, sign: "-", marketBasisValue: 14, basisLabel: "Market", allCostValue: 2
+    }),
+    isUnlinkedSinglesSale: () => false
+  } });
+  const [market, cost] = container.querySelectorAll(".sales-history-ledger__profit-value");
+  expect(market).toHaveClass("app-financial-value--negative");
+  expect(cost).toHaveClass("app-financial-value--positive");
+  expect(market).toHaveTextContent("-$4.00 vs Marché");
+  expect(cost).toHaveTextContent("+$2.00 vs Coût");
+});

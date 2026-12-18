@@ -1,38 +1,14 @@
 .portfolio-sunset {
-  --pf-surface: #fff7ef;
-  --pf-surface-raised: #fffcf8;
-  --pf-text: #29252e;
-  --pf-muted: #665860;
-  --pf-border: #ead8d1;
-  --pf-brand: #e63946;
-  --pf-accent: #ff914d;
-  --pf-gold: #ffd166;
-  --pf-gold-text: #75510b;
-  --pf-positive: #167453;
-  --pf-negative: #b42655;
-  --app-financial-neutral-text: var(--pf-text);
-  --app-financial-positive-text: var(--pf-positive);
-  --app-financial-negative-text: var(--pf-negative);
   min-width: 0;
-  color: var(--pf-text);
-}
-
-.v-theme--unionArenaDark .portfolio-sunset {
-  --pf-surface: #19171d;
-  --pf-surface-raised: #29252e;
-  --pf-text: #fff4ed;
-  --pf-muted: #cfbdc7;
-  --pf-border: #473943;
-  --pf-gold-text: var(--pf-gold);
-  --pf-positive: #72dfba;
-  --pf-negative: #f47b9d;
+  --app-financial-neutral-text: var(--app-text);
+  color: var(--app-text);
 }
 
 .portfolio-sunset__heading {
   display: flex;
   align-items: center;
   gap: 0.8rem;
-  margin: 0 0 0.75rem;
+  margin: 0 0 0.85rem;
 }
 
 .portfolio-sunset__heading::before {
@@ -40,10 +16,11 @@
   width: 0.32rem;
   height: 1.9rem;
   border-radius: 1rem;
-  background: linear-gradient(180deg, var(--pf-brand), var(--pf-accent));
+  background: linear-gradient(180deg, var(--app-brand-red), var(--app-accent));
 }
 
 .portfolio-sunset__heading h1 {
+  margin: 0;
   font-size: clamp(1.8rem, 4vw, 3rem);
   font-weight: 800;
   line-height: 1.08;
@@ -52,7 +29,7 @@
 
 .portfolio-sunset .portfolio-section-nav {
   margin: 0;
-  border-bottom: 1px solid var(--pf-border);
+  border-bottom: 1px solid var(--app-border);
 }
 
 .portfolio-sunset .portfolio-section-toggle {
@@ -70,14 +47,14 @@
   height: auto;
   white-space: normal;
   letter-spacing: 0;
-  color: var(--pf-muted);
+  color: var(--app-muted);
   border-radius: 0.55rem 0.55rem 0 0;
 }
 
 .portfolio-sunset .portfolio-section-toggle .v-btn--active {
-  color: var(--pf-text);
-  background: color-mix(in srgb, var(--pf-accent) 15%, transparent);
-  box-shadow: inset 0 -3px var(--pf-brand);
+  color: var(--app-text) !important;
+  background: color-mix(in srgb, var(--app-accent) 12%, transparent) !important;
+  box-shadow: inset 0 -3px var(--app-accent) !important;
 }
 
 .portfolio-sunset .portfolio-section-toggle .v-btn--active .v-btn__overlay {
@@ -95,10 +72,10 @@
   max-width: 100%;
   min-height: 44px;
   gap: 0.45rem;
-  padding: 0.2rem 0.7rem;
-  border: 1px solid var(--pf-border);
+  padding: 0.2rem 0.85rem;
+  border: 1px solid var(--app-border);
   border-radius: 0.55rem;
-  background: var(--pf-surface-raised);
+  background: var(--app-surface-solid);
   cursor: pointer;
   font-size: 0.85rem;
   font-weight: 650;
@@ -110,7 +87,7 @@
 }
 
 .portfolio-filters__summary:focus-visible {
-  outline: 2px solid var(--pf-brand);
+  outline: 2px solid var(--app-brand-red);
   outline-offset: 2px;
 }
 
@@ -121,21 +98,21 @@
 .portfolio-filters__active {
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
-  background: var(--pf-gold);
-  color: #29252e;
+  background: var(--app-brand-gold);
+  color: var(--app-on-accent);
   font-size: 0.75rem;
 }
 
 .portfolio-sunset .portfolio-filters .portfolio-filter-bar {
   margin: 0.55rem 0 0;
-  background: var(--pf-surface-raised);
-  border-color: var(--pf-border);
+  background: var(--app-surface-solid);
+  border-color: var(--app-border);
   box-shadow: none;
 }
 
 .portfolio-sunset .portfolio-filters .v-btn--active {
-  background: var(--pf-accent);
-  color: #29252e;
+  background: var(--app-accent);
+  color: var(--app-on-accent);
 }
 
 .portfolio-sunset .portfolio-investment-summary {
@@ -147,11 +124,9 @@
 .portfolio-balance {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--pf-border);
+  border: 1px solid var(--app-border);
   border-radius: 1rem;
-  background:
-    radial-gradient(ellipse at top right, color-mix(in srgb, var(--pf-accent) 18%, transparent), transparent 72%),
-    var(--pf-surface-raised);
+  background: var(--app-hero-surface);
 }
 
 .portfolio-balance__primary,
@@ -168,21 +143,21 @@
 
 .portfolio-sunset .portfolio-primary-kpi + .portfolio-primary-kpi,
 .portfolio-sunset .portfolio-investment-total + .portfolio-investment-total {
-  border-inline-start: 1px solid var(--pf-border);
+  border-inline-start: 1px solid var(--app-border);
 }
 
 .portfolio-sunset .portfolio-primary-kpi__label {
-  color: var(--pf-muted);
+  color: var(--app-muted);
   font-size: clamp(0.78rem, 1.5vw, 0.95rem);
 }
 
 .portfolio-sunset .portfolio-primary-kpi__value {
-  font-size: clamp(1.38rem, 4vw, 2.75rem);
+  font-size: clamp(1.5rem, 4vw, 2.75rem);
   letter-spacing: -0.045em;
 }
 
 .portfolio-sunset .portfolio-primary-kpi--recover .portfolio-primary-kpi__value {
-  --app-financial-neutral-text: var(--pf-gold-text);
+  --app-financial-neutral-text: var(--app-secondary-solid);
 }
 
 .portfolio-sunset .portfolio-primary-kpi__value .app-financial-value__secondary {
@@ -197,9 +172,9 @@
   min-width: 0;
   gap: 0.2rem;
   padding: 0.7rem clamp(0.85rem, 2.6vw, 1.5rem);
-  border-color: var(--pf-border);
-  background: color-mix(in srgb, var(--pf-surface) 76%, transparent);
-  color: var(--pf-muted);
+  border-color: var(--app-border);
+  background: color-mix(in srgb, var(--app-canvas) 76%, transparent);
+  color: var(--app-muted);
 }
 
 .portfolio-sunset .portfolio-investment-total .app-financial-value {
@@ -208,8 +183,8 @@
 
 .portfolio-stock {
   display: grid;
-  background: var(--pf-surface-raised);
-  border: 1px solid var(--pf-border);
+  background: var(--app-surface-solid);
+  border: 1px solid var(--app-border);
   border-radius: 0.85rem;
   overflow: hidden;
 }
@@ -222,11 +197,11 @@
 
 .portfolio-stock__allocation span {
   flex-basis: 0;
-  background: var(--pf-brand);
+  background: var(--app-brand-red);
 }
 
 .portfolio-stock__allocation span + span {
-  background: var(--pf-gold);
+  background: var(--app-brand-gold);
 }
 
 .portfolio-sunset .portfolio-stock-block {
@@ -239,7 +214,7 @@
 }
 
 .portfolio-sunset .portfolio-stock-block--awaiting {
-  border-top: 1px solid var(--pf-border);
+  border-top: 1px solid var(--app-border);
 }
 
 .portfolio-sunset .portfolio-stock-block__head {
@@ -247,29 +222,29 @@
 }
 
 .portfolio-sunset .portfolio-stock-block__head h2 {
-  color: var(--pf-text);
+  color: var(--app-text);
   line-height: 1.2;
 }
 
 .portfolio-sunset .portfolio-stock-block__head .v-icon {
-  color: var(--pf-brand);
+  color: var(--app-brand-red);
 }
 
 .portfolio-sunset .portfolio-stock-block--awaiting .portfolio-stock-block__head .v-icon {
-  color: var(--pf-gold-text);
+  color: var(--app-secondary-solid);
 }
 
 .portfolio-sunset .portfolio-stock-block__meta {
   grid-column: 1 / -1;
   grid-row: 2;
-  color: var(--pf-muted);
+  color: var(--app-muted);
 }
 
 .portfolio-sunset .portfolio-stock-block__value {
   grid-column: 2;
   grid-row: 1;
   max-width: 100%;
-  font-size: clamp(0.8rem, 2vw, 1.15rem);
+  font-size: 1rem;
 }
 
 @media (min-width: 720px) {
@@ -279,7 +254,7 @@
 
   .portfolio-sunset .portfolio-stock-block--awaiting {
     border-top: 0;
-    border-inline-start: 1px solid var(--pf-border);
+    border-inline-start: 1px solid var(--app-border);
   }
 }
 
@@ -310,7 +285,7 @@
   margin: 0 0 0.45rem;
   font-size: 0.85rem;
   font-weight: 650;
-  color: var(--pf-muted);
+  color: var(--app-muted);
 }
 .portfolio-sunset .portfolio-balance__plot {
   height: clamp(190px, 28vw, 248px);
@@ -318,32 +293,12 @@
   border: 0;
   display: block;
 }
-.portfolio-balance__plot canvas { height: 100% !important; }
 
-/* Finish the reference screen's canvas and tab states, without restyling other tabs. */
 .portfolio-sunset .portfolio-balance dd { margin-inline-start: 0; }
-.portfolio-sunset .portfolio-section-toggle .v-btn--active {
-  background: color-mix(in srgb, var(--pf-accent) 12%, transparent) !important;
-  color: var(--pf-text) !important;
-  border-radius: 0.65rem 0.65rem 0 0;
-  box-shadow: inset 0 -3px var(--pf-accent) !important;
-}
-.portfolio-sunset .portfolio-primary-kpi__value {
-  font-size: clamp(1.5rem, 4vw, 2.75rem);
-}
+
 .portfolio-sunset .portfolio-investment-total .app-financial-value { font-size: 1rem; }
-.portfolio-sunset .portfolio-filters__summary { min-height: 44px; padding-inline: 0.85rem; }
-.portfolio-sunset .portfolio-stock-block__value { font-size: 1rem; }
 .portfolio-sunset .portfolio-stock-block__meta { margin-top: 0; }
 
-/* Only the visibly active Portfolio tab gets the candidate page background. */
-.v-theme--unionArenaLight #app-main:has(.tabs-window-item--active .portfolio-sunset)::before {
-  background: radial-gradient(60rem 35rem at 95% 0%, #fce2ce, transparent 70%), #f8f3ee;
-}
-.v-theme--unionArenaLight #app-main:has(.tabs-window-item--active .portfolio-sunset)::after { display: none; }
-.v-theme--unionArenaDark #app-main:has(.tabs-window-item--active .portfolio-sunset) {
-  background: radial-gradient(55rem 35rem at 95% 0%, #30212b, transparent 70%), #19171d;
-}
 @media (min-width: 1000px) {
   .portfolio-sunset { max-width: 1180px; margin-inline: auto; }
   .portfolio-sunset .portfolio-investment-summary { gap: 1.1rem; }
@@ -355,59 +310,6 @@
   .portfolio-sunset .portfolio-section-toggle .v-btn { font-size: 0.85rem; }
 }
 
-/* Match persistent chrome to the preview only while Portfolio is active. */
-.v-theme--unionArenaDark.v-application:has(.tabs-window-item--active .portfolio-sunset) {
-  --pf-chrome: #242029;
-  --pf-chrome-accent: #ffad72;
-  --pf-chrome-border: #453743;
-}
-.v-theme--unionArenaLight.v-application:has(.tabs-window-item--active .portfolio-sunset) {
-  --pf-chrome: #fffcf8;
-  --pf-chrome-accent: #b74a26;
-  --pf-chrome-border: #ead8d1;
-}
-.v-application:has(.tabs-window-item--active .portfolio-sunset) .v-app-bar,
-.v-application:has(.tabs-window-item--active .portfolio-sunset) .app-shell-bottom-nav {
-  background: var(--pf-chrome) !important;
-  border-color: var(--pf-chrome-border);
-  box-shadow: none;
-}
-.v-application:has(.tabs-window-item--active .portfolio-sunset) .app-shell-bottom-nav .v-btn.v-btn--active {
-  color: var(--pf-chrome-accent) !important;
-  background: transparent !important;
-}
-.v-application:has(.tabs-window-item--active .portfolio-sunset) .app-shell-bottom-nav .v-btn.v-btn--active .v-btn__content {
-  background: color-mix(in srgb, var(--pf-chrome-accent) 13%, transparent);
-  border-radius: 0.65rem;
-}
-.v-application:has(.tabs-window-item--active .portfolio-sunset) .app-shell-action-zone .v-fab .v-btn {
-  background: #ff914d !important;
-  color: #29252e !important;
-}
-
-/* Self-hosted Manrope (OFL 1.1); initially loaded only by the Portfolio reference screen. */
-@font-face {
-  font-family: "Manrope Variable";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 800;
-  src: url("/fonts/manrope-latin-ext-wght-normal.woff2") format("woff2");
-  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
-}
-@font-face {
-  font-family: "Manrope Variable";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 200 800;
-  src: url("/fonts/manrope-latin-wght-normal.woff2") format("woff2");
-  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
-}
-.portfolio-sunset {
-  --pf-font: "Manrope Variable", Roboto, system-ui, sans-serif;
-  font-family: var(--pf-font);
-}
-.portfolio-sunset__heading h1 { margin: 0; font-weight: 800; }
-.portfolio-sunset__heading { margin-bottom: 0.85rem; }
 .portfolio-sunset .portfolio-primary-kpi__value { font-weight: 780; font-variant-numeric: tabular-nums; }
 .portfolio-sunset .portfolio-balance__secondary .app-financial-value__amount { font-weight: 750; }
 .portfolio-sunset .portfolio-stock-block__value { font-weight: 750; }

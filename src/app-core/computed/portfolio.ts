@@ -322,6 +322,7 @@ export const portfolioComputed: PortfolioComputedObject = {
       scopeType: this.activeScopeType,
       workspaceMembers: this.workspaceMembers,
       metric: this.portfolioSalesByUserMetric,
+      lightMode: !this.isDark,
       grouping: this.portfolioSalesGrouping,
       period: this.portfolioSalesByUserPeriod,
       todayDate: getTodayDate(),

@@ -132,9 +132,12 @@ export function initSalesChartDisplay(context: SalesChartContext): void {
 
   const ctx = chartCanvas.getContext("2d");
   if (!ctx) return;
+  const lightMode = Boolean(chartCanvas.closest?.(".v-theme--unionArenaLight"));
   if (context.chartView !== "pie") {
     const trendConfig = context.chartView === "profit"
       ? buildSalesProfitTrendChartConfig({
+        preferredLanguage: context.preferredLanguage,
+        lightMode,
         sales: context.sales,
         calculateSaleProfit: (sale) => context.calculateSaleProfit(sale),
         formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
@@ -142,6 +145,8 @@ export function initSalesChartDisplay(context: SalesChartContext): void {
         formatCompactDate: (value) => formatCompactChartDate(value, context.preferredLanguage)
       })
       : buildSalesTrendChartConfig({
+        preferredLanguage: context.preferredLanguage,
+        lightMode,
         sales: context.sales,
         totalCaseCost: context.totalCaseCost,
         sellingTaxPercent: context.sellingTaxPercent,
@@ -161,6 +166,8 @@ export function initSalesChartDisplay(context: SalesChartContext): void {
   const grossUnsold = unsoldPacks * (context.packPrice || 0);
   const unsoldNet = context.netFromGross(grossUnsold, context.sellingShippingPerOrder, unsoldPacks);
   context.salesChart = new Chart(ctx, buildSalesPieChartConfig({
+    preferredLanguage: context.preferredLanguage,
+    lightMode,
     soldPacks,
     totalPacks,
     currentLotType: context.currentLotType,

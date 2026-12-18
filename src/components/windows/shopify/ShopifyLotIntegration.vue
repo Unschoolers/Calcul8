@@ -27,7 +27,7 @@ async function close() { open.value = false; emit("manager-open", false); await 
   <ShopifyLotManager v-if="open" v-bind="props" @close="close" @created="emit('created')" @query-change="emit('query-change', $event)" @load-more="emit('load-more')" @retry-search="emit('retry-search')" />
 </template>
 <style scoped>
-.shopify-integration-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--app-space-3); padding: var(--app-space-3); border: var(--app-stroke-hairline) solid var(--app-stroke-subtle); border-radius: var(--app-radius-lg); background: var(--app-surface-muted); }
+.shopify-integration-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--app-space-3); padding: var(--app-space-3); border: var(--app-stroke-hairline) solid var(--app-border); border-radius: var(--app-radius-lg); background: var(--app-surface-solid); }
 .shopify-integration-card__summary { display: flex; align-items: flex-start; min-width: 0; gap: var(--app-space-2); }
 .shopify-integration-card__summary > .v-icon { flex: 0 0 auto; margin-top: .1rem; }
 .shopify-integration-card__copy { min-width: 0; overflow-wrap: anywhere; }
@@ -36,4 +36,8 @@ async function close() { open.value = false; emit("manager-open", false); await 
 .shopify-integration-card__meta { display: flex; flex-wrap: wrap; gap: var(--app-space-1) var(--app-space-2); margin-top: var(--app-space-1); color: var(--app-text-subtle); font-size: var(--app-font-size-caption); }
 .shopify-integration-card__price { white-space: nowrap; }
 .shopify-integration-card :deep(.v-btn__content) { white-space: normal; }
+@media (max-width: 480px) {
+  .shopify-integration-card { grid-template-columns: minmax(0, 1fr); }
+  .shopify-integration-card :deep(.v-btn) { min-height: 44px; max-width: 100%; }
+}
 </style>

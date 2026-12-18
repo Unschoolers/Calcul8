@@ -255,7 +255,9 @@ export function buildPortfolioHistoryChartConfig(params: {
   // Unrecovered investment is tied-up capital, not a realized loss.
   const valueColor = (value: number) => value < 0 ? style.colors.orange : style.colors.profit;
   const pointColors = values.map(valueColor);
-  const pointRadius = params.overviewMode ? 0 : params.compactMode ? 1.5 : 2;
+  // A single date has no line segment. Keep its only value visible and centered.
+  const singleDate = values.length === 1;
+  const pointRadius = singleDate ? 5 : params.overviewMode ? 0 : params.compactMode ? 1.5 : 2;
   const pointHoverRadius = params.compactMode ? 6 : 5;
   const pointHitRadius = params.compactMode ? 16 : 12;
 
@@ -316,7 +318,7 @@ export function buildPortfolioHistoryChartConfig(params: {
           labels: {
             color: style.colors.text,
             boxWidth: params.compactMode ? 10 : 14,
-            font: params.compactMode ? { size: 10 } : undefined,
+            font: { family: "Manrope Variable", size: params.compactMode ? 10 : 12 },
             usePointStyle: true
           }
         },
@@ -332,7 +334,7 @@ export function buildPortfolioHistoryChartConfig(params: {
       },
       scales: {
         x: {
-          ...buildPortfolioDateAxis(params.compactMode, false, style)
+          ...buildPortfolioDateAxis(params.compactMode, singleDate, style)
         },
         y: {
           border: style.axisBorder,

@@ -86,3 +86,75 @@
   height: 100%;
 }
 
+
+/* Keep the game controls visually aligned with the Sunset surfaces. */
+.wheel-layout:not(.wheel-presentation) .wheel-stage-shell,
+.wheel-layout:not(.wheel-presentation) .wheel-inspector-panel {
+  border-color: var(--app-border);
+}
+
+.wheel-inspector-hero {
+  border-color: var(--app-border);
+  background: color-mix(in srgb, var(--app-accent) 9%, var(--app-surface-solid));
+}
+
+.wheel-inspector-hero__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wheel-builder-group {
+  border-color: var(--app-border);
+  background: color-mix(in srgb, var(--app-accent) 5%, var(--app-surface-solid));
+}
+
+.wheel-builder-group__title-row {
+  flex-wrap: wrap;
+}
+
+.wheel-builder-group__title {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.wheel-builder-group__info,
+.wheel-inspector-mobile-close,
+.bracket-battle-count-toggle .v-btn,
+.bracket-battle-source-toggle .v-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.bracket-battle-builder-card,
+.bracket-battle-prize-row {
+  border-color: var(--app-border);
+  border-radius: 16px;
+  background: var(--app-surface-solid);
+}
+
+.bracket-battle-source-toggle .v-btn {
+  height: auto;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.wheel-outer--empty::after {
+  display: none;
+}
+
+.wheel-empty-state {
+  position: absolute;
+  inset: 10px;
+  display: grid;
+  place-items: center;
+  padding: 20%;
+  border: 2px dashed var(--app-border);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, color-mix(in srgb, var(--app-accent) 18%, var(--app-surface-solid)), var(--app-surface-solid));
+  color: rgb(var(--v-theme-on-surface));
+  text-align: center;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}

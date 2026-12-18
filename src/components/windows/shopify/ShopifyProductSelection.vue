@@ -119,9 +119,9 @@ function formatSearchPrice(price: string): string {
   width: 100%;
   min-width: 0;
   padding: 0.75rem 0.875rem;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border: 1px solid var(--app-border);
   border-radius: 0.5rem;
-  background: rgb(var(--v-theme-surface));
+  background: var(--app-surface-solid);
   color: rgb(var(--v-theme-on-surface));
   text-align: left;
   cursor: pointer;

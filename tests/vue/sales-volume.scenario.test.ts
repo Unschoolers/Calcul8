@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe("dense sales history", () => {
-  test("paginates all identities, globally sorts the lot, routes row actions, and resets on lot change", async () => {
+  test("switches chart metrics, paginates sales, sorts the lot, routes row actions, and resets on lot change", async () => {
     vuetify.theme.change("unionArenaLight");
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
     vuetify.display.update();
@@ -75,6 +75,12 @@ describe("dense sales history", () => {
       }
     });
     await nextTick();
+
+    const selector = within(container.querySelector(".sales-chart-selector") as HTMLElement);
+    for (const [label, view] of [["Profit", "profit"], ["Revenue", "sparkline"], ["Inventory", "pie"]] as const) {
+      await fireEvent.click(selector.getByText(label));
+      expect(source.chartView).toBe(view);
+    }
 
     const rows = () => Array.from(container.querySelectorAll(".sales-history-ledger__row"));
     expect(rows()).toHaveLength(5);

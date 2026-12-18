@@ -1,5 +1,5 @@
 import "driver.js/dist/driver.css";
-import { createApp } from "vue";
+import { createApp, watchEffect } from "vue";
 import "vuetify/styles";
 import App from "./App.vue";
 import { getAppRuntime } from "./app-core/platform/runtime.ts";
@@ -124,6 +124,13 @@ const app = createApp(App);
 installRuntimeDebugHooks(app);
 try {
   app.use(vuetify).mount("#app");
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeColor) {
+    watchEffect(() => {
+      const chrome = vuetify.theme.current.value.colors.chrome;
+      if (typeof chrome === "string") themeColor.content = chrome;
+    });
+  }
 } catch (error) {
   const normalized = error instanceof Error ? error : new Error(String(error));
   console.groupCollapsed(`[whatfees debug] mount-error: ${normalized.message}`);

@@ -182,3 +182,37 @@ test("sales cache invalidation schedules one portfolio chart rebuild", async () 
     stopEpoch();
   }
 });
+
+test("theme changes refresh the visible chart after the DOM update", async () => {
+  for (const tab of ["sales", "portfolio", "settings"] as const) {
+    const callbacks: Array<() => void> = [];
+    const context = {
+      currentTab: tab,
+      initSalesChart: vi.fn(),
+      initPortfolioChart: vi.fn(),
+      $nextTick: (callback: () => void) => { callbacks.push(callback); }
+    };
+    appWatch.isDark.call(context as never);
+    assert.equal(context.initSalesChart.mock.calls.length, 0);
+    assert.equal(context.initPortfolioChart.mock.calls.length, 0);
+    callbacks.forEach((callback) => callback());
+    assert.equal(context.initSalesChart.mock.calls.length, tab === "sales" ? 1 : 0);
+    assert.equal(context.initPortfolioChart.mock.calls.length, tab === "portfolio" ? 1 : 0);
+  }
+});
+
+test("portfolio charts rebuild with light theme colors after the canvas theme changes", () => {
+  const context = makeContext("trend");
+  let light = false;
+  const canvas = context.$refs.portfolioWindow.$refs.portfolioChartCanvas;
+  Object.assign(canvas, { closest: () => light ? {} : null });
+  initPortfolioCharts(context as never);
+  light = true;
+  initPortfolioCharts(context as never);
+  const dark = chartConfigs[0] as any;
+  const bright = chartConfigs[1] as any;
+  assert.notEqual(dark.options.scales.y.ticks.color, bright.options.scales.y.ticks.color);
+  assert.notEqual(dark.options.plugins.tooltip.backgroundColor, bright.options.plugins.tooltip.backgroundColor);
+  assert.notEqual(dark.options.plugins.legend.labels.color, bright.options.plugins.legend.labels.color);
+  assert.deepEqual(dark.data.datasets.map((item: any) => item.data), bright.data.datasets.map((item: any) => item.data));
+});
