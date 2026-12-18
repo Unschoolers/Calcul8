@@ -3,26 +3,27 @@
     <div class="live-pricing-card__hero">
       <div class="live-pricing-card__identity">
         <div class="live-pricing-card__label"><v-icon size="18" aria-hidden="true">{{ icon }}</v-icon> {{ label }}</div>
-        <span v-if="avgPriceNeeded != null && currentPriceGap() != null && !shouldShowTargetDecision()" class="live-pricing-card__status">
+        <span v-if="!compact && avgPriceNeeded != null && currentPriceGap() != null && !shouldShowTargetDecision()" class="live-pricing-card__status">
           <v-icon size="14" color="success" aria-hidden="true">mdi-check-circle</v-icon> {{ onTargetLabel() }}
         </span>
         <div v-if="helperText" class="live-pricing-card__helper">{{ helperText }}</div>
       </div>
       <div class="live-pricing-card__price-row">
-        <v-btn icon="mdi-minus" size="44" variant="text" :title="priceAdjustLabel(-1)"
-          :aria-label="priceAdjustLabel(-1)" @click="changePrice(-1)"></v-btn>
+        <v-btn icon size="44" class="live-pricing-card__adjust" variant="text" :title="priceAdjustLabel(-1)"
+          :aria-label="priceAdjustLabel(-1)" @click="changePrice(-1)">−</v-btn>
         <div class="live-pricing-card__price">${{ formatCurrency(modelValue) }}</div>
-        <v-btn icon="mdi-plus" size="44" variant="text" :title="priceAdjustLabel(1)"
-          :aria-label="priceAdjustLabel(1)" @click="changePrice(1)"></v-btn>
+        <v-btn icon size="44" class="live-pricing-card__adjust" variant="text" :title="priceAdjustLabel(1)"
+          :aria-label="priceAdjustLabel(1)" @click="changePrice(1)">+</v-btn>
       </div>
     </div>
     <div class="live-pricing-card__projection">
-      <span>{{ t('livePriceCardProjectionLabel', 'Projected net profit after selling costs') }}</span>
+      <span v-if="!compact">{{ t('livePriceCardProjectionLabel', 'Projected net profit after selling costs') }}</span>
+      <span v-else :title="t('livePriceCardProjectionLabel', 'Projected net profit after selling costs')">{{ t('livePriceCardCompactProjectionLabel', 'Projected net profit') }}</span>
       <strong :class="displayProfit() >= 0 ? 'text-success' : 'text-error'">
         {{ displayProfit() >= 0 ? '+' : '' }}${{ formatCurrency(displayProfit()) }} · {{ formatCurrency(displayProfitPercent(), 1) }}%
       </strong>
     </div>
-    <div class="live-pricing-card__target-summary">
+    <div v-if="!compact" class="live-pricing-card__target-summary">
       <div v-if="avgPriceNeeded == null || neededDisplayProfit() == null || currentPriceGap() == null" class="live-pricing-card__helper">
         {{ noTargetLabel() }}
       </div>
@@ -42,31 +43,63 @@
         </v-btn>
       </div>
     </div>
-    <details class="live-pricing-card__comparisons">
-      <summary>{{ t('livePriceCardCompareLabel', 'Compare prices') }}</summary>
-    <div class="live-pricing-card__scenario-grid">
-      <button
-        v-for="offset in scenarioOffsets()"
-        :key="offset"
-        type="button"
-        class="live-pricing-card__scenario-tile"
-        :class="scenarioTileClass(offset)"
-        @click="selectScenarioPrice(offset)"
-      >
-        <div class="live-pricing-card__scenario-main">
-          <span class="live-pricing-card__scenario-price">${{ formatCurrency(modelValue + offset) }}</span>
-          <span class="live-pricing-card__scenario-percent">
-            {{ formatCurrency(displayProfitPercentAtPrice(modelValue + offset), 1) }}%
-          </span>
-        </div>
-        <div class="live-pricing-card__scenario-detail">
-          <span class="live-pricing-card__scenario-detail-label">{{ targetProfitShortLabel() }}</span>
-          <span class="live-pricing-card__scenario-profit" :class="displayProfitAtPrice(modelValue + offset) >= 0 ? 'text-success' : 'text-error'">
-            {{ displayProfitAtPrice(modelValue + offset) >= 0 ? '+' : '' }}${{ formatCurrency(displayProfitAtPrice(modelValue + offset)) }}
-          </span>
-        </div>
-      </button>
-    </div>
-    </details>
+    <v-btn variant="text" class="live-pricing-card__compare-trigger"
+      aria-haspopup="dialog" :aria-expanded="detailsOpen"
+      :aria-label="label + ': ' + t('livePriceCardCompareLabel', 'Compare prices')"
+      :title="t('livePriceCardCompareLabel', 'Compare prices')" @click="detailsOpen = true">
+      <span>{{ t('livePriceCardCompareLabel', 'Compare prices') }}</span>
+    </v-btn>
+    <app-dialog-shell v-model="detailsOpen" :max-width="440"
+      :title="label + ' · ' + t('livePriceCardCompareLabel', 'Compare prices')">
+          <div v-if="compact" class="live-pricing-card__target-summary live-pricing-card__dialog-target">
+            <div v-if="avgPriceNeeded != null && currentPriceGap() != null && !shouldShowTargetDecision()" class="live-pricing-card__status">
+              <v-icon size="14" color="success" aria-hidden="true">mdi-check-circle</v-icon> {{ onTargetLabel() }}
+            </div>
+            <div v-if="avgPriceNeeded == null || neededDisplayProfit() == null || currentPriceGap() == null" class="live-pricing-card__helper">
+              {{ noTargetLabel() }}
+            </div>
+            <div v-else-if="shouldShowTargetDecision()" class="live-pricing-card__recommendation">
+              <div class="live-pricing-card__target-copy">
+                <div><span>{{ t('livePriceCardCompactTargetLabel', 'Target') }}</span> <strong>${{ formatCurrency(avgPriceNeeded) }}</strong></div>
+                <div class="live-pricing-card__target-outcome" :title="targetDecisionProfitLabel()">
+                  {{ t('livePriceCardProjectionLabel', 'Projected net profit after selling costs') }}
+                  <span :class="(neededDisplayProfit() || 0) >= 0 ? 'text-success' : 'text-error'">
+                    {{ (neededDisplayProfit() || 0) >= 0 ? '+' : '' }}${{ formatAt(neededDisplayProfit() || 0) }} · {{ formatCurrency(neededDisplayPercent() || 0, 1) }}%
+                  </span>
+                </div>
+              </div>
+              <v-btn variant="tonal" color="secondary" class="live-pricing-card__apply"
+                :aria-label="`${targetDecisionAdjustmentLabel()} $${formatCurrency(avgPriceNeeded)}`" @click="applyTargetPrice">
+                {{ t('livePriceCardApplyLabel', 'Apply') }} {{ (adjustmentNeeded() || 0) >= 0 ? '+' : '' }}${{ formatAt(adjustmentNeeded() || 0) }}
+              </v-btn>
+            </div>
+          </div>
+          <div class="live-pricing-card__scenario-grid">
+            <button
+              v-for="offset in scenarioOffsets()"
+              :key="offset"
+              type="button"
+              class="live-pricing-card__scenario-tile"
+              :class="scenarioTileClass(offset)"
+              @click="selectScenarioPrice(offset)"
+            >
+              <div class="live-pricing-card__scenario-main">
+                <span class="live-pricing-card__scenario-price">${{ formatCurrency(modelValue + offset) }}</span>
+                <span class="live-pricing-card__scenario-percent">
+                  {{ formatCurrency(displayProfitPercentAtPrice(modelValue + offset), 1) }}%
+                </span>
+              </div>
+              <div class="live-pricing-card__scenario-detail">
+                <span class="live-pricing-card__scenario-detail-label">{{ targetProfitShortLabel() }}</span>
+                <span class="live-pricing-card__scenario-profit" :class="displayProfitAtPrice(modelValue + offset) >= 0 ? 'text-success' : 'text-error'">
+                  {{ displayProfitAtPrice(modelValue + offset) >= 0 ? '+' : '' }}${{ formatCurrency(displayProfitAtPrice(modelValue + offset)) }}
+                </span>
+              </div>
+            </button>
+          </div>
+      <template #actions>
+        <v-btn @click="detailsOpen = false">{{ t('commonClose', 'Close') }}</v-btn>
+      </template>
+    </app-dialog-shell>
   </v-card-text>
 </v-card>

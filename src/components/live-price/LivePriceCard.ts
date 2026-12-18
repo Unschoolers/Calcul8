@@ -1,4 +1,5 @@
 import { defineComponent, type PropType } from "vue";
+import AppDialogShell from "../ui/AppDialogShell.vue";
 
 type ProfitCalculator = (units: number, pricePerUnit: number) => number;
 type CurrencyFormatter = (value: number, decimals?: number) => string;
@@ -6,7 +7,9 @@ type PriceProfitEstimator = (price: number) => number | null;
 
 export const LivePriceCard = defineComponent({
   name: "LivePriceCard",
+  components: { AppDialogShell },
   props: {
+    compact: { type: Boolean, default: false },
     translateText: {
       type: Function as PropType<(key: string) => string>,
       default: null
@@ -89,6 +92,7 @@ export const LivePriceCard = defineComponent({
     }
   },
   emits: ["update:modelValue"],
+  data: () => ({ detailsOpen: false }),
   methods: {
     t(key: string, fallback = ""): string {
       return this.translate(key, fallback);

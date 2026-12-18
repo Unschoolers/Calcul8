@@ -1309,6 +1309,7 @@
     .v-theme--unionArenaDark .v-bottom-navigation .v-btn.v-btn--active {
       color: var(--app-bottom-nav-active-text) !important;
     }
+    .app-shell-bottom-nav .v-btn--active > .v-btn__overlay { opacity: 0; }
     .app-shell-bottom-nav .v-btn--active .v-btn__content {
       background: var(--app-bottom-nav-active-surface);
     }
@@ -1402,6 +1403,10 @@
     }
 
     @media (max-width: 600px) {
+      /* Vuetify already reserves the bottom navigation in v-main. */
+      .app-shell-root--live-bulk {
+        --app-shell-content-bottom-padding: max(0px, calc(var(--app-shell-current-bottom-clearance) - var(--v-layout-bottom)));
+      }
       .app-shell-content-zone input,
       .app-shell-content-zone textarea {
         font-size: 1rem !important;

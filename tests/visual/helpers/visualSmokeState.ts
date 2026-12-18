@@ -14,6 +14,7 @@ type VisualSmokeTheme = "unionArenaLight" | "unionArenaDark";
 type VisualSmokeSeedOptions = {
   language: VisualSmokeLanguage;
   theme: VisualSmokeTheme;
+  lotType?: "bulk" | "singles";
 };
 
 const smokeDate = "2026-06-15";
@@ -152,8 +153,8 @@ export async function seedVisualSmokeState(page: Page, options: VisualSmokeSeedO
     storageKeys: keys,
     language: options.language,
     theme: options.theme,
-    lot: smokeLot,
-    sales: smokeSales,
+    lot: options.lotType === "bulk" ? { ...smokeLot, lotType: "bulk", singlesPurchases: [] } : smokeLot,
+    sales: options.lotType === "bulk" ? [] : smokeSales,
     now: smokeNow
   });
 }
