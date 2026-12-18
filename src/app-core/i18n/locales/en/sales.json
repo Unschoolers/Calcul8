@@ -1,4 +1,11 @@
 {
+  "salesChartRevenueLabel": "Sales revenue",
+  "salesChartProfitLabel": "Realized profit",
+  "salesChartSaleFallback": "Sale",
+  "salesChartSoldItems": "Sold items: {{count}}",
+  "salesChartRemainingItems": "Remaining items: {{count}}",
+  "salesChartSoldNet": "Sold (Net): ${{amount}} | {{count}} items",
+  "salesChartUnsoldNet": "Unsold (Net est.): ${{amount}} | {{count}} items",
   "saleEditorAddTitle": "Add sale",
   "saleEditorAddAction": "Add sale",
   "saleEditorAddItemAction": "Add item",
@@ -155,7 +162,8 @@
   "salesNoSalesTitle": "No sales yet",
   "salesProfitLabel": "Profit",
   "salesProfitVsCostLabel": "vs Cost",
-  "salesProfitVsLabel": "vs",
+  "salesProfitVsMarketLabel": "vs Market",
+  "salesProfitVsMixedLabel": "vs Mixed",
   "salesSaleTypeBoxLabel": "box",
   "salesSaleTypeBoxesLabel": "boxes",
   "salesSaleTypeItemLabel": "item",
@@ -221,5 +229,12 @@
   "salesNoticeWheelSaleRecorded": "Wheel sale recorded",
   "salesNoticeWheelSaleFailed": "Failed to save wheel sale",
   "salesNoticeWheelConfigDamaged": "Local wheel configuration is damaged. Cloud recovery will be attempted.",
-  "salesNoticeWheelStorageWriteFailed": "Could not save wheel configuration. Storage may be full."
+  "salesNoticeWheelStorageWriteFailed": "Could not save wheel configuration. Storage may be full.",
+  "salesForecastSuggested": "Suggested item pricing",
+  "salesForecastItemPrice": "Item live price",
+  "salesForecastBoxPrice": "Box live price",
+  "salesForecastRtyhPrice": "RTYH live price",
+  "salesForecastUnititem": "item",
+  "salesForecastUnitbox": "box",
+  "salesForecastUnitspot": "spot"
 }

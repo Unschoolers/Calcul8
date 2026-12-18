@@ -1,16 +1,16 @@
 @import './design-tokens.css';
 
 :root {
-  --v-theme-primary: 230, 57, 70;
-  --v-theme-secondary: 255, 184, 0;
-  --v-theme-success: 52, 199, 89;
-  --v-theme-error: 255, 59, 48;
+  --v-theme-primary: 255, 145, 77;
+  --v-theme-secondary: 255, 209, 102;
+  --v-theme-success: 114, 223, 186;
+  --v-theme-error: 244, 123, 157;
   --v-theme-warning: 255, 184, 0;
   --v-theme-info: 59, 130, 246;
-  --v-theme-background: 18, 18, 18;
-  --v-theme-surface: 30, 30, 30;
-  --v-theme-surface-bright: 48, 48, 48;
-  --v-theme-on-surface: 248, 250, 252;
+  --v-theme-background: 25, 23, 29;
+  --v-theme-surface: 41, 37, 46;
+  --v-theme-surface-bright: 57, 45, 55;
+  --v-theme-on-surface: 255, 244, 237;
   --spectator-text: var(--app-text-strong);
   --spectator-text-strong: rgba(var(--v-theme-on-surface), 0.95);
   --spectator-text-high: rgba(var(--v-theme-on-surface), 0.9);
@@ -63,16 +63,16 @@
 
 .v-theme--unionArenaLight,
 :root[data-theme="light"] {
-  --v-theme-primary: 230, 57, 70;
-  --v-theme-secondary: 183, 121, 0;
+  --v-theme-primary: 255, 145, 77;
+  --v-theme-secondary: 160, 105, 0;
   --v-theme-success: 38, 145, 76;
   --v-theme-error: 210, 50, 48;
   --v-theme-warning: 183, 121, 0;
   --v-theme-info: 35, 103, 176;
-  --v-theme-background: 231, 224, 215;
-  --v-theme-surface: 241, 231, 217;
-  --v-theme-surface-bright: 251, 245, 236;
-  --v-theme-on-surface: 34, 31, 26;
+  --v-theme-background: 250, 237, 228;
+  --v-theme-surface: 255, 247, 239;
+  --v-theme-surface-bright: 255, 252, 248;
+  --v-theme-on-surface: 41, 37, 46;
   --spectator-text: var(--app-text-strong);
   --spectator-page-bg:
     radial-gradient(circle at top, rgba(var(--v-theme-secondary), 0.16), transparent 24%),
@@ -83,16 +83,16 @@
 
 .v-theme--unionArenaDark,
 :root[data-theme="dark"] {
-  --v-theme-primary: 230, 57, 70;
-  --v-theme-secondary: 255, 184, 0;
-  --v-theme-success: 52, 199, 89;
-  --v-theme-error: 255, 59, 48;
+  --v-theme-primary: 255, 145, 77;
+  --v-theme-secondary: 255, 209, 102;
+  --v-theme-success: 114, 223, 186;
+  --v-theme-error: 244, 123, 157;
   --v-theme-warning: 255, 184, 0;
   --v-theme-info: 59, 130, 246;
-  --v-theme-background: 18, 18, 18;
-  --v-theme-surface: 30, 30, 30;
-  --v-theme-surface-bright: 48, 48, 48;
-  --v-theme-on-surface: 248, 250, 252;
+  --v-theme-background: 25, 23, 29;
+  --v-theme-surface: 41, 37, 46;
+  --v-theme-surface-bright: 57, 45, 55;
+  --v-theme-on-surface: 255, 244, 237;
   --spectator-text: var(--app-text-strong);
 }
 

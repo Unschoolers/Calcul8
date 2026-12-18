@@ -1,5 +1,38 @@
-:root {
-  --app-font-family-base: "Roboto", "Helvetica Neue", Arial, sans-serif;
+@font-face {
+  font-family: "Manrope Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("/fonts/manrope-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "Manrope Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("/fonts/manrope-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* Resolve theme-dependent values at each app and teleported overlay root. */
+:root,
+:where(.v-application, .v-overlay) {
+  --app-font-family-base: "Manrope Variable", system-ui, sans-serif;
+  --v-font-body: var(--app-font-family-base);
+  --v-font-heading: var(--app-font-family-base);
+  --app-brand-red: #e63946;
+  --app-accent: #ff914d;
+  --app-on-accent: #29252e;
+  --app-brand-gold: #ffd166;
+  --app-heading-marker: linear-gradient(90deg, var(--app-brand-red), var(--app-accent) 55%, var(--app-brand-gold));
+  --app-canvas: rgb(var(--v-theme-background));
+  --app-chrome: rgb(var(--v-theme-chrome, var(--v-theme-surface)));
+  --app-text: rgb(var(--v-theme-on-surface));
+  --app-muted: #cfbdc7;
+  --app-border: #473943;
+  --app-page-wash: #30212b;
+  --app-hero-surface: radial-gradient(ellipse at top right, color-mix(in srgb, var(--app-accent) 18%, transparent), transparent 72%), var(--app-surface-solid);
 
   --app-space-0: 0;
   --app-space-1: 0.25rem;
@@ -18,8 +51,8 @@
   --app-radius-xl: 12px;
   --app-radius-pill: 999px;
   --app-radius-round: 50%;
-  --app-radius-card: var(--app-radius-lg);
-  --app-radius-modal: var(--app-radius-lg);
+  --app-radius-card: 1rem;
+  --app-radius-modal: 1.25rem;
   --app-radius-media: var(--app-radius-xl);
 
   --app-font-size-caption: 0.72rem;
@@ -37,7 +70,7 @@
   --app-font-weight-normal: 400;
   --app-font-weight-strong: 700;
   --app-font-weight-emphasis: 800;
-  --app-font-weight-display: 900;
+  --app-font-weight-display: 800;
   --app-text-strong: rgba(var(--v-theme-on-surface), 0.94);
   --app-text-muted: rgba(var(--v-theme-on-surface), 0.78);
   --app-text-subtle: rgba(var(--v-theme-on-surface), 0.64);
@@ -46,7 +79,7 @@
   --app-line-height-normal: 1.35;
   --app-letter-spacing-none: 0;
   --app-letter-spacing-ui: 0.01em;
-  --app-letter-spacing-section: 0.08em;
+  --app-letter-spacing-section: 0.045em;
   --app-letter-spacing-overline: 0.12em;
 
   --app-shell-max-width: 1440px;
@@ -146,8 +179,8 @@
   --app-surface-field: rgba(var(--v-theme-surface), 0.9);
   --app-surface-field-focused: rgba(var(--v-theme-surface), 0.96);
   --app-surface-card-gradient: linear-gradient(165deg, rgba(var(--v-theme-surface), 0.98), rgba(var(--v-theme-surface), 0.95));
-  --app-surface-accent-wash: radial-gradient(110% 120% at 100% 0%, rgba(var(--v-theme-secondary), 0.08), transparent 58%);
-  --app-surface-card-bg: var(--app-surface-accent-wash), var(--app-surface-card-gradient);
+  --app-surface-accent-wash: radial-gradient(110% 120% at 100% 0%, rgba(var(--v-theme-primary), 0.055), transparent 58%);
+  --app-surface-card-bg: var(--app-surface-solid);
   --app-operational-surface-bg: var(--app-surface-card-bg);
   --app-operational-panel-bg: var(--app-surface-raised);
   --app-operational-border: var(--app-stroke-subtle);
@@ -258,9 +291,9 @@
   --app-surface-solid: rgb(var(--v-theme-surface));
   --app-lot-selector-label-color: var(--app-secondary-solid);
   --app-lot-selector-divider-bg: linear-gradient(90deg, rgba(var(--v-theme-secondary), 0.34), rgba(var(--v-theme-secondary), 0.04));
-  --app-data-cost-stroke: rgba(var(--v-theme-error), 0.34);
-  --app-data-cost-text: rgba(var(--v-theme-error), 0.9);
-  --app-data-cost-surface: rgba(var(--v-theme-error), 0.1);
+  --app-data-cost-stroke: rgba(var(--v-theme-primary), 0.34);
+  --app-data-cost-text: var(--app-primary-solid);
+  --app-data-cost-surface: rgba(var(--v-theme-primary), 0.1);
   --app-data-market-stroke: rgba(var(--v-theme-success), 0.34);
   --app-data-market-text: rgba(var(--v-theme-success), 0.95);
   --app-data-market-surface: rgba(var(--v-theme-success), 0.1);
@@ -273,7 +306,7 @@
     rgb(var(--v-theme-primary)) 0%,
     color-mix(in srgb, rgb(var(--v-theme-primary)) 74%, rgb(var(--v-theme-secondary))) 100%
   );
-  --app-splash-bg: var(--app-secondary-solid);
+  --app-splash-bg: #19171d;
   --app-splash-stage-bg:
     radial-gradient(90% 70% at 50% 30%, rgba(var(--v-theme-secondary), 0.2), transparent 70%),
     linear-gradient(145deg, rgb(var(--v-theme-background)) 0%, rgb(var(--v-theme-surface)) 55%, rgb(var(--v-theme-surface-bright, var(--v-theme-surface))) 100%);
@@ -295,7 +328,8 @@
 }
 
 @media (max-width: 600px) {
-  :root {
+  :root,
+  :where(.v-application, .v-overlay) {
     --app-font-size-caption: var(--app-font-size-mobile-caption);
     --app-font-size-meta: var(--app-font-size-mobile-caption);
     --app-font-size-body-sm: var(--app-font-size-mobile-helper);
@@ -304,6 +338,9 @@
 }
 
 .v-theme--unionArenaLight {
+  --app-muted: #665860;
+  --app-border: #ead8d1;
+  --app-page-wash: #fce2ce;
   --app-shadow-rgb: 44, 36, 28;
   --app-surface-raised: rgba(var(--v-theme-surface), 0.98);
   --app-surface-sticky: rgba(var(--v-theme-surface), 0.985);
@@ -327,7 +364,7 @@
   --app-surface-muted: rgba(var(--v-theme-on-surface), 0.065);
   --app-surface-row-alt: rgba(var(--v-theme-on-surface), 0.05);
   --app-surface-field: rgba(var(--v-theme-surface), 0.54);
-  --app-bottom-nav-active-surface: rgba(var(--v-theme-primary), 0.24);
+  --app-bottom-nav-active-surface: rgba(var(--v-theme-primary), 0.14);
   --app-bottom-nav-active-text: rgb(var(--v-theme-primary));
   --app-bottom-nav-inactive-text: rgba(var(--v-theme-on-surface), 0.76);
   --app-shadow-focus-primary: 0 0 0 2px rgba(var(--v-theme-primary), 0.2);

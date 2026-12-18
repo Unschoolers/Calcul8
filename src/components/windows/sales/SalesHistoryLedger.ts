@@ -238,9 +238,10 @@ export const SalesHistoryLedgerDefinition = defineComponent({
       const preview = this.saleProfitPreview(sale);
       const value = Number(preview?.value ?? this.calculateSaleProfit(sale)) || 0;
       const prefix = preview ? preview.sign : value >= 0 ? "+" : "-";
-      const basis = preview && Number(preview.marketBasisValue) > 0
-        ? ` ${this.t("salesProfitVsLabel")} ${preview.basisLabel}` : "";
-      return `${prefix}${this.fmtCurrency(Math.abs(value))}${basis}`;
+      const amount = this.fmtCurrency(Math.abs(value));
+      if (!preview || !(Number(preview.marketBasisValue) > 0)) return `${prefix}${amount}`;
+      const basis = preview.basisLabel === "Mixed" ? this.t("salesProfitVsMixedLabel") : this.t("salesProfitVsMarketLabel");
+      return `${prefix}$${amount} ${basis}`;
     },
     saleSecondaryProfitLabel(sale: Sale): string {
       const preview = this.saleProfitPreview(sale);

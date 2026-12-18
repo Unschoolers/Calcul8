@@ -1,4 +1,5 @@
 import type { ChartConfiguration } from "chart.js";
+import { buildPortfolioChartStyle } from "./portfolio-chart-style.ts";
 import { translateAppMessage } from "../i18n/index.ts";
 import type {
   PortfolioSalesByUserChartData,
@@ -9,13 +10,13 @@ import {
   buildBottomLegendOptions,
   buildCategoryTicks,
   type FormatCurrency,
-  type PortfolioPerformanceRow,
-  PORTFOLIO_BREAKDOWN_COLORS
+  type PortfolioPerformanceRow
 } from "./sales-chart-config.shared.ts";
 
 export function buildPortfolioBreakdownChartConfig(params: {
   rows: PortfolioPerformanceRow[];
   compactLegend: boolean;
+  lightMode?: boolean;
   formatCurrency: FormatCurrency;
 }): ChartConfiguration<"pie", number[], string> | null {
   const rows = params.rows.filter((row) => row.totalRevenue > 0);
@@ -23,7 +24,9 @@ export function buildPortfolioBreakdownChartConfig(params: {
 
   const labels = rows.map((row) => row.lotName);
   const data = rows.map((row) => row.totalRevenue);
-  const colors = Array.from(rows.keys(), index => PORTFOLIO_BREAKDOWN_COLORS[index % PORTFOLIO_BREAKDOWN_COLORS.length]);
+  const style = buildPortfolioChartStyle(params.lightMode, params.compactLegend);
+  const palette = style.colors.categories;
+  const legend = buildBottomLegendOptions(params.compactLegend);
 
   return {
     type: "pie",
@@ -32,10 +35,10 @@ export function buildPortfolioBreakdownChartConfig(params: {
       datasets: [
         {
           data,
-          backgroundColor: colors,
-          borderColor: "rgba(247, 181, 0, 0.9)",
-          borderWidth: 1,
-          hoverBorderWidth: 1.5
+          backgroundColor: rows.map((_, index) => palette[index % palette.length]!),
+          borderColor: style.colors.surface,
+          borderWidth: 2,
+          hoverBorderWidth: 3
         }
       ]
     },
@@ -47,9 +50,11 @@ export function buildPortfolioBreakdownChartConfig(params: {
       plugins: {
         legend: {
           display: true,
-          ...buildBottomLegendOptions(params.compactLegend)
+          ...legend,
+          labels: { ...legend.labels, color: style.colors.text, usePointStyle: true }
         },
         tooltip: {
+          ...style.tooltip,
           callbacks: {
             label: (context) => {
               const row = rows[context.dataIndex ?? 0];
@@ -72,9 +77,11 @@ function roundUpMarginTickStep(value: number): number {
 export function buildPortfolioMarginChartConfig(params: {
   rows: PortfolioPerformanceRow[];
   compactMode: boolean;
+  lightMode?: boolean;
   formatCurrency: FormatCurrency;
   preferredLanguage?: string;
 }): ChartConfiguration<"bar", number[], string> | null {
+  const style = buildPortfolioChartStyle(params.lightMode, params.compactMode);
   const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
   const rows = params.rows
     .filter((row) => row.salesCount > 0 || row.totalPacks > 0)
@@ -119,8 +126,9 @@ export function buildPortfolioMarginChartConfig(params: {
         {
           label: t("portfolioChartMarginDatasetLabel"),
           data: plottedMargins,
-          backgroundColor: "rgba(247, 181, 0, 0.35)",
-          borderColor: "#F7B500",
+          backgroundColor: plottedMargins.map((value) => value > 0 ? style.colors.profit : value < 0 ? style.colors.loss : style.colors.zero),
+          borderSkipped: false,
+          borderColor: style.colors.surface,
           borderWidth: 1.5,
           borderRadius: 6,
           maxBarThickness: params.compactMode ? 18 : 24
@@ -135,6 +143,7 @@ export function buildPortfolioMarginChartConfig(params: {
       plugins: {
         legend: { display: false },
         tooltip: {
+          ...style.tooltip,
           callbacks: {
             label: (context) => {
               const row = rows[context.dataIndex ?? 0];
@@ -156,19 +165,19 @@ export function buildPortfolioMarginChartConfig(params: {
             axis.ticks = tickMargins.map((margin) => ({ value: compressLoss(margin) }));
           },
           ticks: {
+            ...style.ticks,
             callback: (value) => tickLabels.get(Number(value)),
             autoSkip: false,
-            maxRotation: 0,
-            font: params.compactMode ? { size: 10 } : undefined
+            maxRotation: 0
           },
-          grid: {
-            color: "rgba(255, 255, 255, 0.08)"
-          }
+          border: style.axisBorder,
+          grid: style.grid
         },
         y: {
+          border: style.axisBorder,
           ticks: {
-            autoSkip: false,
-            font: params.compactMode ? { size: 10 } : undefined
+            ...style.ticks,
+            autoSkip: false
           },
           grid: {
             display: false
@@ -183,11 +192,13 @@ export function buildPortfolioSalesByUserChartConfig(params: {
   chartData: PortfolioSalesByUserChartData;
   metric: PortfolioSalesByUserMetric;
   compactMode: boolean;
+  lightMode?: boolean;
   formatCurrency: FormatCurrency;
   preferredLanguage?: string;
 }): ChartConfiguration<"line", number[], string> | null {
   if (!Array.isArray(params.chartData?.series) || params.chartData.series.length === 0) return null;
 
+  const style = buildPortfolioChartStyle(params.lightMode, params.compactMode);
   const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
   const metricLabel = params.metric === "profit"
     ? t("portfolioSalesByUserChartMetricProfitLabel")
@@ -210,7 +221,7 @@ export function buildPortfolioSalesByUserChartConfig(params: {
         pointHoverRadius: params.compactMode ? 4 : 5,
         pointHitRadius: params.compactMode ? 10 : 12,
         pointBackgroundColor: series.color,
-        pointBorderColor: "#171717",
+        pointBorderColor: style.colors.surface,
         pointBorderWidth: 1.25,
         tension: 0,
         fill: index === 0 ? "origin" : "-1"
@@ -230,6 +241,7 @@ export function buildPortfolioSalesByUserChartConfig(params: {
           ...buildBottomLegendOptions(params.compactMode)
         },
         tooltip: {
+          ...style.tooltip,
           callbacks: {
             label: (context) => {
               const value = Number(context.parsed?.y || 0);
@@ -245,11 +257,15 @@ export function buildPortfolioSalesByUserChartConfig(params: {
       scales: {
         x: {
           grid: { display: false },
-          ticks: buildCategoryTicks(params.compactMode)
+          border: style.axisBorder,
+          ticks: { ...buildCategoryTicks(params.compactMode), ...style.ticks }
         },
         y: {
           stacked: true,
+          border: style.axisBorder,
+          grid: style.grid,
           ticks: {
+            ...style.ticks,
             callback: params.metric === "profit"
               ? buildAdaptiveCurrencyTickCallback(params.formatCurrency, { prefix: "$", suffix: " CAD" })
               : (value) => {
@@ -261,6 +277,7 @@ export function buildPortfolioSalesByUserChartConfig(params: {
               }
           },
           title: {
+            color: style.colors.muted,
             display: !params.compactMode,
             text: params.metric === "count" ? metricLabel : `${metricLabel} (CAD)`
           }

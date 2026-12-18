@@ -316,6 +316,11 @@ export const appWatch: AppWatchObject = {
     }
   },
 
+  isDark() {
+    if (this.currentTab === "sales") this.$nextTick(() => this.initSalesChart());
+    else if (this.currentTab === "portfolio") this.$nextTick(() => this.initPortfolioChart());
+  },
+
   portfolioChartView() {
     if (this.currentTab === "portfolio") {
       this.$nextTick(() => this.initPortfolioChart());

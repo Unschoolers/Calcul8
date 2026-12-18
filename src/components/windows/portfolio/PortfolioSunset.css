@@ -1,0 +1,316 @@
+.portfolio-sunset {
+  min-width: 0;
+  --app-financial-neutral-text: var(--app-text);
+  color: var(--app-text);
+}
+
+.portfolio-sunset__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0 0 0.85rem;
+}
+
+.portfolio-sunset__heading::before {
+  content: "";
+  width: 0.32rem;
+  height: 1.9rem;
+  border-radius: 1rem;
+  background: linear-gradient(180deg, var(--app-brand-red), var(--app-accent));
+}
+
+.portfolio-sunset__heading h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 4vw, 3rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+
+.portfolio-sunset .portfolio-section-nav {
+  margin: 0;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.portfolio-sunset .portfolio-section-toggle {
+  gap: 0.25rem;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  opacity: 1;
+}
+
+.portfolio-sunset .portfolio-section-toggle .v-btn {
+  height: auto;
+  white-space: normal;
+  letter-spacing: 0;
+  color: var(--app-muted);
+  border-radius: 0.55rem 0.55rem 0 0;
+}
+
+.portfolio-sunset .portfolio-section-toggle .v-btn--active {
+  color: var(--app-text) !important;
+  background: color-mix(in srgb, var(--app-accent) 12%, transparent) !important;
+  box-shadow: inset 0 -3px var(--app-accent) !important;
+}
+
+.portfolio-sunset .portfolio-section-toggle .v-btn--active .v-btn__overlay {
+  opacity: 0;
+}
+
+.portfolio-filters {
+  margin: 0.6rem 0 0.75rem;
+}
+
+.portfolio-filters__summary {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  gap: 0.45rem;
+  padding: 0.2rem 0.85rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.55rem;
+  background: var(--app-surface-solid);
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 650;
+  list-style: none;
+}
+
+.portfolio-filters__summary::-webkit-details-marker {
+  display: none;
+}
+
+.portfolio-filters__summary:focus-visible {
+  outline: 2px solid var(--app-brand-red);
+  outline-offset: 2px;
+}
+
+.portfolio-filters[open] .portfolio-filters__chevron {
+  transform: rotate(180deg);
+}
+
+.portfolio-filters__active {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--app-brand-gold);
+  color: var(--app-on-accent);
+  font-size: 0.75rem;
+}
+
+.portfolio-sunset .portfolio-filters .portfolio-filter-bar {
+  margin: 0.55rem 0 0;
+  background: var(--app-surface-solid);
+  border-color: var(--app-border);
+  box-shadow: none;
+}
+
+.portfolio-sunset .portfolio-filters .v-btn--active {
+  background: var(--app-accent);
+  color: var(--app-on-accent);
+}
+
+.portfolio-sunset .portfolio-investment-summary {
+  display: grid;
+  gap: 0.95rem;
+  margin: 0;
+}
+
+.portfolio-balance {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 1rem;
+  background: var(--app-hero-surface);
+}
+
+.portfolio-balance__primary,
+.portfolio-balance__secondary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+
+.portfolio-sunset .portfolio-primary-kpi {
+  min-width: 0;
+  padding: clamp(0.85rem, 2.6vw, 1.5rem);
+}
+
+.portfolio-sunset .portfolio-primary-kpi + .portfolio-primary-kpi,
+.portfolio-sunset .portfolio-investment-total + .portfolio-investment-total {
+  border-inline-start: 1px solid var(--app-border);
+}
+
+.portfolio-sunset .portfolio-primary-kpi__label {
+  color: var(--app-muted);
+  font-size: clamp(0.78rem, 1.5vw, 0.95rem);
+}
+
+.portfolio-sunset .portfolio-primary-kpi__value {
+  font-size: clamp(1.5rem, 4vw, 2.75rem);
+  letter-spacing: -0.045em;
+}
+
+.portfolio-sunset .portfolio-primary-kpi--recover .portfolio-primary-kpi__value {
+  --app-financial-neutral-text: var(--app-secondary-solid);
+}
+
+.portfolio-sunset .portfolio-primary-kpi__value .app-financial-value__secondary {
+  font-size: 0.65rem;
+  letter-spacing: 0.01em;
+}
+
+.portfolio-sunset .portfolio-investment-total {
+  display: grid;
+  align-content: start;
+  justify-content: stretch;
+  min-width: 0;
+  gap: 0.2rem;
+  padding: 0.7rem clamp(0.85rem, 2.6vw, 1.5rem);
+  border-color: var(--app-border);
+  background: color-mix(in srgb, var(--app-canvas) 76%, transparent);
+  color: var(--app-muted);
+}
+
+.portfolio-sunset .portfolio-investment-total .app-financial-value {
+  white-space: normal;
+}
+
+.portfolio-stock {
+  display: grid;
+  background: var(--app-surface-solid);
+  border: 1px solid var(--app-border);
+  border-radius: 0.85rem;
+  overflow: hidden;
+}
+
+.portfolio-stock__allocation {
+  display: flex;
+  grid-column: 1 / -1;
+  height: 0.35rem;
+}
+
+.portfolio-stock__allocation span {
+  flex-basis: 0;
+  background: var(--app-brand-red);
+}
+
+.portfolio-stock__allocation span + span {
+  background: var(--app-brand-gold);
+}
+
+.portfolio-sunset .portfolio-stock-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  padding: 0.85rem clamp(0.85rem, 2.6vw, 1.5rem);
+}
+
+.portfolio-sunset .portfolio-stock-block--awaiting {
+  border-top: 1px solid var(--app-border);
+}
+
+.portfolio-sunset .portfolio-stock-block__head {
+  grid-column: 1;
+}
+
+.portfolio-sunset .portfolio-stock-block__head h2 {
+  color: var(--app-text);
+  line-height: 1.2;
+}
+
+.portfolio-sunset .portfolio-stock-block__head .v-icon {
+  color: var(--app-brand-red);
+}
+
+.portfolio-sunset .portfolio-stock-block--awaiting .portfolio-stock-block__head .v-icon {
+  color: var(--app-secondary-solid);
+}
+
+.portfolio-sunset .portfolio-stock-block__meta {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  color: var(--app-muted);
+}
+
+.portfolio-sunset .portfolio-stock-block__value {
+  grid-column: 2;
+  grid-row: 1;
+  max-width: 100%;
+  font-size: 1rem;
+}
+
+@media (min-width: 720px) {
+  .portfolio-stock {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .portfolio-sunset .portfolio-stock-block--awaiting {
+    border-top: 0;
+    border-inline-start: 1px solid var(--app-border);
+  }
+}
+
+@media (max-width: 400px) {
+  .portfolio-sunset .portfolio-primary-kpi__value .app-financial-value__secondary {
+    display: block;
+    margin-top: 0.2rem;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1144px) {
+  .portfolio-sunset .portfolio-filter-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+  }
+
+  .portfolio-sunset .portfolio-receipt-filter-toggle .v-btn {
+    flex: 1 1 0;
+  }
+}
+
+/* The actual recovery trend shares the balance surface instead of creating another card. */
+.portfolio-balance__chart {
+  padding: 0 clamp(0.85rem, 2.6vw, 1.5rem) 0.8rem;
+}
+.portfolio-balance__chart h2 {
+  margin: 0 0 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--app-muted);
+}
+.portfolio-sunset .portfolio-balance__plot {
+  height: clamp(190px, 28vw, 248px);
+  min-height: 0;
+  border: 0;
+  display: block;
+}
+
+.portfolio-sunset .portfolio-balance dd { margin-inline-start: 0; }
+
+.portfolio-sunset .portfolio-investment-total .app-financial-value { font-size: 1rem; }
+.portfolio-sunset .portfolio-stock-block__meta { margin-top: 0; }
+
+@media (min-width: 1000px) {
+  .portfolio-sunset { max-width: 1180px; margin-inline: auto; }
+  .portfolio-sunset .portfolio-investment-summary { gap: 1.1rem; }
+}
+@media (max-width: 600px) {
+  .portfolio-sunset .portfolio-primary-kpi__value { font-size: clamp(1.28rem, 5.8vw, 1.75rem); }
+  .portfolio-sunset .portfolio-primary-kpi__value .app-financial-value__secondary { display: block; margin-top: 0.15rem; }
+  .portfolio-sunset .portfolio-balance__plot { height: 187px; }
+  .portfolio-sunset .portfolio-section-toggle .v-btn { font-size: 0.85rem; }
+}
+
+.portfolio-sunset .portfolio-primary-kpi__value { font-weight: 780; font-variant-numeric: tabular-nums; }
+.portfolio-sunset .portfolio-balance__secondary .app-financial-value__amount { font-weight: 750; }
+.portfolio-sunset .portfolio-stock-block__value { font-weight: 750; }
+.portfolio-sunset .portfolio-section-toggle .v-btn--active .v-btn__underlay { opacity: 0; }

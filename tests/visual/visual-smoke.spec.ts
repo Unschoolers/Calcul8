@@ -40,6 +40,33 @@ function seedOptionsForProject(testInfo: TestInfo): Parameters<typeof seedVisual
 }
 
 test.describe("@visual-smoke real app screens", () => {
+  test("@layout-regression paired profit amounts fit in the sales ledger", async ({ page }, testInfo) => {
+    await seedVisualSmokeState(page, seedOptionsForProject(testInfo));
+    await page.goto("/nologin");
+    await waitForVisualAppReady(page);
+    await openSmokeTab(page, "sales");
+    const amounts = page.locator(".sales-history-ledger__profit-value .app-financial-value__amount");
+    await expect(amounts).toHaveCount(3);
+    await expect.poll(() => amounts.evaluateAll(nodes => nodes.filter(node =>
+      node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1
+    ).map(node => node.textContent))).toEqual([]);
+  });
+
+  test("@layout-regression game mode text fits its button on tablet", async ({ page }, testInfo) => {
+    await seedVisualSmokeState(page, seedOptionsForProject(testInfo));
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.goto("/nologin");
+    await waitForVisualAppReady(page);
+    await openSmokeTab(page, "wheel");
+    const labels = page.locator(".wheel-mode-toggle__label");
+    await expect(labels).toHaveCount(2);
+    await expect.poll(() => labels.evaluateAll(nodes => nodes.filter(node => {
+      const box = node.closest("button")!.getBoundingClientRect();
+      const label = node.getBoundingClientRect();
+      return label.left < box.left - 1 || label.right > box.right + 1 || node.scrollWidth > node.clientWidth + 1;
+    }).map(node => node.textContent))).toEqual([]);
+  });
+
   test("@layout-regression sales-by-person header stays readable across viewport sizes", async ({ page }, testInfo) => {
     await seedVisualSmokeState(page, seedOptionsForProject(testInfo));
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -171,9 +198,9 @@ test.describe("@visual-smoke real app screens", () => {
         await expect(page.getByRole("button", { name: "Session", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "Commandes du jeu" }).click();
         await expect(page.getByText("Historique", { exact: true })).toBeVisible();
-        await expect(page.getByText("Construction", { exact: true })).toBeVisible();
+        await expect(page.locator(".app-context-action-dock__menu").getByText("Configuration", { exact: true })).toBeVisible();
         const inspector = page.locator(".wheel-inspector-panel");
-        await page.locator(".app-context-action-dock__menu").getByText("Construction", { exact: true }).click();
+        await page.locator(".app-context-action-dock__menu").getByText("Configuration", { exact: true }).click();
         await expect(inspector).toHaveClass(/wheel-inspector-panel--mobile-open/);
         await expectNoPageOverflow(page);
         await page.locator(".wheel-inspector-mobile-close").click();

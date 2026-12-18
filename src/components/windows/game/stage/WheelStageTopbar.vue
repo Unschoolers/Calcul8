@@ -141,7 +141,7 @@ export default defineVueComponent(WheelStageTopbar);
 
 .wheel-stage-commandbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(310px, 0.72fr);
+  grid-template-columns: minmax(0, 1fr) minmax(406px, 0.85fr);
   align-items: center;
   gap: 12px;
   min-width: 0;
@@ -149,7 +149,7 @@ export default defineVueComponent(WheelStageTopbar);
 
 .wheel-stage-actions {
   display: grid;
-  grid-template-columns: minmax(148px, 1fr) minmax(138px, 0.82fr);
+  grid-template-columns: minmax(0, 1fr) minmax(138px, max-content);
   align-items: center;
   justify-content: stretch;
   gap: 8px;
@@ -217,7 +217,8 @@ export default defineVueComponent(WheelStageTopbar);
 }
 
 .wheel-mode-toggle .v-btn {
-  flex: 1 1 50%;
+  flex: 1 1 auto;
+  padding-inline: 10px;
   min-width: 0;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -289,7 +290,7 @@ export default defineVueComponent(WheelStageTopbar);
   letter-spacing: 0.01em;
 }
 
-@container (max-width: 520px) {
+@container (max-width: 620px) {
   .wheel-stage-commandbar {
     grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
@@ -306,6 +307,11 @@ export default defineVueComponent(WheelStageTopbar);
 
   .wheel-stage-mobile-entry-actions .v-btn {
     min-width: 0;
+    height: auto;
+    min-height: 44px;
+    padding: 8px;
+    white-space: normal;
+    line-height: 1.2;
   }
 
   .wheel-mode-toggle {

@@ -107,8 +107,8 @@
 .account-menu-activator {
   overflow: visible;
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: var(--app-touch-target-min);
+  height: var(--app-touch-target-min);
 }
 
 .account-menu-activator > .v-btn__overlay,
@@ -182,6 +182,9 @@
 
 .account-menu-content {
   width: max-content !important;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-card) !important;
+  overflow: hidden;
   max-width: min(96vw, 380px) !important;
 }
 
@@ -381,14 +384,16 @@
 }
 
 .account-menu-list .v-list-subheader {
-  min-height: 24px;
+  min-height: 28px;
+  color: var(--app-primary-solid);
+  font-weight: 750;
   padding-inline: 0.75rem;
   font-size: 0.72rem;
   letter-spacing: 0.01em;
 }
 
 .account-menu-list .v-list-item {
-  min-height: 40px;
+  min-height: var(--app-touch-target-min);
   padding-top: 0.08rem;
   padding-bottom: 0.08rem;
 }
@@ -447,8 +452,8 @@
 }
 
 .account-menu-list__language-item .v-btn {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: var(--app-touch-target-min);
+  min-height: var(--app-touch-target-min);
   padding-inline: 0.7rem;
 }
 
@@ -466,11 +471,10 @@
   text-align: center;
 }
 
-.v-theme--unionArenaLight .v-app-bar {
-  background:
-    linear-gradient(180deg, rgba(var(--v-theme-surface), 0.98), rgba(var(--v-theme-surface), 0.94)) !important;
-  border-bottom: var(--app-stroke-hairline) solid var(--app-stroke-default) !important;
-  box-shadow: var(--app-shadow-sticky-top);
+.v-application .v-app-bar {
+  background: var(--app-chrome) !important;
+  border-color: var(--app-border) !important;
+  box-shadow: none;
 }
 
 .v-theme--unionArenaLight .app-bar-scope-chip--workspace {
@@ -511,10 +515,6 @@
   .account-menu-list .v-list-subheader {
     min-height: 22px;
     padding-inline: 0.68rem;
-  }
-
-  .account-menu-list .v-list-item {
-    min-height: 38px;
   }
 
   .account-menu-list .v-list-item--density-default.v-list-item--three-line,

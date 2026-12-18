@@ -12,20 +12,20 @@
 .live-pricing-card {
   display: flex !important;
   flex-direction: column;
-  border: 1px solid var(--app-stroke-subtle) !important;
-  background: rgb(var(--v-theme-surface)) !important;
+  border: 1px solid var(--app-border) !important;
+  background: var(--app-surface-solid) !important;
   color: rgb(var(--v-theme-on-surface));
 }
 .live-pricing-card__body { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; padding: 16px !important; }
 .live-pricing-card__hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
 .live-pricing-card__identity { min-width: 0; flex: 1 1 95px; }
-.live-pricing-card__label { font-size: 0.95rem; font-weight: 650; overflow-wrap: anywhere; }
+.live-pricing-card__label { color: var(--app-muted); font-size: 0.95rem; font-weight: 650; overflow-wrap: anywhere; }
 .live-pricing-card__status { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 0.75rem; color: var(--app-text-muted); }
 .live-pricing-card__helper { color: var(--app-text-muted); font-size: 0.8rem; line-height: 1.4; }
 .live-pricing-card__price-row { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin-left: auto; max-width: 100%; }
-.live-pricing-card__price { font-size: clamp(1.35rem, 2vw, 1.65rem); font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; text-align: center; }
-.live-pricing-card__projection { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 0.8rem; color: var(--app-text-muted); }
-.live-pricing-card__projection strong { font-variant-numeric: tabular-nums; }
+.live-pricing-card__price { font-size: clamp(1.5rem, 2.3vw, 1.9rem); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; text-align: center; }
+.live-pricing-card__projection { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; padding: 10px 12px; border-radius: var(--app-radius-card); background: color-mix(in srgb, var(--app-accent) 9%, transparent); font-size: 0.8rem; color: var(--app-muted); }
+.live-pricing-card__projection strong { font-size: 1rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .live-pricing-card__target-summary { min-height: 0; }
 .live-pricing-card__target-summary:empty { display: none; }
 .live-pricing-card__recommendation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--app-stroke-subtle); padding-top: 10px; }

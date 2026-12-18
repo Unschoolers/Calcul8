@@ -107,9 +107,9 @@ onBeforeUnmount(() => { requestRevision += 1; });
 .shopify-stock-card { min-width: 0; }
 .shopify-stock-card__meta { display: flex; flex-wrap: wrap; gap: .15rem .8rem; overflow-wrap: anywhere; }
 .shopify-stock-card__primary { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
-.shopify-stock-card__quantity { min-width: 0; padding: .7rem .75rem; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); border-radius: .65rem; background: rgb(var(--v-theme-surface)); overflow-wrap: anywhere; }
+.shopify-stock-card__quantity { min-width: 0; padding: .7rem .75rem; border: 1px solid var(--app-border); border-radius: .65rem; background: var(--app-surface-solid); overflow-wrap: anywhere; }
 .shopify-stock-card__quantity strong { display: block; margin-top: .2rem; font-size: 1.25rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
-.shopify-stock-card__details-button { max-width: 100%; white-space: normal; }
+.shopify-stock-card__details-button { min-height: 44px; max-width: 100%; white-space: normal; }
 .shopify-stock-card__details dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem .8rem; margin: .35rem 0 0; }
 .shopify-stock-card__details dl > div { display: flex; justify-content: space-between; gap: .6rem; min-width: 0; padding: .45rem 0; border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
 .shopify-stock-card__details dt { overflow-wrap: anywhere; }

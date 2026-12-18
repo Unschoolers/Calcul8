@@ -203,7 +203,7 @@ export const forecastComputed: Pick<
         ? this.singlesPurchaseTotalCost
         : (this.boxPriceCostCAD * (this.boxesPurchased || 0)) + this.purchaseShippingCostCAD;
       if (this.currentLotType === "singles") {
-        return `Converted purchase costs to ${this.sellingCurrency}. ≈ $${this.formatCurrency(convertedTotal)} ${this.sellingCurrency} total`;
+        return translateAppMessage(String(this.preferredLanguage || ""), "configSinglesConversionSummary", { currency: this.sellingCurrency, amount: this.formatCurrency(convertedTotal) });
       }
       const translationKey = this.currency !== this.sellingCurrency
         ? "configPurchaseConversionSummary"
@@ -330,7 +330,7 @@ export const forecastComputed: Pick<
       return [
         buildLiveForecastScenario(this, {
           id: "singles-suggested",
-          label: "Suggested item pricing",
+          label: translateAppMessage(String(this.preferredLanguage || ""), "salesForecastSuggested"),
           unitLabel: "item",
           units,
           unitPrice: averageUnitPrice
@@ -341,21 +341,21 @@ export const forecastComputed: Pick<
     return [
       buildLiveForecastScenario(this, {
         id: "item",
-        label: "Item live price",
+        label: translateAppMessage(String(this.preferredLanguage || ""), "salesForecastItemPrice"),
         unitLabel: "item",
         units: this.remainingPacksCount,
         unitPrice: this.livePackPrice
       }),
       buildLiveForecastScenario(this, {
         id: "box",
-        label: "Box live price",
+        label: translateAppMessage(String(this.preferredLanguage || ""), "salesForecastBoxPrice"),
         unitLabel: "box",
         units: this.remainingBoxesEquivalent,
         unitPrice: this.liveBoxPriceSell
       }),
       buildLiveForecastScenario(this, {
         id: "rtyh",
-        label: "RTYH live price",
+        label: translateAppMessage(String(this.preferredLanguage || ""), "salesForecastRtyhPrice"),
         unitLabel: "spot",
         units: this.remainingSpotsEquivalent,
         unitPrice: this.liveSpotPrice

@@ -1,33 +1,5 @@
     @import './design-tokens.css';
 
-    @font-face {
-      font-family: "Roboto";
-      font-style: normal;
-      font-weight: 300;
-      font-display: block;
-      src: url("/fonts/roboto-300.woff2") format("woff2");
-    }
-    @font-face {
-      font-family: "Roboto";
-      font-style: normal;
-      font-weight: 400;
-      font-display: block;
-      src: url("/fonts/roboto-400.woff2") format("woff2");
-    }
-    @font-face {
-      font-family: "Roboto";
-      font-style: normal;
-      font-weight: 500;
-      font-display: block;
-      src: url("/fonts/roboto-500.woff2") format("woff2");
-    }
-    @font-face {
-      font-family: "Roboto";
-      font-style: normal;
-      font-weight: 700;
-      font-display: block;
-      src: url("/fonts/roboto-700.woff2") format("woff2");
-    }
     .profit-positive { color: var(--app-profit-positive); font-weight: var(--app-font-weight-strong); }
     .profit-negative { color: var(--app-profit-negative); font-weight: var(--app-font-weight-strong); }
     .current-price {
@@ -48,11 +20,31 @@
     body {
       font-family: var(--app-font-family-base);
       overscroll-behavior-y: none;
-      background:
-        radial-gradient(70rem 50rem at -10% -15%, var(--app-bg-wash-a), transparent 55%),
-        radial-gradient(40rem 35rem at 110% 15%, var(--app-bg-wash-b), transparent 58%),
-        radial-gradient(50rem 40rem at 40% 120%, var(--app-bg-wash-c), transparent 62%);
-      background-color: rgb(var(--v-theme-background, 18, 18, 18));
+      background: var(--app-canvas);
+    }
+
+    .v-btn {
+      letter-spacing: var(--app-letter-spacing-ui);
+      font-weight: var(--app-font-weight-strong);
+      text-transform: none;
+    }
+    .v-btn:not(.v-btn--icon, .v-btn--rounded, .v-btn-group .v-btn, .v-bottom-navigation .v-btn, .v-fab .v-btn) {
+      border-radius: 0.7rem;
+    }
+    .v-field--variant-outlined {
+      border-radius: 0.7rem;
+      background: var(--app-surface-field);
+    }
+    .v-field--variant-outlined.v-field--focused {
+      background: var(--app-surface-field-focused);
+    }
+    .v-field--variant-outlined:not(.v-field--error) {
+      --v-field-border-opacity: 0.34;
+    }
+    .app-shell-action-zone .v-fab .v-btn.bg-primary,
+    .app-context-action-dock__primary.bg-primary {
+      background-color: var(--app-accent) !important;
+      color: var(--app-on-accent) !important;
     }
 
     .v-btn,
@@ -221,45 +213,9 @@
     .app-shell .tabs-window {
       min-height: 100%;
     }
-    .v-theme--unionArenaLight #app-main {
-      position: relative;
-      background: transparent;
-    }
-    .v-theme--unionArenaLight #app-main::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      opacity: 1;
-      background-color: rgb(var(--v-theme-background));
-      background-image:
-        radial-gradient(52rem 34rem at 2% 10%, rgba(183, 121, 0, 0.2), transparent 64%),
-        radial-gradient(40rem 26rem at 98% 12%, rgba(230, 57, 70, 0.11), transparent 66%),
-        radial-gradient(60rem 38rem at 50% 18%, rgba(var(--v-theme-surface-bright), 0.72), transparent 58%),
-        linear-gradient(180deg, rgba(255, 253, 249, 0.99) 0%, rgba(246, 241, 235, 0.98) 38%, rgba(234, 228, 220, 0.99) 100%),
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1200'%3E%3Cg fill='none'%3E%3Cg stroke='%23221F1A' stroke-opacity='.095' stroke-width='1.45'%3E%3Cpath d='M-80 132c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 232c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 332c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 432c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 532c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 632c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 732c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 832c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 932c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3Cpath d='M-80 1032c118-58 254-66 408-24 154 42 308 42 462 0 154-42 308-34 462 24 154 58 290 66 408 24'/%3E%3C/g%3E%3Cg stroke='%23B77900' stroke-opacity='.16' stroke-width='2.2'%3E%3Cpath d='M1002 132c86 30 182 28 288-8 106-36 202-34 288 10'/%3E%3Cpath d='M1082 238c76 26 160 24 252-8 92-32 174-30 246 10'/%3E%3Cpath d='M94 946c62 22 130 20 204-6 74-26 140-24 198 6'/%3E%3C/g%3E%3Cg fill='%23221F1A' fill-opacity='.08'%3E%3Ccircle cx='98' cy='94' r='2.4'/%3E%3Ccircle cx='238' cy='164' r='2'/%3E%3Ccircle cx='1332' cy='112' r='2.1'/%3E%3Ccircle cx='1390' cy='486' r='1.9'/%3E%3Ccircle cx='196' cy='724' r='2'/%3E%3Ccircle cx='1188' cy='818' r='2.1'/%3E%3Ccircle cx='838' cy='1008' r='1.9'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-      background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
-      background-size: 1120px 620px, 720px 420px, 1280px 760px, 100% 100%, cover;
-      background-position: left -260px top -140px, right -120px top -90px, center 60px, center top, center top;
-    }
-    .v-theme--unionArenaLight #app-main::after {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      opacity: 0.8;
-      background-image:
-        linear-gradient(90deg, rgba(34, 31, 26, 0.06) 1px, transparent 1px),
-        linear-gradient(rgba(34, 31, 26, 0.045) 1px, transparent 1px),
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360' viewBox='0 0 360 360'%3E%3Cg fill='none'%3E%3Cg stroke='%23221F1A' stroke-opacity='.06' stroke-width='1'%3E%3Cpath d='M26 76c28 10 56 10 84 0'/%3E%3Cpath d='M222 96c22 8 44 8 66 0'/%3E%3Cpath d='M98 244c20 8 40 8 60 0'/%3E%3Cpath d='M244 276c24 8 48 8 72 0'/%3E%3C/g%3E%3Cg fill='%23221F1A' fill-opacity='.075'%3E%3Ccircle cx='34' cy='34' r='1.2'/%3E%3Ccircle cx='96' cy='62' r='1.05'/%3E%3Ccircle cx='158' cy='48' r='1'/%3E%3Ccircle cx='226' cy='96' r='1.05'/%3E%3Ccircle cx='292' cy='54' r='1.15'/%3E%3Ccircle cx='62' cy='148' r='1.05'/%3E%3Ccircle cx='128' cy='132' r='1'/%3E%3Ccircle cx='194' cy='176' r='1.05'/%3E%3Ccircle cx='264' cy='146' r='1.05'/%3E%3Ccircle cx='36' cy='262' r='1.15'/%3E%3Ccircle cx='104' cy='298' r='1.05'/%3E%3Ccircle cx='172' cy='268' r='1'/%3E%3Ccircle cx='238' cy='306' r='1.05'/%3E%3Ccircle cx='308' cy='270' r='1.15'/%3E%3C/g%3E%3Cg fill='%23B77900' fill-opacity='.07'%3E%3Ccircle cx='198' cy='26' r='1.05'/%3E%3Ccircle cx='286' cy='202' r='1'/%3E%3Ccircle cx='144' cy='322' r='1'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-      background-repeat: repeat;
-      background-size: 180px 180px, 180px 180px, 360px 360px;
-    }
-    .v-theme--unionArenaLight #app-main > * {
-      position: relative;
-      z-index: 1;
+    #app-main,
+    .auth-gate-shell {
+      background: radial-gradient(60rem 35rem at 95% 0%, var(--app-page-wash), transparent 70%), var(--app-canvas);
     }
 
     .lot-type-chip {
@@ -404,6 +360,35 @@
     grid-template-columns: 1fr;
   }
 }
+
+.app-mode-selector {
+  display: flex;
+  width: 100%;
+  height: auto !important;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--app-border);
+  border-radius: 0.8rem;
+  background: var(--app-canvas);
+}
+
+.app-mode-selector .v-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--app-touch-target-min);
+  height: auto;
+  padding: 0.4rem 0.2rem;
+  white-space: normal;
+  border-radius: 0.6rem !important;
+  color: var(--app-muted);
+}
+
+.app-mode-selector .v-btn--active {
+  background: var(--app-accent);
+  color: var(--app-on-accent);
+}
+
+.app-mode-selector .v-btn--active .v-btn__overlay { opacity: 0; }
 
 .app-action-button {
   letter-spacing: var(--app-letter-spacing-ui);
@@ -718,6 +703,10 @@
 
 .app-dialog-title {
   padding: var(--app-dialog-title-padding) !important;
+  font-weight: var(--app-font-weight-emphasis);
+  letter-spacing: -0.02em;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .app-dialog-content {
@@ -800,11 +789,12 @@
 
 .app-section-title-bar {
   padding: var(--app-section-title-padding) !important;
-  color: var(--app-text-section);
-  font-size: var(--app-font-size-body-sm) !important;
+  color: var(--app-text);
+  font-size: var(--app-font-size-title-sm) !important;
   font-weight: var(--app-font-weight-emphasis);
-  letter-spacing: var(--app-letter-spacing-section);
-  text-transform: uppercase;
+  letter-spacing: -0.015em;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .app-section-title-group {
@@ -1305,36 +1295,32 @@
     }
     .v-speed-dial .v-btn:hover { transform: none; box-shadow: var(--app-shadow-sm) !important; }
     .v-speed-dial .v-btn:active { transform: none; }
-    .v-theme--unionArenaLight .v-bottom-navigation {
-      background: var(--app-surface-sticky) !important;
-      border-top: var(--app-stroke-hairline) solid var(--app-stroke-default);
-      box-shadow: var(--app-shadow-sticky-bottom);
-    }
+    .v-theme--unionArenaLight .v-bottom-navigation,
     .v-theme--unionArenaDark .v-bottom-navigation {
-      background: var(--app-surface-sticky) !important;
-      border-top: var(--app-stroke-hairline) solid var(--app-stroke-default);
-      box-shadow: var(--app-shadow-sticky-bottom);
+      background: var(--app-chrome) !important;
+      border-top: var(--app-stroke-hairline) solid var(--app-border);
+      box-shadow: none !important;
     }
-    .v-theme--unionArenaDark .v-bottom-navigation .v-btn {
-      color: var(--app-bottom-nav-inactive-text) !important;
-    }
+    .v-theme--unionArenaLight .v-bottom-navigation .v-btn:not(.v-btn--active),
     .v-theme--unionArenaDark .v-bottom-navigation .v-btn:not(.v-btn--active) {
-      background: transparent !important;
       color: var(--app-bottom-nav-inactive-text) !important;
     }
+    .v-theme--unionArenaLight .v-bottom-navigation .v-btn.v-btn--active,
     .v-theme--unionArenaDark .v-bottom-navigation .v-btn.v-btn--active {
-      background: transparent !important;
       color: var(--app-bottom-nav-active-text) !important;
-      box-shadow: none;
+    }
+    .app-shell-bottom-nav .v-btn--active .v-btn__content {
+      background: var(--app-bottom-nav-active-surface);
     }
     .app-shell-bottom-nav .v-btn {
+      font-weight: 650;
       min-height: var(--app-action-size-min);
       background: transparent !important;
     }
     .app-shell-bottom-nav .v-btn__content {
       min-width: 0;
-      padding: 0.28rem 0.48rem;
-      border-radius: var(--app-radius-lg);
+      padding: 0.28rem 0.7rem;
+      border-radius: 0.65rem;
       transition:
         background-color var(--app-motion-standard) var(--app-ease-standard),
         color var(--app-motion-standard) var(--app-ease-standard);
@@ -1357,6 +1343,7 @@
         var(--app-surface-raised) !important;
     }
     .app-shell-root {
+      --app-shell-content-bottom-padding: var(--app-shell-current-bottom-clearance);
       min-height: 100dvh;
       padding-top: calc(var(--v-layout-top) + var(--app-shell-top-inset)) !important;
     }

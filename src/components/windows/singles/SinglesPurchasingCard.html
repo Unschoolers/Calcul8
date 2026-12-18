@@ -23,11 +23,6 @@
           <v-btn value="USD" title="USD">🇺🇸</v-btn>
         </v-btn-toggle>
       </div>
-      <div
-        v-if="!showCatalogSuggestions"
-        class="text-caption text-medium-emphasis app-text-wrap"
-      >
-      </div>
       <v-text-field
         v-if="currency !== sellingCurrency"
         v-model.number="exchangeRate"
@@ -39,7 +34,7 @@
         hide-details
         @input="onPurchaseConfigChange"
       ></v-text-field>
-      <v-alert v-if="conversionInfo" type="info" density="compact">
+      <v-alert v-if="conversionInfo" type="info" variant="tonal" density="compact">
         {{ conversionInfo }}
       </v-alert>
       <v-alert
@@ -61,80 +56,78 @@
           hide-details
           prepend-inner-icon="mdi-magnify"
           class="singles-search-input app-form-row"
+          :aria-label="t('singlesSearchPlaceholder')"
           :placeholder="t('singlesSearchPlaceholder')"
           @update:model-value="onSinglesSearchInput"
-        >
-          <template #append-inner>
-            <div class="singles-search-actions">
-              <v-tooltip :text="t('singlesImportCsvAction')" location="top">
-                <template #activator="{ props }">
-                  <app-action-button
-                    v-bind="props"
-                    action="import"
-                    icon="mdi-file-delimited"
-                    icon-only
-                    size="x-small"
-                    variant="text"
-                    class="singles-search-action-btn"
-                    :label="t('singlesImportCsvAction')"
-                    :aria-label="t('singlesImportCsvAction')"
-                    @click.stop="importSinglesPurchasesCsv"
-                  ></app-action-button>
-                </template>
-              </v-tooltip>
-              <v-tooltip :text="t('singlesMarketRefreshAction')" location="top">
-                <template #activator="{ props }">
-                  <v-btn
-                    v-bind="props"
-                    icon="mdi-refresh"
-                    size="x-small"
-                    variant="text"
-                    class="singles-search-action-btn"
-                    :loading="isSinglesMarketRefreshBusy"
-                    :disabled="isSinglesMarketRefreshBusy || !showCatalogSuggestions || singlesPurchases.length === 0"
-                    :title="t('singlesMarketRefreshAction')"
-                    :aria-label="t('singlesMarketRefreshAction')"
-                    @click.stop="refreshSinglesMarketPricesFromCatalog"
-                  ></v-btn>
-                </template>
-              </v-tooltip>
-              <v-tooltip :text="showFullySoldSingles ? t('singlesHideSoldOutItems') : t('singlesShowSoldOutItems')" location="top">
-                <template #activator="{ props }">
-                  <v-btn
-                    v-bind="props"
-                    :icon="showFullySoldSingles ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
-                    size="x-small"
-                    variant="text"
-                    class="singles-search-action-btn"
-                    :color="showFullySoldSingles ? undefined : 'success'"
-                    :title="t('singlesToggleSoldOutVisibility')"
-                    :aria-label="t('singlesToggleSoldOutVisibility')"
-                    @click.stop="toggleShowFullySoldSingles"
-                  ></v-btn>
-                </template>
-              </v-tooltip>
-              <v-tooltip
-                v-if="$vuetify?.display?.mdAndUp"
-                :text="isDesktopSelectMode ? t('singlesExitSelectMode') : t('singlesSelectMultipleRows')"
-                location="top"
-              >
-                <template #activator="{ props }">
-                  <v-btn
-                    v-bind="props"
-                    :icon="isDesktopSelectMode ? 'mdi-close-box-multiple-outline' : 'mdi-checkbox-multiple-marked-outline'"
-                    size="x-small"
-                    variant="text"
-                    class="singles-search-action-btn"
-                    :color="isDesktopSelectMode ? 'primary' : undefined"
-                    :title="t('singlesToggleSelectMode')"
-                    :aria-label="t('singlesToggleSelectMode')"
-                    @click.stop="toggleDesktopSelectMode"
-                  ></v-btn>
-                </template>
-              </v-tooltip>
-            </div>
-          </template>
-        </v-text-field>
+        ></v-text-field>
+        <div class="singles-search-actions">
+          <v-tooltip :text="t('singlesImportCsvAction')" location="top">
+            <template #activator="{ props }">
+              <app-action-button
+                v-bind="props"
+                action="import"
+                icon="mdi-file-delimited"
+                icon-only
+                size="x-small"
+                variant="text"
+                class="singles-search-action-btn"
+                :label="t('singlesImportCsvAction')"
+                :aria-label="t('singlesImportCsvAction')"
+                @click.stop="importSinglesPurchasesCsv"
+              ></app-action-button>
+            </template>
+          </v-tooltip>
+          <v-tooltip :text="t('singlesMarketRefreshAction')" location="top">
+            <template #activator="{ props }">
+              <v-btn
+                v-bind="props"
+                icon="mdi-refresh"
+                size="x-small"
+                variant="text"
+                class="singles-search-action-btn"
+                :loading="isSinglesMarketRefreshBusy"
+                :disabled="isSinglesMarketRefreshBusy || !showCatalogSuggestions || singlesPurchases.length === 0"
+                :title="t('singlesMarketRefreshAction')"
+                :aria-label="t('singlesMarketRefreshAction')"
+                @click.stop="refreshSinglesMarketPricesFromCatalog"
+              ></v-btn>
+            </template>
+          </v-tooltip>
+          <v-tooltip :text="showFullySoldSingles ? t('singlesHideSoldOutItems') : t('singlesShowSoldOutItems')" location="top">
+            <template #activator="{ props }">
+              <v-btn
+                v-bind="props"
+                :icon="showFullySoldSingles ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+                size="x-small"
+                variant="text"
+                class="singles-search-action-btn"
+                :color="showFullySoldSingles ? undefined : 'success'"
+                :title="t('singlesToggleSoldOutVisibility')"
+                :aria-label="t('singlesToggleSoldOutVisibility')"
+                @click.stop="toggleShowFullySoldSingles"
+              ></v-btn>
+            </template>
+          </v-tooltip>
+          <v-tooltip
+            v-if="$vuetify?.display?.mdAndUp"
+            :text="isDesktopSelectMode ? t('singlesExitSelectMode') : t('singlesSelectMultipleRows')"
+            location="top"
+          >
+            <template #activator="{ props }">
+              <v-btn
+                v-bind="props"
+                :icon="isDesktopSelectMode ? 'mdi-close-box-multiple-outline' : 'mdi-checkbox-multiple-marked-outline'"
+                size="x-small"
+                variant="text"
+                class="singles-search-action-btn"
+                :color="isDesktopSelectMode ? 'primary' : undefined"
+                :title="t('singlesToggleSelectMode')"
+                :aria-label="t('singlesToggleSelectMode')"
+                @click.stop="toggleDesktopSelectMode"
+              ></v-btn>
+            </template>
+          </v-tooltip>
+        </div>
 
         <div
           v-if="$vuetify?.display?.smAndDown && visibleSinglesPurchases.length > 0"
@@ -163,16 +156,10 @@
         v-if="$vuetify?.display?.smAndDown"
         class="singles-mobile-summary-panel app-summary-panel"
       >
-        <div class="singles-mobile-summary-panel__copy">
-          <div class="singles-mobile-summary-panel__title">{{ t('singlesPurchasingTitle') }}</div>
-          <div class="singles-mobile-summary-panel__body">
-            {{ visibleSinglesPurchases.length }} item{{ visibleSinglesPurchases.length === 1 ? '' : 's' }}
-          </div>
-        </div>
         <div class="singles-mobile-summary-panel__values">
           <div class="singles-mobile-summary-panel__value">
             <span>{{ t('singlesSummaryTotalCostLabel') }}</span>
-            <app-metric-value kind="money" tone="negative">
+            <app-metric-value kind="money" tone="neutral">
               ${{ fmtCurrency(singlesPurchaseTotalCost) }}
             </app-metric-value>
           </div>
@@ -376,7 +363,7 @@
               <td class="text-right text-body-2">
                 <app-metric-value
                   kind="money"
-                  tone="negative"
+                  tone="neutral"
                   cell
                   :secondary="entry.currency || currency"
                 >
@@ -477,11 +464,11 @@
                 </span>
                 <span class="singles-mobile-value-pair singles-mobile-value-pair--muted">
                   <span class="singles-mobile-value-label">{{ t('singlesMobileCostAbbrev') }}</span>
-                  <app-metric-value class="singles-mobile-value" kind="money" tone="negative">
+                  <app-metric-value class="singles-mobile-value" kind="money" tone="neutral">
                     ${{ fmtCurrency(Number(entry.cost) || 0) }}
                   </app-metric-value>
                   <span class="singles-mobile-value-label">{{ t('singlesMobileTotalCostAbbrev') }}</span>
-                  <app-metric-value class="singles-mobile-value" kind="money" tone="negative">
+                  <app-metric-value class="singles-mobile-value" kind="money" tone="neutral">
                     ${{ fmtCurrency((Number(entry.cost) || 0) * (Number(entry.quantity) || 0)) }}
                   </app-metric-value>
                   <span class="singles-mobile-value-currency">{{ entry.currency || currency }}</span>
@@ -523,7 +510,7 @@
           </span>
           <app-metric-value
             kind="money"
-            tone="negative"
+            tone="neutral"
             value-class="singles-summary-value app-dense-metric__value"
           >
             ${{ fmtCurrency(singlesPurchaseTotalCost) }}

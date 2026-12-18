@@ -10,8 +10,8 @@
   "orientation": "portrait",
   "categories": ["finance", "productivity", "utilities"],
   "prefer_related_applications": false,
-  "background_color": "#121212",
-  "theme_color": "#E63946",
+  "background_color": "#19171d",
+  "theme_color": "#242029",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -1,0 +1,58 @@
+@font-face {
+  font-family: Manrope;
+  src: url('./fonts/manrope-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --surface: #fffcf8;
+  --text: #29252e;
+  --muted: #665860;
+  --border: #ead8d1;
+  --accent: #b42655;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: clamp(1rem, 4vw, 3rem) 1rem;
+  font-family: Manrope, sans-serif;
+  line-height: 1.6;
+  background: #fff7ef;
+  color: var(--text);
+}
+.wrap {
+  max-width: 840px;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(41, 37, 46, 0.08);
+  overflow-wrap: anywhere;
+}
+h1 { margin: 0 0 0.75rem; font-size: clamp(1.7rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -0.04em; }
+h1::before { content: ''; display: block; width: 3rem; height: 0.3rem; margin-bottom: 1rem; border-radius: 1rem; background: linear-gradient(90deg, #e63946, #ff914d); }
+h2 { margin: 1.5rem 0 0.5rem; font-size: 1.1rem; }
+p, li { font-size: 0.98rem; }
+.small, .muted { color: var(--muted); font-size: 0.9rem; }
+a { color: var(--accent); }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+button { min-height: 44px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 0.6rem; padding: 0.6rem 1rem; font: inherit; cursor: pointer; }
+button.primary { border-color: #b02a35; background: #b02a35; color: white; }
+button.danger { border-color: #a1204c; background: #a1204c; color: white; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button:focus-visible, a:focus-visible { outline: 3px solid #ff914d; outline-offset: 3px; }
+pre { background: #29252e; color: #fff4ed; border-radius: 0.6rem; padding: 0.9rem; overflow: auto; min-height: 8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ok { color: #167453; }
+.warn { color: #75510b; }
+.err { color: #b42655; }
+@media (prefers-color-scheme: dark) {
+  :root { --surface: #29252e; --text: #fff4ed; --muted: #cfbdc7; --border: #473943; --accent: #ffad83; }
+  body { background: #19171d; }
+  .ok { color: #72dfba; }
+  .warn { color: #ffd166; }
+  .err { color: #f47b9d; }
+}

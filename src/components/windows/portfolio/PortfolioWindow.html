@@ -1,4 +1,40 @@
-                <app-toolbar-card card-class="mb-4 portfolio-filter-bar" content-class="py-2">
+              <section class="portfolio-sunset" aria-labelledby="portfolio-title">
+                <header class="portfolio-sunset__heading">
+                  <h1 id="portfolio-title">{{ portfolioCopy('shellNavPortfolioLabel', 'Portfolio') }}</h1>
+                </header>
+
+                <nav class="portfolio-section-nav" :aria-label="portfolioCopy('portfolioSectionNavigationLabel', 'Portfolio sections')">
+                  <v-btn-toggle
+                    :model-value="portfolioSection"
+                    mandatory
+                    density="compact"
+                    variant="text"
+                    class="portfolio-section-toggle"
+                    @update:model-value="setPortfolioSection"
+                  >
+                    <v-btn
+                      v-for="section in portfolioSectionItems()"
+                      :key="section.value"
+                      :value="section.value"
+                      :aria-current="portfolioSection === section.value ? 'page' : undefined"
+                      @keydown.enter.prevent="setPortfolioSection(section.value)"
+                    >
+                      {{ section.title }}
+                    </v-btn>
+                  </v-btn-toggle>
+                </nav>
+
+                <details class="portfolio-filters">
+                  <summary class="portfolio-filters__summary">
+                    <v-icon size="18" aria-hidden="true">mdi-tune-variant</v-icon>
+                    <span>{{ portfolioCopy('portfolioFiltersLabel', 'Filters') }}</span>
+                    <span
+                      v-if="portfolioLotTypeFilter !== 'both' || portfolioReceiptFilter !== 'all' || portfolioDashboardPreset !== 'all' || portfolioLotFilterIds.length > 0"
+                      class="portfolio-filters__active"
+                    >{{ portfolioCopy('portfolioFiltersActiveLabel', 'Active') }}</span>
+                    <v-icon class="portfolio-filters__chevron" size="16" aria-hidden="true">mdi-chevron-down</v-icon>
+                  </summary>
+                  <app-toolbar-card card-class="portfolio-filter-bar" content-class="py-2">
                   <app-form-layout compact :responsive="false" class="portfolio-filter-form">
                     <div class="portfolio-filter-toolbar">
                       <v-btn-toggle
@@ -171,94 +207,94 @@
                       </v-autocomplete>
                     </div>
                   </app-form-layout>
-                </app-toolbar-card>
+                  </app-toolbar-card>
+                </details>
 
-                <nav class="portfolio-section-nav" :aria-label="portfolioCopy('portfolioSectionNavigationLabel', 'Portfolio sections')">
-                  <v-btn-toggle
-                    :model-value="portfolioSection"
-                    mandatory
-                    density="compact"
-                    variant="text"
-                    class="portfolio-section-toggle"
-                    @update:model-value="setPortfolioSection"
-                  >
-                    <v-btn
-                      v-for="section in portfolioSectionItems()"
-                      :key="section.value"
-                      :value="section.value"
-                      :aria-current="portfolioSection === section.value ? 'page' : undefined"
-                      @keydown.enter.prevent="setPortfolioSection(section.value)"
+                <div v-if="portfolioSection === 'overview'" class="portfolio-investment-summary">
+                  <section class="portfolio-balance" :aria-label="portfolioCopy('portfolioPulseSummaryLabel', 'Portfolio summary')">
+                    <dl class="portfolio-balance__primary">
+                      <div class="portfolio-primary-kpi portfolio-primary-kpi--profit">
+                        <dt class="portfolio-primary-kpi__label">{{ portfolioCopy('portfolioRealizedProfitLabel', 'Realized profit') }}</dt>
+                        <dd>
+                          <app-metric-value
+                            class="portfolio-primary-kpi__value"
+                            kind="money"
+                            :tone="portfolioReceiptSummary.realizedProfit >= 0 ? 'positive' : 'negative'"
+                            :value="`$${fmtCurrency(portfolioReceiptSummary.realizedProfit)}`"
+                            secondary="CAD"
+                          ></app-metric-value>
+                        </dd>
+                      </div>
+                      <div class="portfolio-primary-kpi portfolio-primary-kpi--recover">
+                        <dt class="portfolio-primary-kpi__label">{{ portfolioCopy('portfolioCapitalToRecoverLabel', 'Capital to recover') }}</dt>
+                        <dd>
+                          <app-metric-value
+                            class="portfolio-primary-kpi__value"
+                            kind="money"
+                            tone="neutral"
+                            :value="`$${fmtCurrency(portfolioReceiptSummary.capitalToRecover)}`"
+                            secondary="CAD"
+                          ></app-metric-value>
+                        </dd>
+                      </div>
+                    </dl>
+                    <section v-if="hasPortfolioData" class="portfolio-balance__chart" aria-labelledby="portfolio-recovery-title">
+                      <h2 id="portfolio-recovery-title">{{ portfolioCopy('portfolioChartTrendSubtitle', 'Investment recovery over time') + ' (CAD)' }}</h2>
+                      <div class="app-responsive-chart__plot portfolio-balance__plot">
+                        <canvas
+                          ref="portfolioChartCanvas"
+                          role="img"
+                          :aria-label="portfolioCopy('portfolioChartTrendAriaLabel', 'Portfolio investment recovery chart over time.')"
+                        ></canvas>
+                      </div>
+                    </section>
+                    <dl class="portfolio-balance__secondary">
+                      <div class="portfolio-investment-total portfolio-net-revenue">
+                        <dt>{{ portfolioCopy('portfolioNetRevenueLabel', 'Net revenue') }}</dt>
+                        <dd>
+                          <app-metric-value kind="money" tone="neutral" :value="`$${fmtCurrency(portfolioTotals.totalRevenue)}`" secondary="CAD"></app-metric-value>
+                        </dd>
+                      </div>
+                      <div class="portfolio-investment-total">
+                        <dt>{{ portfolioCopy('portfolioTotalInvestmentLabel', 'Total investment') }}</dt>
+                        <dd>
+                          <app-metric-value kind="money" tone="neutral" :value="`$${fmtCurrency(portfolioTotals.totalCost)}`" secondary="CAD"></app-metric-value>
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+
+                  <div class="portfolio-stock">
+                    <div
+                      v-if="portfolioReceiptSummary.received.totalCost > 0 || portfolioReceiptSummary.awaiting.totalCost > 0"
+                      class="portfolio-stock__allocation"
+                      aria-hidden="true"
                     >
-                      {{ section.title }}
-                    </v-btn>
-                  </v-btn-toggle>
-                </nav>
-
-                <v-row v-if="portfolioSection === 'overview'" class="portfolio-investment-summary mt-3">
-                  <v-col cols="6">
-                    <app-section-card card-class="portfolio-section-card portfolio-primary-kpi">
-                      <div class="portfolio-primary-kpi__label">{{ portfolioCopy('portfolioRealizedProfitLabel', 'Realized profit') }}</div>
-                      <app-metric-value
-                        class="portfolio-primary-kpi__value"
-                        kind="money"
-                        :tone="portfolioReceiptSummary.realizedProfit >= 0 ? 'positive' : 'negative'"
-                        :value="`$${fmtCurrency(portfolioReceiptSummary.realizedProfit)}`"
-                        secondary="CAD"
-                      ></app-metric-value>
-                    </app-section-card>
-                  </v-col>
-                  <v-col cols="6">
-                    <app-section-card card-class="portfolio-section-card portfolio-primary-kpi">
-                      <div class="portfolio-primary-kpi__label">{{ portfolioCopy('portfolioCapitalToRecoverLabel', 'Capital to recover') }}</div>
-                      <app-metric-value
-                        class="portfolio-primary-kpi__value"
-                        kind="money"
-                        tone="neutral"
-                        :value="`$${fmtCurrency(portfolioReceiptSummary.capitalToRecover)}`"
-                        secondary="CAD"
-                      ></app-metric-value>
-                    </app-section-card>
-                  </v-col>
-                  <v-col cols="12" md="6">
-                    <app-section-card card-class="portfolio-section-card portfolio-stock-block">
+                      <span :style="{ flexGrow: Math.max(0, portfolioReceiptSummary.received.totalCost) * 100 }"></span>
+                      <span :style="{ flexGrow: Math.max(0, portfolioReceiptSummary.awaiting.totalCost) * 100 }"></span>
+                    </div>
+                    <section class="portfolio-stock-block">
                       <div class="portfolio-stock-block__head">
-                        <v-icon size="18">mdi-package-variant-closed-check</v-icon>
+                        <v-icon size="20" aria-hidden="true">mdi-package-variant-closed-check</v-icon>
                         <h2>{{ portfolioCopy('portfolioReceivedStockTitle', 'Stock received') }}</h2>
                       </div>
-                      <div class="portfolio-stock-block__meta">{{ portfolioReceiptSummary.received.lotCount }} {{ portfolioCopy('portfolioLotCountLabel', 'lots') }}</div>
-                      <app-metric-value kind="money" tone="neutral">${{ fmtCurrency(portfolioReceiptSummary.received.totalCost) }} CAD</app-metric-value>
-                    </app-section-card>
-                  </v-col>
-                  <v-col cols="12" md="6">
-                    <app-section-card card-class="portfolio-section-card portfolio-stock-block portfolio-stock-block--awaiting">
+                      <div class="portfolio-stock-block__meta">{{ portfolioReceiptSummary.received.lotCount }} {{ portfolioCopy(portfolioReceiptSummary.received.lotCount === 1 ? 'portfolioLotCountLabel' : 'portfolioLotCountPluralLabel', portfolioReceiptSummary.received.lotCount === 1 ? 'lot' : 'lots') }}</div>
+                      <app-metric-value class="portfolio-stock-block__value" kind="money" tone="neutral" :value="`$${fmtCurrency(portfolioReceiptSummary.received.totalCost)}`" secondary="CAD"></app-metric-value>
+                    </section>
+                    <section class="portfolio-stock-block portfolio-stock-block--awaiting">
                       <div class="portfolio-stock-block__head">
-                        <v-icon size="18">mdi-truck-clock-outline</v-icon>
+                        <v-icon size="20" aria-hidden="true">mdi-truck-delivery-outline</v-icon>
                         <h2>{{ portfolioCopy('portfolioPreordersTitle', 'Preorders') }}</h2>
                       </div>
                       <div class="portfolio-stock-block__meta">
-                        {{ portfolioReceiptSummary.awaiting.lotCount }} {{ portfolioCopy('portfolioLotCountLabel', 'lots') }}
+                        {{ portfolioReceiptSummary.awaiting.lotCount }} {{ portfolioCopy(portfolioReceiptSummary.awaiting.lotCount === 1 ? 'portfolioLotCountLabel' : 'portfolioLotCountPluralLabel', portfolioReceiptSummary.awaiting.lotCount === 1 ? 'lot' : 'lots') }}
                         <span v-if="portfolioReceiptSummary.nextExpectedReceiptDate">· {{ portfolioCopy('portfolioNextReceiptLabel', 'Next expected') }} {{ formatDate(portfolioReceiptSummary.nextExpectedReceiptDate) }}</span>
                         <span v-else-if="portfolioReceiptSummary.awaiting.lotCount > 0">· {{ portfolioCopy('portfolioReceiptToConfirmLabel', 'Receipt to confirm') }}</span>
                       </div>
-                      <app-metric-value kind="money" tone="neutral">${{ fmtCurrency(portfolioReceiptSummary.awaiting.totalCost) }} CAD</app-metric-value>
-                    </app-section-card>
-                  </v-col>
-                  <v-col cols="12">
-                    <div class="portfolio-investment-total portfolio-net-revenue">
-                      <span>{{ portfolioCopy('portfolioNetRevenueLabel', 'Net revenue') }}</span>
-                      <app-metric-value kind="money" tone="neutral" :value="`$${fmtCurrency(portfolioTotals.totalRevenue)}`" secondary="CAD"></app-metric-value>
-                    </div>
-                    <div class="portfolio-investment-total">
-                      <span>{{ portfolioCopy('portfolioTotalInvestmentLabel', 'Total investment') }}</span>
-                      <app-metric-value
-                        kind="money"
-                        tone="neutral"
-                        :value="`$${fmtCurrency(portfolioTotals.totalCost)}`"
-                        secondary="CAD"
-                      ></app-metric-value>
-                    </div>
-                  </v-col>
-                </v-row>
+                      <app-metric-value class="portfolio-stock-block__value" kind="money" tone="neutral" :value="`$${fmtCurrency(portfolioReceiptSummary.awaiting.totalCost)}`" secondary="CAD"></app-metric-value>
+                    </section>
+                  </div>
+                </div>
 
                 <div v-if="portfolioSection === 'analytics'" class="portfolio-analysis-section">
                   <div class="portfolio-analysis-toolbar">
@@ -301,7 +337,7 @@
                             </div>
                           </div>
                         </div>
-                        <div class="app-responsive-chart__plot" :style="portfolioChartView === 'margin' ? { minHeight: `${Math.max(260, portfolioChartLegendModel().categories.length * 24 + 24)}px` } : undefined">
+                        <div class="app-responsive-chart__plot" :class="{ 'portfolio-chart-breakdown': portfolioChartView === 'breakdown' }" :style="portfolioChartView === 'margin' ? { minHeight: `${Math.max(260, portfolioChartLegendModel().categories.length * 24 + 24)}px` } : undefined">
                           <app-empty-state
                             v-if="!hasPortfolioData"
                             :title="portfolioCopy('portfolioChartEmptyTitle', 'No portfolio data yet')"
@@ -653,6 +689,8 @@
                     </portfolio-performance-sheet>
                   </v-col>
                 </v-row>
+
+              </section>
 
                 <buyer-quick-view-host
                   v-model="buyerQuickViewOpen"

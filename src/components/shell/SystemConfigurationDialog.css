@@ -132,3 +132,19 @@
     padding: 0.78rem;
   }
 }
+
+.config-system-dialog__title > div,
+.config-system-section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-system-section {
+  border-color: var(--app-border);
+  background: var(--app-surface-solid);
+}
+
+.config-system-dialog .pill-toggle {
+  flex-wrap: wrap;
+  height: auto !important;
+}

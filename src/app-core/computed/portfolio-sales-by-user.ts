@@ -17,17 +17,7 @@ import type {
 } from "../../types/app.ts";
 import { getLotType } from "../shared/lot-types.ts";
 import { normalizePortfolioSalesByUserPeriod } from "../shared/portfolio-sales-period.ts";
-
-const PORTFOLIO_SALES_BY_USER_SERIES_COLORS = [
-  "#F7B500",
-  "#34C759",
-  "#5AC8FA",
-  "#AF52DE",
-  "#FF9500",
-  "#00C7BE",
-  "#FF3B30",
-  "#7C5E2B"
-] as const;
+import { chartPalette } from "../shared/chart-palette.ts";
 
 export type PortfolioSalesByUserMetric = "revenue" | "profit" | "count";
 
@@ -219,6 +209,7 @@ export function buildPortfolioSalesByUserChartData(params: {
   scopeType: WorkspaceScopeType;
   workspaceMembers: WorkspaceMember[];
   metric: PortfolioSalesByUserMetric;
+  lightMode?: boolean;
   grouping?: "total" | "person";
   period?: PortfolioSalesByUserPeriod;
   todayDate: string;
@@ -227,6 +218,7 @@ export function buildPortfolioSalesByUserChartData(params: {
   const selectedLotIdSet = new Set(params.selectedLotIds);
   const weeks = buildWeekBucketsWithLocale(params.todayDate, params.preferredLanguage || "", params.period, params.lots, params.salesByLotId, selectedLotIdSet);
   const weekIndexByKey = new Map(weeks.map((week, index) => [week.key, index] as const));
+  const palette = chartPalette(params.lightMode).categories;
   const seriesMap = new Map<string, { label: string; values: number[] }>();
 
   for (const lot of params.lots) {
@@ -288,7 +280,7 @@ export function buildPortfolioSalesByUserChartData(params: {
         label: value.label,
         values: value.values,
         total: value.values.reduce((sum, current) => sum + current, 0),
-        color: PORTFOLIO_SALES_BY_USER_SERIES_COLORS[index % PORTFOLIO_SALES_BY_USER_SERIES_COLORS.length]
+        color: palette[index % palette.length]
       }))
       .filter((series) => hasAnyNonZeroValue(series.values))
       .sort((left, right) => (

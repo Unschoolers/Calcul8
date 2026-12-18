@@ -432,3 +432,10 @@ test("session catalog preserves English copy and defaults to English", () => {
   assert.equal(translateAppMessage("en", "wheelItemNoLongerAvailableInLot", { item: "Card", lot: "Lot A" }), "Card is no longer available in Lot A.");
   assert.equal(translateAppMessage("en", "wheelItemNeedsStock", { item: "Card", needed: 2, neededSuffix: "s", remaining: 1, lot: "Lot A" }), "Card needs 2 items, but only 1 remain in Lot A.");
 });
+
+test("forecast and singles conversion copy is localized in both languages", () => {
+  assert.equal(translateAppMessage("en", "configSinglesConversionSummary", { currency: "CAD", amount: "10.00" }), "Converted purchase costs to CAD. ≈ $10.00 CAD total");
+  assert.equal(translateAppMessage("fr-CA", "configSinglesConversionSummary", { currency: "CAD", amount: "10,00" }), "Coûts d’achat convertis en CAD. Total : ≈ 10,00 $ CAD");
+  assert.equal(translateAppMessage("fr-CA", "salesForecastSuggested"), "Prix suggéré par item");
+  assert.equal(translateAppMessage("fr-CA", "salesForecastUnitbox"), "boîte");
+});

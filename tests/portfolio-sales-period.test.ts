@@ -78,6 +78,9 @@ describe("Portfolio sales periods", () => {
     const byPerson = buildPortfolioSalesByUserChartData({ ...common, grouping: "person" });
     const total = buildPortfolioSalesByUserChartData({ ...common, grouping: "total" });
 
+    const inLightMode = buildPortfolioSalesByUserChartData({ ...common, grouping: "person", lightMode: true });
+    expect(inLightMode.series.map(row => row.color)).not.toEqual(byPerson.series.map(row => row.color));
+    expect(inLightMode.series.map(row => row.values)).toEqual(byPerson.series.map(row => row.values));
     expect(byPerson.weeks[0]?.key).toBe("2022-12-26");
     expect(total.weeks).toEqual(byPerson.weeks);
     expect(total.series).toHaveLength(1);

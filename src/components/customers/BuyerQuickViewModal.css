@@ -1,9 +1,9 @@
 .buyer-quick-view-dialog .app-dialog-card {
   color: rgb(var(--v-theme-on-surface));
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.16);
+  border: 1px solid var(--app-border);
   background:
     linear-gradient(135deg, rgba(var(--v-theme-primary), 0.08), transparent 42%),
-    rgb(var(--v-theme-surface));
+    var(--app-surface-solid);
 }
 
 .buyer-quick-view-title {
@@ -68,6 +68,7 @@
 .buyer-quick-view-profile__actions {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -156,9 +157,7 @@
 
 .buyer-quick-view-lot-cell--name > span:first-child {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .buyer-quick-view-current-badge {

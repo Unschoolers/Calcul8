@@ -13,7 +13,7 @@
   inset: 0 0 auto 0;
   height: 3px;
   clip-path: inset(0 round var(--app-radius-card) var(--app-radius-card) 0 0);
-  background: linear-gradient(90deg, rgba(var(--v-theme-secondary), 0.95), rgba(var(--v-theme-secondary), 0.22));
+  background: var(--app-heading-marker);
 }
 
 .live-singles-title-bar {
@@ -21,12 +21,12 @@
   padding: 1rem 1.15rem 0.35rem;
   background: transparent !important;
   border-bottom: 0 !important;
-  color: rgba(var(--v-theme-secondary), 0.96) !important;
-  font-size: var(--app-font-size-body-sm) !important;
+  color: var(--app-text) !important;
+  font-size: var(--app-font-size-title-sm) !important;
   font-weight: var(--app-font-weight-emphasis);
   line-height: 1.2;
-  letter-spacing: var(--app-letter-spacing-section);
-  text-transform: uppercase;
+  letter-spacing: -0.015em;
+  white-space: normal;
 }
 
 .live-singles-title-group {
@@ -172,8 +172,8 @@
 }
 
 .live-singles-list-item {
-  border: var(--app-stroke-hairline) solid var(--app-stroke-subtle) !important;
-  background: rgba(var(--v-theme-on-surface), 0.015);
+  border: var(--app-stroke-hairline) solid var(--app-border) !important;
+  background: var(--app-surface-solid);
 }
 
 .live-singles-item-layout {
@@ -389,10 +389,10 @@
 }
 
 .live-singles-mini-step-btn {
-  width: 32px;
-  height: 32px;
-  min-width: 32px !important;
-  min-height: 32px !important;
+  width: 44px;
+  height: 44px;
+  min-width: 44px !important;
+  min-height: 44px !important;
   padding: 0 !important;
   border-radius: 999px !important;
 }
@@ -444,7 +444,7 @@
 }
 
 .live-singles-convert-btn {
-  min-height: 38px !important;
+  min-height: 44px !important;
   font-weight: var(--app-font-weight-strong) !important;
   letter-spacing: 0.01em;
 }
@@ -452,10 +452,10 @@
 .live-singles-remove-btn {
   margin-inline-start: auto;
   border-radius: 999px !important;
-  width: 30px;
-  height: 30px;
-  min-width: 30px !important;
-  min-height: 30px !important;
+  width: 44px;
+  height: 44px;
+  min-width: 44px !important;
+  min-height: 44px !important;
   padding: 0 !important;
 }
 
@@ -526,7 +526,7 @@
     row-gap: 2px;
   }
 
-  .live-singles-panel > .v-card-text {
+  .live-singles-panel > .v-card-text:has(.live-singles-list, .live-singles-bundle-card) {
     padding-bottom: calc(var(--app-live-singles-mobile-content-clearance) + var(--app-safe-area-bottom)) !important;
   }
 
@@ -584,10 +584,10 @@
   }
 
   .live-singles-step-btn {
-    width: 38px;
-    height: 38px;
-    min-width: 38px !important;
-    min-height: 38px !important;
+    width: 44px;
+    height: 44px;
+    min-width: 44px !important;
+    min-height: 44px !important;
   }
 
   .live-singles-price-block .text-h6 {

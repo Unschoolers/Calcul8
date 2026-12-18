@@ -256,5 +256,6 @@
   "configShopifyKeepEditing": "Keep editing",
   "configShopifyDiscard": "Discard changes",
   "configShopifyBack": "Back",
-  "configShopifyImagePermissionRequired": "Reconnect Shopify to allow product image uploads. Your inventory image is already saved."
+  "configShopifyImagePermissionRequired": "Reconnect Shopify to allow product image uploads. Your inventory image is already saved.",
+  "configSinglesConversionSummary": "Converted purchase costs to {{currency}}. ≈ ${{amount}} {{currency}} total"
 }

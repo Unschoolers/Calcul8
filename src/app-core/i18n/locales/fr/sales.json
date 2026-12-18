@@ -1,4 +1,11 @@
 {
+  "salesChartRevenueLabel": "Revenus des ventes",
+  "salesChartProfitLabel": "Profit réalisé",
+  "salesChartSaleFallback": "Vente",
+  "salesChartSoldItems": "Articles vendus : {{count}}",
+  "salesChartRemainingItems": "Articles restants : {{count}}",
+  "salesChartSoldNet": "Vendu (net) : ${{amount}} | {{count}} articles",
+  "salesChartUnsoldNet": "Invendu (net estimé) : ${{amount}} | {{count}} articles",
   "saleEditorAddTitle": "Ajouter une vente",
   "saleEditorAddAction": "Ajouter la vente",
   "saleEditorAddItemAction": "Ajouter un item",
@@ -155,7 +162,8 @@
   "salesNoSalesTitle": "Aucune vente pour le moment",
   "salesProfitLabel": "Profit",
   "salesProfitVsCostLabel": "vs Coût",
-  "salesProfitVsLabel": "vs",
+  "salesProfitVsMarketLabel": "vs Marché",
+  "salesProfitVsMixedLabel": "vs Mixte",
   "salesSaleTypeBoxLabel": "boîte",
   "salesSaleTypeBoxesLabel": "boîtes",
   "salesSaleTypeItemLabel": "item",
@@ -221,5 +229,12 @@
   "salesNoticeWheelSaleRecorded": "Vente de roue enregistrée",
   "salesNoticeWheelSaleFailed": "Impossible d’enregistrer la vente de roue",
   "salesNoticeWheelConfigDamaged": "La configuration locale de la roue est endommagée. Une récupération depuis le cloud sera tentée.",
-  "salesNoticeWheelStorageWriteFailed": "Impossible d’enregistrer la configuration de la roue. L’espace de stockage est peut-être plein."
+  "salesNoticeWheelStorageWriteFailed": "Impossible d’enregistrer la configuration de la roue. L’espace de stockage est peut-être plein.",
+  "salesForecastSuggested": "Prix suggéré par item",
+  "salesForecastItemPrice": "Prix en direct par item",
+  "salesForecastBoxPrice": "Prix en direct par boîte",
+  "salesForecastRtyhPrice": "Prix en direct RTYH",
+  "salesForecastUnititem": "item",
+  "salesForecastUnitbox": "boîte",
+  "salesForecastUnitspot": "place"
 }
