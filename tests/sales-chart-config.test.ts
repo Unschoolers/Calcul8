@@ -158,7 +158,7 @@ test("buildSalesPieChartConfig uses card inventory labels for singles lots", () 
   assert.equal(config.options?.plugins?.legend?.position, "bottom");
 });
 
-test("buildPortfolioBreakdownChartConfig uses right-side legend for compact mode", () => {
+test("buildPortfolioBreakdownChartConfig uses compact bottom legend and Sunset colors", () => {
   const config = buildPortfolioBreakdownChartConfig({
     rows: [makePerformance()],
     compactLegend: true,
@@ -172,8 +172,8 @@ test("buildPortfolioBreakdownChartConfig uses right-side legend for compact mode
   assert.equal(config?.options?.aspectRatio, 2);
   assert.equal(config?.data.labels?.[0], "Lot 1");
   const backgroundColor = config?.data.datasets[0]?.backgroundColor as readonly string[] | undefined;
-  assert.equal(backgroundColor?.[0], "#D7A300");
-  assert.equal(config?.data.datasets[0]?.borderColor, "rgba(247, 181, 0, 0.9)");
+  assert.equal(backgroundColor?.[0], "#FF914D");
+  assert.equal(config?.data.datasets[0]?.borderColor, "#29252E");
 });
 
 test("buildPortfolioMarginChartConfig creates a sorted horizontal bar chart and keeps unsold lots at 0%", () => {
@@ -379,6 +379,21 @@ test("buildPortfolioHistoryChartConfig creates a trend config with target datase
   assert.equal(tick?.(-0.0000004, 0, [{ value: -0.0000004 }, { value: 0 }]), "$0");
 });
 
+test("portfolio overview plots the actual recovery data without the hidden target legend", () => {
+  const params: Parameters<typeof buildPortfolioHistoryChartConfig>[0] = {
+    portfolioChartView: "trend", filteredLots: [makeLot()], allLotPerformance: [makePerformance()],
+    salesByLotId: new Map([[1700000000000, [makeSale({ quantity: 2, packsCount: 2, price: 12 })]]]),
+    formatCurrency, formatDate, todayDate: "2026-02-22"
+  };
+  const analytics = buildPortfolioHistoryChartConfig(params)!;
+  const overview = buildPortfolioHistoryChartConfig({ ...params, overviewMode: true })!;
+  assert.deepEqual(overview.data.labels, analytics.data.labels);
+  assert.deepEqual(overview.data.datasets.map(dataset => dataset.data), analytics.data.datasets.map(dataset => dataset.data));
+  assert.equal(overview.options?.plugins?.legend?.display, false);
+  assert.equal(analytics.options?.plugins?.legend?.display, true);
+  assert.equal(overview.data.datasets[1]?.hidden, true);
+});
+
 test("buildPortfolioHistoryChartConfig uses stored net revenue so the final point matches portfolio totals", () => {
   const config = buildPortfolioHistoryChartConfig({
     portfolioChartView: "trend",
@@ -432,6 +447,7 @@ test("buildPortfolioHistoryChartConfig uses compact mobile labels and legend set
   assert.equal(config?.options?.scales?.x?.ticks?.callback, undefined);
   assert.equal(config?.options?.scales?.x?.ticks?.maxTicksLimit, 4);
   assert.equal(config?.data.datasets[0]?.pointHoverRadius, 6);
+  assert.equal(config?.data.datasets[0]?.tension, 0);
   assert.equal(config?.data.datasets[0]?.pointHitRadius, 16);
   assert.equal(config?.options?.interaction?.intersect, false);
 });
@@ -582,4 +598,19 @@ test("portfolio sales by user profit ticks keep near-zero values precise without
   assert.equal(tick?.(1.2, 3, twoRange), "$1.2 CAD");
   assert.equal(tick?.(-0.0000004, 0, [{ value: -0.0000004 }, { value: 0 }]), "$0 CAD");
   assert.equal(tick?.(12, 1, [{ value: 0 }, { value: 12 }]), "$12 CAD");
+});
+
+test("portfolio margin style distinguishes losses and profits in each theme without changing geometry", () => {
+  const rows = [
+    makePerformance({ lotId: 1, salesCount: 1, realizedMarginPercent: 12 }),
+    makePerformance({ lotId: 2, salesCount: 1, realizedMarginPercent: -500 })
+  ];
+  const dark = buildPortfolioMarginChartConfig({ rows, compactMode: true, formatCurrency });
+  const light = buildPortfolioMarginChartConfig({ rows, compactMode: true, formatCurrency, lightMode: true });
+
+  assert.deepEqual(dark?.data.datasets[0]?.backgroundColor, ["#72DFBA", "#F47B9D"]);
+  assert.deepEqual(light?.data.datasets[0]?.backgroundColor, ["#167453", "#B42655"]);
+  assert.deepEqual(dark?.data.datasets[0]?.data, light?.data.datasets[0]?.data);
+  assert.equal(dark?.options?.plugins?.tooltip?.bodyColor, "#FFF2E3");
+  assert.equal(light?.options?.plugins?.tooltip?.bodyColor, "#342634");
 });

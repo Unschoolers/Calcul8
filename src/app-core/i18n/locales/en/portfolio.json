@@ -1,4 +1,6 @@
 {
+  "portfolioFiltersLabel": "Filters",
+  "portfolioFiltersActiveLabel": "Active",
   "portfolioChartBreakdownAriaLabel": "Portfolio revenue breakdown chart by lot.",
   "portfolioChartBreakdownSubtitle": "Revenue by lot",
   "portfolioChartEmptyBody": "Create a lot and record sales to see your trends here.",
@@ -57,6 +59,7 @@
   "portfolioPulseTitle": "Portfolio pulse",
   "portfolioPulseWinnerActionVerb": "Protect",
   "portfolioLotCountLabel": "lot",
+  "portfolioLotCountPluralLabel": "lots",
   "portfolioDashboardPresetActiveDescription": "Lots with sales and inventory left.",
   "portfolioDashboardPresetActiveLabel": "Active sellers",
   "portfolioDashboardPresetAllDescription": "Every lot in the selected type.",

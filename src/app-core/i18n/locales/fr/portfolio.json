@@ -1,4 +1,6 @@
 {
+  "portfolioFiltersLabel": "Filtres",
+  "portfolioFiltersActiveLabel": "Actifs",
   "portfolioChartBreakdownAriaLabel": "Graphique de répartition des revenus du portefeuille par lot.",
   "portfolioChartBreakdownSubtitle": "Revenus par lot",
   "portfolioChartEmptyBody": "Créez un lot et enregistrez des ventes pour voir vos tendances ici.",
@@ -57,6 +59,7 @@
   "portfolioPulseTitle": "Pouls du portefeuille",
   "portfolioPulseWinnerActionVerb": "Protéger",
   "portfolioLotCountLabel": "lot",
+  "portfolioLotCountPluralLabel": "lots",
   "portfolioDashboardPresetActiveDescription": "Lots avec des ventes et de l'inventaire restant.",
   "portfolioDashboardPresetActiveLabel": "Ventes actives",
   "portfolioDashboardPresetAllDescription": "Tous les lots du type sélectionné.",

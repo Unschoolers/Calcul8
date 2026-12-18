@@ -146,6 +146,7 @@ export interface AppWatchObject {
   isAuthSessionResolving(this: AuthWatchContext, resolving: boolean): void;
   currentLotId(this: CurrentLotWatchContext, newVal: number | null): void;
   chartView(this: SalesChartRefreshContext): void;
+  isDark(this: PortfolioWatchContext): void;
   portfolioChartView(this: PortfolioWatchContext): void;
   portfolioSection(this: PortfolioWatchContext): void;
   portfolioReceiptFilter(this: PortfolioWatchContext): void;

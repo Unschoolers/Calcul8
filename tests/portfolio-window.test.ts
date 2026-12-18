@@ -462,9 +462,12 @@ test("PortfolioWindow pairs primary KPIs on phones and stacks stock blocks until
   const template = readFileSync("src/components/windows/portfolio/PortfolioWindow.html", "utf8");
   const css = readFileSync("src/components/windows/portfolio/PortfolioWindow.css", "utf8");
 
-  assert.equal((template.match(/<v-col cols="6">/g) ?? []).length, 2);
-  assert.equal((template.match(/<v-col cols="12" md="6">/g) ?? []).length, 2);
-  assert.match(css, /@media \(max-width: 359px\)[\s\S]*portfolio-investment-summary > \.v-col[\s\S]*flex: 0 0 100%/);
+  const sunsetCss = readFileSync("src/components/windows/portfolio/PortfolioSunset.css", "utf8");
+
+  assert.match(template, /class="portfolio-balance__primary"[\s\S]*portfolio-primary-kpi--profit[\s\S]*portfolio-primary-kpi--recover/);
+  assert.match(sunsetCss, /\.portfolio-balance__primary,[\s\S]*grid-template-columns: repeat\(2,/);
+  assert.match(sunsetCss, /@media \(min-width: 720px\)\s*\{\s*\.portfolio-stock\s*\{\s*grid-template-columns: repeat\(2,/);
+  assert.match(template, /<nav class="portfolio-section-nav"[\s\S]*<details class="portfolio-filters">\s*<summary/);
   assert.match(css, /\.portfolio-section-toggle \.v-btn\s*{[^}]*min-height:\s*44px/);
   assert.match(css, /\.portfolio-primary-kpi__value \.app-financial-value__amount\s*{[^}]*overflow:\s*visible[^}]*text-overflow:\s*clip/);
   assert.match(template, /portfolioTotals\.totalCost/);

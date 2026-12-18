@@ -1,4 +1,7 @@
 import "./PortfolioWindow.css";
+import "./PortfolioSunset.css";
+import "./PortfolioChartSunset.css";
+import "./PortfolioDetailsSunset.css";
 import AppActionButton from "../../ui/AppActionButton.vue";
 import AppDialogShell from "../../ui/AppDialogShell.vue";
 import AppEmptyState from "../../ui/AppEmptyState.vue";

@@ -190,6 +190,7 @@ export function initPortfolioCharts(context: PortfolioChartContext): void {
       if (existing) safeDestroyChart(existing);
       const ctx = chartCanvas.getContext("2d");
       if (ctx) {
+        const lightMode = Boolean(chartCanvas.closest?.(".v-theme--unionArenaLight"));
         const view = section === "overview" ? "trend" : context.portfolioChartView;
         let config:
           | ReturnType<typeof buildPortfolioBreakdownChartConfig>
@@ -197,16 +198,16 @@ export function initPortfolioCharts(context: PortfolioChartContext): void {
           | ReturnType<typeof buildPortfolioHistoryChartConfig>
           | null = null;
         if (view === "breakdown") {
-          config = buildPortfolioBreakdownChartConfig({ rows: context.allLotPerformance, compactLegend: isSmallDisplay(context), formatCurrency: (value, decimals) => context.formatCurrency(value, decimals) });
+          config = buildPortfolioBreakdownChartConfig({ rows: context.allLotPerformance, lightMode, compactLegend: isSmallDisplay(context), formatCurrency: (value, decimals) => context.formatCurrency(value, decimals) });
         } else if (view === "margin") {
-          config = buildPortfolioMarginChartConfig({ rows: context.allLotPerformance, compactMode: isSmallDisplay(context), formatCurrency: (value, decimals) => context.formatCurrency(value, decimals), preferredLanguage: context.preferredLanguage });
+          config = buildPortfolioMarginChartConfig({ rows: context.allLotPerformance, lightMode, compactMode: isSmallDisplay(context), formatCurrency: (value, decimals) => context.formatCurrency(value, decimals), preferredLanguage: context.preferredLanguage });
         } else if (view === "trend" || view === "sellthrough") {
           const selectedIds = context.portfolioSelectedLotIds;
           const selectedLotIdSet = new Set(selectedIds);
           const filteredLots = context.lots.filter((lot) => selectedLotIdSet.has(lot.id));
           const salesByLotId = getPortfolioSalesByLotId(context, filteredLots.map((lot) => lot.id));
           config = buildPortfolioHistoryChartConfig({
-            portfolioChartView: view, filteredLots, allLotPerformance: context.allLotPerformance, salesByLotId,
+            portfolioChartView: view, lightMode, overviewMode: section === "overview", filteredLots, allLotPerformance: context.allLotPerformance, salesByLotId,
             formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
             formatDate: (value) => context.formatDate(value),
             formatCompactDate: (value) => formatCompactChartDate(value, context.preferredLanguage),
@@ -227,6 +228,7 @@ export function initPortfolioCharts(context: PortfolioChartContext): void {
     if (!ctx) return;
     const config = buildPortfolioSalesByUserChartConfig({
       chartData: context.portfolioSalesByUserChartData,
+      lightMode: Boolean(canvas.closest?.(".v-theme--unionArenaLight")),
       metric: context.portfolioSalesByUserMetric,
       compactMode: isSmallDisplay(context),
       formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),

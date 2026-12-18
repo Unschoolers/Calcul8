@@ -1,3 +1,4 @@
+import { buildPortfolioChartStyle } from "./portfolio-chart-style.ts";
 import type {
   ChartConfiguration,
   TooltipItem
@@ -44,37 +45,13 @@ function buildLinearTrend(values: number[]): number[] {
   return Array.from(values.keys(), index => intercept + (slope * index));
 }
 
-function interpolatePortfolioTrendColor(value: number, minValue: number): string {
-  if (value >= 0) return "hsl(142 63% 48%)";
-  const negativeFloor = Math.min(minValue, -1);
-  const normalized = Math.max(0, Math.min(1, 1 - (Math.abs(value) / Math.abs(negativeFloor))));
-  const hue = 6 + (normalized * 42);
-  return `hsl(${hue.toFixed(0)} 85% 56%)`;
-}
-
-function buildPortfolioTrendPointColors(values: number[]): string[] {
-  const minValue = values.reduce((min, value) => Math.min(min, value), 0);
-  return values.map((value) => interpolatePortfolioTrendColor(value, minValue));
-}
-
-function buildPortfolioDateAxis(
-  compactMode: boolean | undefined,
-  opts: { offset?: boolean } = {}
-) {
+function buildPortfolioDateAxis(compactMode: boolean | undefined, offset: boolean, style: ReturnType<typeof buildPortfolioChartStyle>) {
   return {
     type: "category" as const,
-    offset: Boolean(opts.offset),
+    offset,
     grid: { display: false },
-    ticks: buildCategoryTicks(compactMode)
-  };
-}
-
-function buildSellThroughDateAxis(compactMode: boolean | undefined) {
-  return {
-    type: "category" as const,
-    offset: true,
-    grid: { display: false },
-    ticks: buildCategoryTicks(compactMode)
+    border: style.axisBorder,
+    ticks: { ...buildCategoryTicks(compactMode), maxTicksLimit: compactMode ? 4 : 8, ...style.ticks }
   };
 }
 
@@ -99,9 +76,12 @@ export function buildPortfolioHistoryChartConfig(params: {
   formatDate: FormatDate;
   formatCompactDate?: FormatDate;
   compactMode?: boolean;
+  lightMode?: boolean;
+  overviewMode?: boolean;
   todayDate?: string;
   preferredLanguage?: string;
 }): ChartConfiguration<"line", number[], string> | ChartConfiguration<"bar", number[], string> | null {
+  const style = buildPortfolioChartStyle(params.lightMode, params.compactMode);
   const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
   const lotById = new Map(params.filteredLots.map((lot) => [lot.id, lot]));
   const performanceByLotId = new Map(params.allLotPerformance.map((row) => [row.lotId, row]));
@@ -184,10 +164,11 @@ export function buildPortfolioHistoryChartConfig(params: {
         datasets: [
           {
             type: "bar",
+            order: 1,
             label: t("portfolioHistorySellThroughDatasetLabel"),
             data: values,
-            backgroundColor: "rgba(247, 181, 0, 0.35)",
-            borderColor: "#F7B500",
+            backgroundColor: `${style.colors.orange}99`,
+            borderColor: style.colors.orange,
             borderWidth: 1.5,
             borderRadius: 4,
             clip: 8,
@@ -197,15 +178,16 @@ export function buildPortfolioHistoryChartConfig(params: {
           },
           {
             type: "line",
+            order: 0,
             label: t("portfolioHistoryTrendDatasetLabel"),
             data: trendValues,
-            borderColor: "rgba(247, 181, 0, 0.9)",
+            borderColor: style.colors.gold,
             backgroundColor: "transparent",
             borderWidth: 2,
             borderDash: [5, 4],
             pointRadius: 0,
             pointHoverRadius: 0,
-            tension: 0.2,
+            tension: 0,
             fill: false
           }
         ]
@@ -223,6 +205,7 @@ export function buildPortfolioHistoryChartConfig(params: {
         plugins: {
           legend: { display: false },
           tooltip: {
+            ...style.tooltip,
             callbacks: {
               label: (context: TooltipItem<"bar">) => {
                 const value = Number(context.parsed?.y || 0);
@@ -236,12 +219,15 @@ export function buildPortfolioHistoryChartConfig(params: {
         },
         scales: {
           x: {
-            ...buildSellThroughDateAxis(params.compactMode)
+            ...buildPortfolioDateAxis(params.compactMode, true, style)
           },
           y: {
+            border: style.axisBorder,
+            grid: style.grid,
             min: 0,
             max: yMax,
             ticks: {
+              ...style.ticks,
               callback: buildCurrencyTickCallback(params.formatCurrency, { suffix: "%", decimals: 0 })
             }
           }
@@ -266,10 +252,10 @@ export function buildPortfolioHistoryChartConfig(params: {
   }, 0);
   const targetValues = labels.map(() => targetProfit);
 
-  const minValue = values.reduce((min, value) => Math.min(min, value), 0);
-  const pointColors = buildPortfolioTrendPointColors(values);
-  const fillColor = "rgba(247, 181, 0, 0.10)";
-  const pointRadius = params.compactMode ? 2 : 2;
+  // Unrecovered investment is tied-up capital, not a realized loss.
+  const valueColor = (value: number) => value < 0 ? style.colors.orange : style.colors.profit;
+  const pointColors = values.map(valueColor);
+  const pointRadius = params.overviewMode ? 0 : params.compactMode ? 1.5 : 2;
   const pointHoverRadius = params.compactMode ? 6 : 5;
   const pointHitRadius = params.compactMode ? 16 : 12;
 
@@ -281,28 +267,29 @@ export function buildPortfolioHistoryChartConfig(params: {
         {
           label: t("portfolioHistoryActualCumulativeProfitLabel"),
           data: values,
-          borderColor: pointColors[pointColors.length - 1] ?? interpolatePortfolioTrendColor(0, minValue),
+          borderColor: pointColors[pointColors.length - 1] ?? style.colors.profit,
           segment: {
             borderColor: (context) => {
               const start = Number(context.p0?.parsed?.y ?? 0);
               const end = Number(context.p1?.parsed?.y ?? 0);
-              return interpolatePortfolioTrendColor((start + end) / 2, minValue);
+              return start * end < 0 ? style.colors.zero : valueColor((start + end) / 2);
             }
           },
-          backgroundColor: fillColor,
+          backgroundColor: `${style.colors.orange}1F`,
           borderWidth: 3,
           pointRadius,
           pointBackgroundColor: pointColors,
-          pointBorderColor: pointColors,
+          pointBorderColor: style.colors.surface,
+          pointBorderWidth: 1,
           pointHoverRadius,
           pointHitRadius,
-          tension: 0.25,
-          fill: true
+          tension: 0,
+          fill: { target: "origin", above: `${style.colors.profit}1F`, below: `${style.colors.orange}1F` }
         },
         {
           label: t("portfolioHistoryTargetProfitLabel"),
           data: targetValues,
-          borderColor: "#F7B500",
+          borderColor: style.colors.gold,
           backgroundColor: "transparent",
           borderWidth: 2,
           borderDash: [7, 5],
@@ -310,7 +297,7 @@ export function buildPortfolioHistoryChartConfig(params: {
           pointHoverRadius: 0,
           tension: 0,
           fill: false,
-          hidden : true
+          hidden: true
         }
       ]
     },
@@ -324,15 +311,17 @@ export function buildPortfolioHistoryChartConfig(params: {
       },
       plugins: {
         legend: {
-          display: true,
+          display: !params.overviewMode,
           position: params.compactMode ? "bottom" : "top",
           labels: {
+            color: style.colors.text,
             boxWidth: params.compactMode ? 10 : 14,
             font: params.compactMode ? { size: 10 } : undefined,
             usePointStyle: true
           }
         },
         tooltip: {
+          ...style.tooltip,
           callbacks: {
             label: (context: TooltipItem<"line">) => {
               const datasetLabel = String(context.dataset?.label || "Value");
@@ -343,10 +332,13 @@ export function buildPortfolioHistoryChartConfig(params: {
       },
       scales: {
         x: {
-          ...buildPortfolioDateAxis(params.compactMode, { offset: false })
+          ...buildPortfolioDateAxis(params.compactMode, false, style)
         },
         y: {
+          border: style.axisBorder,
+          grid: style.grid,
           ticks: {
+            ...style.ticks,
             callback: buildAdaptiveCurrencyTickCallback(params.formatCurrency, { prefix: "$" })
           }
         }
