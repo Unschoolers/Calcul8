@@ -3,6 +3,7 @@
         <app-shell-top-bar></app-shell-top-bar>
 
         <v-main id="app-main" class="app-shell-root" tabindex="-1"
+          :class="{ 'app-shell-root--live-bulk': currentTab === 'live' && currentLotType !== 'singles' }"
           :data-has-context-actions="hasVisibleContextActions ? 'true' : 'false'">
           <v-container fluid class="pa-4 app-shell app-shell-content-zone fill-height">
             <v-alert v-if="isOffline" type="warning" variant="tonal" density="compact" class="app-shell-offline-notice mb-3">

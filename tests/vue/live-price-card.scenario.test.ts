@@ -39,12 +39,21 @@ describe("live price card scenarios", () => {
   test("selects a visible price scenario", async () => {
     const { onUpdate } = renderLivePriceCard();
 
-    const disclosure = screen.getByText("Compare prices").closest("details")!;
-    expect(disclosure.open).toBe(false);
-    disclosure.open = true;
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Pack price: Compare prices" }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
     await fireEvent.click(screen.getByRole("button", { name: /^\$11\.00/ }));
 
     expect(onUpdate).toHaveBeenCalledWith(11);
+  });
+
+  test("compact pricing keeps the target recommendation available in the comparison dialog", async () => {
+    const { onUpdate } = renderLivePriceCard({ compact: true, avgPriceNeeded: 14, remainingUnits: 2 });
+    expect(screen.getByText("Projected net profit")).toBeVisible();
+    expect(screen.queryByText("Target")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Pack price: Compare prices" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Adjust from current $14.00" }));
+    expect(onUpdate).toHaveBeenCalledWith(14);
   });
 
   test("shows a back-to-target recommendation when the remaining price is short", () => {
