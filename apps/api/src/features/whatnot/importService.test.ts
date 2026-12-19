@@ -26,7 +26,10 @@ const {
   findSaleDocumentForWhatnotRecoveryMock,
   upsertSaleDocumentMock,
   listSalesForLotMock,
-  getSaleDocumentMock
+  getSaleDocumentMock,
+  listLiveLinesMock,
+  claimLiveOrderOwnershipMock,
+  getLiveScopeActivationMock
 } = vi.hoisted(() => ({
   getWhatnotConnectionMock: vi.fn(),
   getWhatnotImportBatchMock: vi.fn(),
@@ -49,7 +52,10 @@ const {
   findSaleDocumentForWhatnotRecoveryMock: vi.fn(),
   upsertSaleDocumentMock: vi.fn(),
   listSalesForLotMock: vi.fn(),
-  getSaleDocumentMock: vi.fn()
+  getSaleDocumentMock: vi.fn(),
+  listLiveLinesMock: vi.fn(),
+  claimLiveOrderOwnershipMock: vi.fn(),
+  getLiveScopeActivationMock: vi.fn()
 }));
 
 vi.mock("../../lib/cosmos/whatnotRepository", () => ({
@@ -80,6 +86,8 @@ vi.mock("../../lib/cosmos/salesRepository", async () => ({
   getSaleDocument: getSaleDocumentMock
 }));
 
+vi.mock("../../lib/cosmos/whatnotLiveRepository", () => ({ listLiveLines: listLiveLinesMock, claimLiveOrderOwnership: claimLiveOrderOwnershipMock, getLiveScopeActivation: getLiveScopeActivationMock }));
+
 vi.mock("../../lib/cosmos/syncSnapshotRepository", () => ({
   getEffectiveSyncSnapshot: getEffectiveSyncSnapshotMock
 }));
@@ -90,9 +98,14 @@ import {
   discardWhatnotImportBatchForActor
 } from "./importService";
 import { buildWhatnotConfirmationOperationKey } from "./confirmationRecovery";
+import { assertBeforeLiveCutoff } from "./importLiveGuard";
+import type { WhatnotImportRowDocument } from "../../types";
 
 beforeEach(() => {
   vi.resetAllMocks();
+  getLiveScopeActivationMock.mockResolvedValue(null);
+  listLiveLinesMock.mockResolvedValue([]);
+  claimLiveOrderOwnershipMock.mockResolvedValue("import");
   getWhatnotConnectionMock.mockResolvedValue(null);
   getWhatnotImportBatchMock.mockResolvedValue(null);
   claimPendingWhatnotImportBatchMock.mockImplementation(async (...args: unknown[]) => {
@@ -1896,4 +1909,48 @@ test("confirmWhatnotImportBatchForActor rejects a concurrent seller edit at the 
   assert.equal(upsertWhatnotSaleImportMappingMock.mock.calls.length, 0);
   assert.equal(checkpointWhatnotImportOperationMock.mock.calls.length, 0);
   assert.equal(completeWhatnotImportBatchMock.mock.calls.length, 0);
+});
+
+
+test("stale confirmation rejects a live-managed row before any sales or plan writes", async () => {
+  getWhatnotImportBatchMock.mockResolvedValue({ batchId: "stale", status: "pending_review", rows: [{
+    rowId: "item", externalOrderId: "order", externalOrderItemId: "item", externalAccountId: "seller", externalSaleId: "order:item", title: "Lot A", quantity: 1, price: 10, date: "2026-01-01", payloadFingerprint: "fp", action: "create", matchSource: "none"
+  }] });
+  listLiveLinesMock.mockResolvedValue([{ sellerId: "other-seller", orderId: "order", itemId: "item", status: "applying", allocations: [{ saleId: 1 }, { saleId: 2 }] }]);
+  await assert.rejects(() => confirmWhatnotImportBatchForActor(createApiConfig(), "user-a", { batchId: "stale", decisions: [{ rowId: "item", lotId: "10", saleType: "pack" }] }), (error: unknown) => error instanceof HttpError && error.status === 409);
+  assert.equal(upsertSaleDocumentMock.mock.calls.length, 0);
+  assert.equal(initializeWhatnotConfirmationPlanMock.mock.calls.length, 0);
+  assert.equal(releaseClaimedWhatnotImportBatchMock.mock.calls.length, 1);
+});
+
+test("confirmation rejects an ownership race and skips no unapproved sales", async () => {
+  getWhatnotImportBatchMock.mockResolvedValue({ batchId: "race", status: "pending_review", rows: [{
+    rowId: "item", externalOrderId: "order", externalOrderItemId: "item", externalAccountId: "seller", externalSaleId: "order:item", title: "Lot A", quantity: 1, price: 10, date: "2026-01-01", payloadFingerprint: "fp", action: "create", matchSource: "none"
+  }] });
+  claimLiveOrderOwnershipMock.mockResolvedValue("live");
+  await assert.rejects(() => confirmWhatnotImportBatchForActor(createApiConfig(), "user-a", { batchId: "race", decisions: [{ rowId: "item", lotId: "10", saleType: "pack" }] }), (error: unknown) => error instanceof HttpError && error.status === 409);
+  assert.equal(upsertSaleDocumentMock.mock.calls.length, 0);
+  assert.equal(initializeWhatnotConfirmationPlanMock.mock.calls.length, 0);
+});
+
+
+test("activation cutoff blocks ambiguous newer rows and allows historical rows", async () => {
+  const config = { ...createApiConfig(), whatnotWebhookSecret: "secret", whatnotLiveStartAt: "2026-05-10T12:00:00Z" };
+  const row = { rowId: "item", externalAccountId: "seller", externalOrderId: "order", externalOrderItemId: "item", date: "2026-05-10" } as WhatnotImportRowDocument;
+  await assert.rejects(() => assertBeforeLiveCutoff(config, "user-a", true, [row]), (error: unknown) => error instanceof HttpError && error.status === 409);
+  await assertBeforeLiveCutoff(config, "user-a", true, [{ ...row, date: "2026-05-08" }]);
+  await assertBeforeLiveCutoff(config, "user-a", false, [row]);
+  await assert.rejects(() => assertBeforeLiveCutoff(config, "user-a", true, [{ ...row, date: "invalid" }]), (error: unknown) => error instanceof HttpError && error.status === 409);
+});
+
+
+test("durable live cutoff remains enforced after disconnect and disabling the feature", async () => {
+  const config = createApiConfig();
+  const row = { rowId: "item", date: "2026-05-10" } as WhatnotImportRowDocument;
+  getLiveScopeActivationMock.mockResolvedValue("2026-05-10T12:00:00Z");
+  await assert.rejects(() => assertBeforeLiveCutoff(config, "user-a", false, [row]), (error: unknown) => error instanceof HttpError && error.status === 409);
+  await assertBeforeLiveCutoff(config, "user-a", false, [{ ...row, date: "2026-05-08" }]);
+  await assert.rejects(() => assertBeforeLiveCutoff(config, "user-a", false, [{ ...row, date: "2026-05-09" }]), (error: unknown) => error instanceof HttpError && error.status === 409);
+  const newerConfig = { ...config, whatnotWebhookSecret: "secret", whatnotLiveStartAt: "2026-06-01T00:00:00Z" };
+  await assert.rejects(() => assertBeforeLiveCutoff(newerConfig, "user-a", true, [row]), (error: unknown) => error instanceof HttpError && error.status === 409);
 });

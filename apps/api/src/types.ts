@@ -56,6 +56,9 @@ export interface ApiConfig {
   whatnotOauthTokenUrl?: string;
   whatnotApiBaseUrl?: string;
   whatnotTokenEncryptionSecret?: string;
+  whatnotWebhookSecret?: string;
+  whatnotLiveStartAt?: string;
+  whatnotLiveScopeKey?: string;
   shopifyClientId?: string;
   shopifyClientSecret?: string;
   shopifyRedirectUri?: string;
@@ -456,6 +459,8 @@ export interface WhatnotConnectionDocument {
   provider: "whatnot";
   externalAccountId: string;
   externalDisplayName?: string;
+  /** REST v2 identity, verified independently of the legacy GraphQL account ID. */
+  liveSellerId?: string;
   scopes: string[];
   accessTokenCiphertext: string;
   refreshTokenCiphertext: string;

@@ -1,12 +1,13 @@
 import { APP_VERSION } from "../../constants.ts";
 import { formatLocalizedDate } from "../../app-core/i18n/index.ts";
 import { useShellPorts } from "./shellPorts.ts";
+import WhatnotLiveReview from "../windows/whatnot/WhatnotLiveReview.vue";
 import MobileLotSwitcher from "./MobileLotSwitcher.vue";
 import "./AppShellTopBar.css";
 
 export const AppShellTopBar = {
   name: "AppShellTopBar",
-  components: { MobileLotSwitcher },
+  components: { MobileLotSwitcher, WhatnotLiveReview },
   setup() {
     const shellPorts = useShellPorts();
     const formatShopifySyncDateTime = (date: string) => formatLocalizedDate(date, shellPorts.preferredLanguage, {

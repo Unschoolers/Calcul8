@@ -26,6 +26,7 @@
   </v-app-bar-title>
 
   <template v-slot:append>
+    <whatnot-live-review></whatnot-live-review>
     <v-menu location="bottom end" offset="10" :transition="false" content-class="account-menu-content">
       <template #activator="{ props: accountMenuProps }">
         <v-btn

@@ -29,6 +29,7 @@ import {
   findSaleDocumentForWhatnotRecovery,
   getLotSalesSyncMeta,
   listSalesForScope,
+  listWhatnotSalesForOrderItem,
   listSalesForLot,
   listSyncScopeKeys,
   setSyncScopeEntityModes,
@@ -519,4 +520,18 @@ test("findSaleDocumentForWhatnotRecovery can adopt exact Whatnot identity after 
   const query = String(syncSnapshots.items.query.mock.calls[0]?.[0]?.query ?? "");
   assert.match(query, /c\.mutationId = @mutationId OR/);
   assert.match(query, /c\.sale\.externalOrderItemId = @externalOrderItemId/);
+});
+
+
+test("Whatnot item lookup queries direct and merged identities within the scope partition", async () => {
+  const syncSnapshots = createSyncSnapshotsContainer();
+  syncSnapshots.items = { ...syncSnapshots.items, query: vi.fn().mockReturnValue({ fetchAll: vi.fn().mockResolvedValue({ resources: [] }) }) };
+  getContainersMock.mockReturnValue({ syncSnapshots });
+  await listWhatnotSalesForOrderItem(createConfig(), "user-1", "order", "item");
+  const [query, options] = syncSnapshots.items.query.mock.calls[0];
+  assert.match(query.query, /externalOrderItemId/);
+  assert.match(query.query, /EXISTS.*externalTransactionRefs/s);
+  assert.match(query.query, /deletedAt/);
+  assert.deepEqual(options, { partitionKey: "user-1" });
+  assert.deepEqual(query.parameters.slice(-2), [{ name: "@orderId", value: "order" }, { name: "@itemId", value: "item" }]);
 });
