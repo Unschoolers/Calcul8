@@ -8,7 +8,7 @@ export function createGameHostState() {
     appliedWheelConfigSnapshot: null as WheelConfig | null,
     wheelConfigSyncPending: false, wheelAutospinEnabled: false, wheelSoundEnabled: true, wheelReducedMotion: false,
     wheelMobileInspectorOpen: false, wheelCelebrationVisible: false, wheelCelebrationLabel: "",
-    wheelCelebrationColor: "#f0a500", wheelCelebrationImage: "", wheelCelebrationEmoji: "",
+    wheelCelebrationColor: "#ffd166", wheelCelebrationImage: "", wheelCelebrationEmoji: "",
     wheelCelebrationPreview: false, wheelCelebrationNonce: 0, wheelGridRevealAnimating: false,
     wheelGridResetAnimating: false, wheelGridHighlightCellIndex: -1, wheelCanvasSize: 360,
     wheelConfigReady: false, wheelViewportWidth: 0, wheelMode: "config" as "config" | "live",

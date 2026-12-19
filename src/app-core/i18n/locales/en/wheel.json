@@ -175,6 +175,8 @@
   "wheelInspectorTierCountLabel": "{{count}} tier{{suffix}}",
   "wheelInspectorAddTierAction": "Add Tier",
   "wheelInspectorUnknownSourceTitle": "Unknown source",
+  "wheelApplySunsetPalette": "Apply Sunset palette",
+  "wheelPaletteBetweenSessions": "Available between sessions, once the prize setup is complete.",
   "wheelInspectorWheelTiersTitle": "Prize Tiers",
   "wheelInvalidChaseNeedsSinglesItem": "Chase tiers must be tied to a specific singles item.",
   "wheelInvalidInventoryFallback": "Invalid inventory.",

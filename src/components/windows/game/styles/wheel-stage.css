@@ -425,7 +425,7 @@
 }
 
 .wheel-celebration-copy {
-  --wheel-celebration-color: #f0a500;
+  --wheel-celebration-color: var(--app-brand-gold);
   position: relative;
   display: flex;
   flex-direction: column;

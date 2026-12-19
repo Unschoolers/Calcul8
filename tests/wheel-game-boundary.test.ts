@@ -35,11 +35,11 @@ function createSingleTierConfig(overrides: Partial<WheelConfig> = {}): WheelConf
 
 test("game boundary modules keep default config and tier construction outside wheelHelpers", () => {
   vi.spyOn(Date, "now").mockReturnValue(123456);
-  const tier = createDefaultTier(1, ["#f0a500"]);
+  const tier = createDefaultTier(1, ["#b86455"]);
   const config = createDefaultWheelConfig();
 
   assert.equal(tier.label, "Tier 2");
-  assert.equal(tier.color, "#8e44ad");
+  assert.equal(tier.color, "#ffd166");
   assert.equal(config.gameType, "wheel");
   assert.equal(config.name, "New Wheel");
   assert.equal(config.tiers[0]?.label, "1 Item");

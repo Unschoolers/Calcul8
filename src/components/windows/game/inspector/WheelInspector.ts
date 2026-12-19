@@ -11,6 +11,7 @@ import {
     getAvailableSinglesQuantityForWheelTier,
     getRemainingPacksForWheelLot
 } from "../services/wheelSaleSupport.ts";
+import { applySunsetTierPalette, canRecolorWheel } from "../services/wheelPalette.ts";
 import WheelHistoryPanel from "./WheelHistoryPanel.vue";
 import WheelSessionPanel from "./WheelSessionPanel.vue";
 import WheelTierCard from "./WheelTierCard.vue";
@@ -36,6 +37,17 @@ export const WheelInspector = {
     WheelSessionPanel
   },
   methods: {
+    applySunsetPalette(this: Record<string, unknown>): void {
+      const config = this.editingWheelConfig as WheelConfig | null;
+      if (!config || config.gameType === "bracket" || !canRecolorWheel(this)) return;
+      const apply = this.applyWheelConfig;
+      if (typeof apply !== "function") return;
+      const recolored = applySunsetTierPalette(config.tiers);
+      if (recolored.every((tier, index) => tier.color === config.tiers[index]?.color)) return;
+      config.tiers = recolored;
+      // Apply synchronously while still in a safe configuration state.
+      apply.call(this);
+    },
     getWindowComponentContext(this: Record<string, unknown>): Record<string, unknown> {
       return this as Record<string, unknown>;
     },
@@ -53,6 +65,9 @@ export const WheelInspector = {
     }
   },
   computed: {
+    wheelPaletteAvailable(this: Record<string, unknown>): boolean {
+      return canRecolorWheel(this);
+    },
     wheelOddsTotal(this: Record<string, unknown>): number {
       const config = (this.editingWheelConfig || null) as WheelConfig | null;
       return config ? getWheelChanceTotal(config.tiers) : 0;
