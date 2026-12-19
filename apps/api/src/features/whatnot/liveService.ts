@@ -14,7 +14,7 @@ import {
 import type { ApiConfig, WhatnotConnectionDocument } from "../../types";
 import { buildLiveAllocations, hasLegacyWhatnotSale, projectLiveAllocations } from "./liveProjection";
 import { classifyLiveOrderStatus, fetchLiveOrder, fetchLiveSellerIdentity, listRecentLiveOrders, type WhatnotLiveItem, type WhatnotLiveOrder } from "./liveRest";
-import { isLiveEnabledForScope, type LiveReceipt, type LiveRecipePart, type WhatnotLiveLine } from "./liveTypes";
+import { canAutoApplyLiveSales, isLiveEnabledForScope, type LiveReceipt, type LiveRecipePart, type WhatnotLiveLine } from "./liveTypes";
 import type { WhatnotLiveEvent } from "./liveWebhookSignature";
 import { ensureFreshWhatnotConnection, resolveWhatnotScope } from "./serviceCore";
 
@@ -68,8 +68,8 @@ function perUnitRecipe(line: WhatnotLiveLine, parts: LiveRecipePart[]): LiveReci
   return parts.map(p => ({ lotId: p.lotId, kind: p.kind, quantity: p.quantity / line.quantity, ...(p.singlesPurchaseEntryId ? { singlesPurchaseEntryId: p.singlesPurchaseEntryId } : {}) }));
 }
 
-/** Exact explicit SKU only: a bulk lot SKU is the sealed-box SKU used by Shopify;
- * a single has its own purchase-entry SKU. Ambiguity stays in review. */
+/** A bulk SKU describes the sealed inventory lot, not the sold listing's unit.
+ * Count bulk collisions but only auto-match a unique singles purchase entry. */
 async function exactSkuRecipe(config: ApiConfig, line: WhatnotLiveLine): Promise<LiveRecipePart[] | null> {
   const sku = line.sku.trim();
   if (!sku) return null;
@@ -82,7 +82,7 @@ async function exactSkuRecipe(config: ApiConfig, line: WhatnotLiveLine): Promise
       }
     } else if (lot.externalSku?.trim() === sku) matches.push({ lotId: String(lot.id), kind: "box", quantity: 1 });
   }
-  return matches.length === 1 ? matches : null;
+  return matches.length === 1 && matches[0].kind === "single" ? matches : null;
 }
 
 async function rememberedRecipe(config: ApiConfig, line: WhatnotLiveLine): Promise<LiveRecipePart[] | null> {
@@ -162,8 +162,18 @@ function buildLine(scopeKey: string, sellerId: string, order: WhatnotLiveOrder, 
   return { ...item, scopeKey, sellerId, orderId: order.orderId, createdAt: order.createdAt, updatedAt: order.updatedAt, status: "pending", allocations: [], sourceStatus: order.status, version: 0 };
 }
 
+/** Review-only stops new allocations, but never interrupts an already durable plan.
+ * Keep held lines manual even if the seller later opts into automation. */
+async function allowsAutomaticAllocation(config: ApiConfig, line: WhatnotLiveLine, autoApply: boolean): Promise<boolean> {
+  if (autoApply) return !line.requiresManualReview && !line.error;
+  if (!line.requiresManualReview) await setLine(config, line, { ...line, requiresManualReview: true });
+  return false;
+}
+
 async function processActiveItem(config: ApiConfig, scopeKey: string, sellerId: string, order: WhatnotLiveOrder, item: WhatnotLiveItem): Promise<void> {
-  let line = await createLiveLine(config, buildLine(scopeKey, sellerId, order, item));
+  const autoApply = canAutoApplyLiveSales(config, sellerId);
+  const incoming = buildLine(scopeKey, sellerId, order, item);
+  let line = await createLiveLine(config, autoApply ? incoming : { ...incoming, requiresManualReview: true });
   if (line.status === "cancelled" || line.status === "ignored") return;
   if (line.status === "applied") {
     if (Date.parse(order.updatedAt) >= Date.parse(line.updatedAt) && order.status !== line.sourceStatus) {
@@ -180,7 +190,7 @@ async function processActiveItem(config: ApiConfig, scopeKey: string, sellerId: 
   if (Date.parse(order.updatedAt) > Date.parse(line.updatedAt)) {
     line = await setLine(config, line, { ...line, ...item, updatedAt: order.updatedAt, sourceStatus: order.status });
   }
-  if (line.error) return; // Keep a rejected automatic match in review until the seller resolves it.
+  if (!await allowsAutomaticAllocation(config, line, autoApply)) return;
   const recipe = await rememberedRecipe(config, line);
   if (!recipe) return;
   const selection = recipe.map(p => ({ ...p, quantity: p.quantity * line.quantity }));

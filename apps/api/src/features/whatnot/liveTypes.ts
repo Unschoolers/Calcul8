@@ -25,6 +25,8 @@ export type WhatnotLiveLine = {
   status: "pending" | "applying" | "applied" | "cancelled" | "ignored";
   allocations: LiveAllocation[];
   remember?: boolean;
+  /** A line held in review-only mode must be confirmed even after automation is enabled. */
+  requiresManualReview?: boolean;
   rollback?: boolean;
   allocationAttempt?: number;
   sourceStatus?: string;
@@ -45,4 +47,9 @@ export type LiveReceipt = {
 export function isLiveEnabledForScope(config: ApiConfig, scopeKey: string): boolean {
   return Boolean(config.whatnotWebhookSecret && Number.isFinite(Date.parse(config.whatnotLiveStartAt ?? ""))
     && (!config.whatnotLiveScopeKey || config.whatnotLiveScopeKey === scopeKey));
+}
+
+/** Manual review is the default; only exact verified REST seller IDs can opt in. */
+export function canAutoApplyLiveSales(config: ApiConfig, sellerId: string): boolean {
+  return Boolean(sellerId && sellerId !== "*" && config.whatnotLiveAutoApplySellerIds?.includes(sellerId));
 }
