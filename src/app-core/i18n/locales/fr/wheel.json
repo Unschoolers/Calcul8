@@ -175,6 +175,8 @@
   "wheelInspectorTierCountLabel": "{{count}} palier{{suffix}}",
   "wheelInspectorAddTierAction": "Ajouter un palier",
   "wheelInspectorUnknownSourceTitle": "Source inconnue",
+  "wheelApplySunsetPalette": "Appliquer la palette Sunset",
+  "wheelPaletteBetweenSessions": "Disponible entre les sessions, lorsque les prix sont configurés.",
   "wheelInspectorWheelTiersTitle": "Paliers de prix",
   "wheelInvalidChaseNeedsSinglesItem": "Un prix vedette doit être lié à un item précis d’un lot d’items individuels.",
   "wheelInvalidInventoryFallback": "Inventaire invalide.",

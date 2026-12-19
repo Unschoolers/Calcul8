@@ -75,6 +75,7 @@ describe("game inspector scenarios", () => {
 
   test("renders the Mystery Grid builder and keeps its primary control interactive", async () => {
     const addTier = vi.fn();
+    const applyWheelConfig = vi.fn();
     const config = {
       id: 7,
       name: "Mystery Grid",
@@ -96,7 +97,7 @@ describe("game inspector scenarios", () => {
         sets: []
       }]
     };
-    const context = {
+    const context = reactive({
       wheelMobileInspectorOpen: false,
       wheelIsCompactLayout: false,
       wheelInspectorTab: "config",
@@ -121,6 +122,9 @@ describe("game inspector scenarios", () => {
       loadSalesForLotId: () => [],
       getSalesCacheEntry: () => ({ sales: [], status: "loaded" }),
       wheelMode: "config",
+      canApplyWheelConfig: true,
+      wheelTotalSpins: 0,
+      applyWheelConfig,
       t: (key: string) => ({
         wheelInspectorGridConfigTitle: "Mystery Grid Builder",
         wheelInspectorGridConfigSubtitle: "Configure the grid",
@@ -136,7 +140,7 @@ describe("game inspector scenarios", () => {
         context.wheelInspectorTab = tab;
       }),
       closeWheelInspector: vi.fn()
-    };
+    });
 
     renderWithApp(WheelInspector, {
       props: { ctx: context },
@@ -157,6 +161,16 @@ describe("game inspector scenarios", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Add tier" }));
 
     expect(addTier).toHaveBeenCalledOnce();
+    const palette = screen.getByRole("button", { name: "wheelApplySunsetPalette" });
+    expect(palette).toBeEnabled();
+    await fireEvent.click(palette);
+    expect(context.editingWheelConfig.tiers[0]?.color).toBe("#b86455");
+    expect(applyWheelConfig).toHaveBeenCalledOnce();
+    await fireEvent.click(palette);
+    expect(applyWheelConfig).toHaveBeenCalledOnce();
+    context.wheelTotalSpins = 1;
+    await nextTick();
+    expect(palette).toBeDisabled();
     await fireEvent.click(screen.getByRole("button", { name: "Session" }));
     expect(context.focusWheelInspector).toHaveBeenCalledWith("session");
     expect(context.wheelInspectorTab).toBe("session");

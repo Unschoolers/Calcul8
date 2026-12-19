@@ -84,6 +84,14 @@
           </span>
         </div>
 
+        <v-btn size="small" variant="tonal" color="primary" prepend-icon="mdi-palette-outline"
+          :disabled="!wheelPaletteAvailable" @click="applySunsetPalette">
+          {{ t('wheelApplySunsetPalette') }}
+        </v-btn>
+        <p v-if="!wheelPaletteAvailable" class="text-caption text-medium-emphasis mt-1">
+          {{ t('wheelPaletteBetweenSessions') }}
+        </p>
+
         <div v-if="wheelBuilderTierGroups.length" class="wheel-builder-groups">
           <div
             v-for="group in wheelBuilderTierGroups"

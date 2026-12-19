@@ -1,4 +1,5 @@
 import type { WheelSlot } from "../services/wheelSlots.ts";
+import { getWheelLabelColor, parseWheelColor } from "../services/wheelPalette.ts";
 
 export type WheelRenderCache = {
   canvas: HTMLCanvasElement;
@@ -6,15 +7,6 @@ export type WheelRenderCache = {
   size: number;
   dpr: number;
 };
-
-function parseHexColor(hex: string): [number, number, number] {
-  const h = hex.replace("#", "");
-  return [
-    parseInt(h.substring(0, 2), 16),
-    parseInt(h.substring(2, 4), 16),
-    parseInt(h.substring(4, 6), 16)
-  ];
-}
 
 export function getWheelCanvasDpr(): number {
   return Math.max(
@@ -54,7 +46,7 @@ export function renderWheelSurface(
   slots.forEach((slot, i) => {
     const startAngle = offset + i * sliceAngle;
     const endAngle = startAngle + sliceAngle;
-    const [cr, cg, cb] = parseHexColor(slot.color);
+    const [cr, cg, cb] = parseWheelColor(slot.color);
 
     ctx.beginPath();
     ctx.moveTo(cx, cy);
@@ -62,9 +54,9 @@ export function renderWheelSurface(
     ctx.closePath();
 
     const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    const darken = `rgb(${Math.round(cr * 0.82)}, ${Math.round(cg * 0.82)}, ${Math.round(cb * 0.82)})`;
+    const darken = `rgb(${Math.round(cr * 0.94)}, ${Math.round(cg * 0.94)}, ${Math.round(cb * 0.94)})`;
     const base = `rgb(${cr}, ${cg}, ${cb})`;
-    const lift = `rgb(${Math.min(255, Math.round(cr * 1.08))}, ${Math.min(255, Math.round(cg * 1.08))}, ${Math.min(255, Math.round(cb * 1.08))})`;
+    const lift = `rgb(${Math.min(255, Math.round(cr * 1.025))}, ${Math.min(255, Math.round(cg * 1.025))}, ${Math.min(255, Math.round(cb * 1.025))})`;
     grad.addColorStop(0, darken);
     grad.addColorStop(0.35, base);
     grad.addColorStop(0.75, lift);
@@ -107,11 +99,15 @@ export function renderWheelSurface(
     const maxChars = Math.max(10, Math.floor(size / 18));
     const label = slot.isChase ? "⭐ " + slot.name : slot.name;
     const txt = label.length > maxChars ? label.substring(0, maxChars - 2) + "…" : label;
-    ctx.strokeStyle = "rgba(0, 0, 0, 0.6)";
-    ctx.lineWidth = 2.5;
+    const labelRgb: [number, number, number] = highlightedSlotIndex >= 0 && i !== highlightedSlotIndex
+      ? [cr * 0.62, cg * 0.62, cb * 0.62]
+      : [cr, cg, cb];
+    const labelColor = getWheelLabelColor(labelRgb);
+    ctx.strokeStyle = labelColor === "#ffffff" ? "rgba(0, 0, 0, 0.35)" : "rgba(255, 255, 255, 0.25)";
+    ctx.lineWidth = 1.5;
     ctx.lineJoin = "round";
     ctx.strokeText(txt, r - 14, 2);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = labelColor;
     ctx.fillText(txt, r - 14, 2);
     ctx.restore();
   });
@@ -120,8 +116,8 @@ export function renderWheelSurface(
   const cx2 = Math.round(size / 2);
   const cy2 = Math.round(size / 2);
   const sheenGrad = ctx.createRadialGradient(cx2, cy2 - r * 0.5, r * 0.1, cx2, cy2, r);
-  sheenGrad.addColorStop(0, "rgba(255, 255, 255, 0.12)");
-  sheenGrad.addColorStop(0.5, "rgba(255, 255, 255, 0.03)");
+  sheenGrad.addColorStop(0, "rgba(255, 255, 255, 0.04)");
+  sheenGrad.addColorStop(0.5, "rgba(255, 255, 255, 0.01)");
   sheenGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = sheenGrad;
   ctx.beginPath();
@@ -150,15 +146,15 @@ export function renderWheelSurface(
   ctx.arc(cx2, cy2, r, 0, 2 * Math.PI, true);
   ctx.closePath();
   const rimGrad = ctx.createRadialGradient(cx2, cy2, r, cx2, cy2, outerR);
-  rimGrad.addColorStop(0, "rgba(60, 50, 40, 0.80)");
-  rimGrad.addColorStop(0.2, "rgba(160, 145, 110, 0.50)");
-  rimGrad.addColorStop(0.45, "rgba(210, 195, 160, 0.45)");
-  rimGrad.addColorStop(0.55, "rgba(230, 220, 190, 0.50)");
-  rimGrad.addColorStop(0.8, "rgba(140, 120, 80, 0.55)");
-  rimGrad.addColorStop(1, "rgba(50, 40, 30, 0.85)");
+  rimGrad.addColorStop(0, "#211c26");
+  rimGrad.addColorStop(0.2, "#51434b");
+  rimGrad.addColorStop(0.45, "#65505a");
+  rimGrad.addColorStop(0.55, "#51434b");
+  rimGrad.addColorStop(0.8, "#332b36");
+  rimGrad.addColorStop(1, "#211c26");
   ctx.fillStyle = rimGrad;
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 230, 0.18)";
+  ctx.strokeStyle = "rgba(255, 145, 77, 0.55)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.arc(cx2, cy2, r + 1, 0, 2 * Math.PI);
@@ -194,7 +190,7 @@ export function renderWheelSurface(
       }
       ctx.fillStyle = on
         ? (i % 2 === 0 ? "rgba(255, 235, 140, 0.95)" : "rgba(240, 245, 255, 0.95)")
-        : "rgba(80, 70, 50, 0.50)";
+        : "#332b36";
       ctx.beginPath();
       ctx.arc(bx, by, bulbR, 0, 2 * Math.PI);
       ctx.fill();
@@ -205,23 +201,23 @@ export function renderWheelSurface(
   ctx.save();
   const hubR = Math.round(size * 0.05);
   const hubGrad = ctx.createRadialGradient(cx2 - hubR * 0.25, cy2 - hubR * 0.25, 0, cx2, cy2, hubR);
-  hubGrad.addColorStop(0, "rgba(230, 220, 200, 0.95)");
-  hubGrad.addColorStop(0.35, "rgba(170, 155, 120, 0.90)");
-  hubGrad.addColorStop(0.75, "rgba(70, 55, 40, 0.92)");
-  hubGrad.addColorStop(1, "rgba(30, 25, 18, 0.95)");
+  hubGrad.addColorStop(0, "#65505a");
+  hubGrad.addColorStop(0.35, "#51434b");
+  hubGrad.addColorStop(0.75, "#332b36");
+  hubGrad.addColorStop(1, "#211c26");
   ctx.fillStyle = hubGrad;
   ctx.beginPath();
   ctx.arc(cx2, cy2, hubR, 0, 2 * Math.PI);
   ctx.fill();
-  ctx.strokeStyle = "rgba(180, 165, 130, 0.45)";
+  ctx.strokeStyle = "rgba(255, 145, 77, 0.55)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.arc(cx2, cy2, hubR, 0, 2 * Math.PI);
   ctx.stroke();
   const pinR = Math.round(hubR * 0.35);
   const pinGrad = ctx.createRadialGradient(cx2, cy2, 0, cx2, cy2, pinR);
-  pinGrad.addColorStop(0, "rgba(255, 130, 110, 0.95)");
-  pinGrad.addColorStop(1, "rgba(180, 50, 40, 0.90)");
+  pinGrad.addColorStop(0, "#ffad85");
+  pinGrad.addColorStop(1, "#b86455");
   ctx.fillStyle = pinGrad;
   ctx.beginPath();
   ctx.arc(cx2, cy2, pinR, 0, 2 * Math.PI);
