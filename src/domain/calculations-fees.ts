@@ -634,51 +634,7 @@ export function getSaleProfitPreview(params: {
   );
 
   if (normalizeLotType(params.lotType) === "singles") {
-    const entriesById = new Map(
-      (params.singlesPurchases || []).map((entry) => [entry.id, entry] as const)
-    );
-    const lines = getSaleSinglesLines(params.sale);
-    let costBasisValue = 0;
-    let marketBasisValue = 0;
-    let allCostBasisValue = 0;
-    let quantity = 0;
-
-    for (const line of lines) {
-      quantity += line.quantity;
-      if (!line.singlesPurchaseEntryId) continue;
-      const entry = entriesById.get(line.singlesPurchaseEntryId);
-      if (!entry) continue;
-
-      const unitCost = getSinglesEntryUnitCostInSellingCurrency(
-        entry,
-        params.purchaseCurrency,
-        params.sellingCurrency,
-        params.exchangeRate,
-        params.defaultExchangeRate
-      );
-      const unitMarket = getSinglesEntryUnitMarketValueInSellingCurrency(
-        entry,
-        params.purchaseCurrency,
-        params.sellingCurrency,
-        params.exchangeRate,
-        params.defaultExchangeRate
-      );
-      allCostBasisValue += unitCost * line.quantity;
-      if (unitMarket > 0) {
-        marketBasisValue += unitMarket * line.quantity;
-      } else {
-        costBasisValue += unitCost * line.quantity;
-      }
-    }
-
-    const value = netRevenue - marketBasisValue - costBasisValue;
-    const allCostValue = netRevenue - allCostBasisValue;
-    const basisLabel: "Market" | "Cost" | "Mixed" =
-      marketBasisValue > 0 && costBasisValue > 0 ? "Mixed"
-      : marketBasisValue > 0 ? "Market"
-      : "Cost";
-
-    return { ...buildSinglesProfitPresentation({ value, quantity, basisLabel, marketBasisValue, costBasisValue }), allCostBasisValue, allCostValue };
+    return getSinglesSaleProfitPreview(params, netRevenue);
   }
 
   const costPerPack = params.totalPacks > 0 ? (params.totalCaseCost / params.totalPacks) : 0;
@@ -691,6 +647,54 @@ export function getSaleProfitPreview(params: {
     allCostBasisValue: allocatedCost,
     allCostValue: value
   };
+}
+
+function getSinglesSaleProfitPreview(params: Parameters<typeof getSaleProfitPreview>[0], netRevenue: number): SaleProfitPreview {
+  const entriesById = new Map(
+    (params.singlesPurchases || []).map((entry) => [entry.id, entry] as const)
+  );
+  const lines = getSaleSinglesLines(params.sale);
+  let costBasisValue = 0;
+  let marketBasisValue = 0;
+  let allCostBasisValue = 0;
+  let quantity = 0;
+
+  for (const line of lines) {
+    quantity += line.quantity;
+    if (!line.singlesPurchaseEntryId) continue;
+    const entry = entriesById.get(line.singlesPurchaseEntryId);
+    if (!entry) continue;
+
+    const unitCost = getSinglesEntryUnitCostInSellingCurrency(
+      entry,
+      params.purchaseCurrency,
+      params.sellingCurrency,
+      params.exchangeRate,
+      params.defaultExchangeRate
+    );
+    const unitMarket = getSinglesEntryUnitMarketValueInSellingCurrency(
+      entry,
+      params.purchaseCurrency,
+      params.sellingCurrency,
+      params.exchangeRate,
+      params.defaultExchangeRate
+    );
+    allCostBasisValue += unitCost * line.quantity;
+    if (unitMarket > 0) {
+      marketBasisValue += unitMarket * line.quantity;
+    } else {
+      costBasisValue += unitCost * line.quantity;
+    }
+  }
+
+  const value = netRevenue - marketBasisValue - costBasisValue;
+  const allCostValue = netRevenue - allCostBasisValue;
+  const basisLabel: "Market" | "Cost" | "Mixed" =
+    marketBasisValue > 0 && costBasisValue > 0 ? "Mixed"
+    : marketBasisValue > 0 ? "Market"
+    : "Cost";
+
+  return { ...buildSinglesProfitPresentation({ value, quantity, basisLabel, marketBasisValue, costBasisValue }), allCostBasisValue, allCostValue };
 }
 
 export function calculatePriceForUnits(

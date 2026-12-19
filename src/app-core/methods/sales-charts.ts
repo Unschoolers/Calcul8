@@ -134,29 +134,29 @@ export function initSalesChartDisplay(context: SalesChartContext): void {
   if (!ctx) return;
   const lightMode = Boolean(chartCanvas.closest?.(".v-theme--unionArenaLight"));
   if (context.chartView !== "pie") {
-    const trendConfig = context.chartView === "profit"
-      ? buildSalesProfitTrendChartConfig({
-        preferredLanguage: context.preferredLanguage,
-        lightMode,
-        sales: context.sales,
-        calculateSaleProfit: (sale) => context.calculateSaleProfit(sale),
-        formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
-        formatDate: (value) => context.formatDate(value),
-        formatCompactDate: (value) => formatCompactChartDate(value, context.preferredLanguage)
-      })
-      : buildSalesTrendChartConfig({
-        preferredLanguage: context.preferredLanguage,
-        lightMode,
-        sales: context.sales,
-        totalCaseCost: context.totalCaseCost,
-        sellingTaxPercent: context.sellingTaxPercent,
-        formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
-        formatDate: (value) => context.formatDate(value),
-        formatCompactDate: (value) => formatCompactChartDate(value, context.preferredLanguage)
-      });
-    if (!trendConfig) return;
-    context.salesChart = new Chart(ctx, trendConfig);
-    return;
+const trendConfig = context.chartView === "profit"
+  ? buildSalesProfitTrendChartConfig({
+    preferredLanguage: context.preferredLanguage,
+    lightMode,
+    sales: context.sales,
+    calculateSaleProfit: (sale) => context.calculateSaleProfit(sale),
+    formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
+    formatDate: (value) => context.formatDate(value),
+    formatCompactDate: (value) => formatCompactChartDate(value, context.preferredLanguage)
+  })
+  : buildSalesTrendChartConfig({
+    preferredLanguage: context.preferredLanguage,
+    lightMode,
+    sales: context.sales,
+    totalCaseCost: context.totalCaseCost,
+    sellingTaxPercent: context.sellingTaxPercent,
+    formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
+    formatDate: (value) => context.formatDate(value),
+    formatCompactDate: (value) => formatCompactChartDate(value, context.preferredLanguage)
+  });
+if (!trendConfig) return;
+context.salesChart = new Chart(ctx, trendConfig);
+return;
   }
 
   const soldPacks = context.soldPacksCount;
@@ -166,16 +166,50 @@ export function initSalesChartDisplay(context: SalesChartContext): void {
   const grossUnsold = unsoldPacks * (context.packPrice || 0);
   const unsoldNet = context.netFromGross(grossUnsold, context.sellingShippingPerOrder, unsoldPacks);
   context.salesChart = new Chart(ctx, buildSalesPieChartConfig({
-    preferredLanguage: context.preferredLanguage,
-    lightMode,
-    soldPacks,
-    totalPacks,
-    currentLotType: context.currentLotType,
-    soldNet,
-    unsoldNet,
-    formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
-    compactMode: isSmallDisplay(context)
+preferredLanguage: context.preferredLanguage,
+lightMode,
+soldPacks,
+totalPacks,
+currentLotType: context.currentLotType,
+soldNet,
+unsoldNet,
+formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
+compactMode: isSmallDisplay(context)
   }));
+}
+
+function initPrimaryPortfolioChart(context: PortfolioChartContext, section: string): void {
+  const chartCanvas = resolveCanvasRef(context, "portfolioWindow", "portfolioChartCanvas");
+  if (!chartCanvas || !isCanvasReady(chartCanvas)) return;
+  const existing = Chart.getChart(chartCanvas);
+  if (existing) safeDestroyChart(existing);
+  const ctx = chartCanvas.getContext("2d");
+  if (!ctx) return;
+  const lightMode = Boolean(chartCanvas.closest?.(".v-theme--unionArenaLight"));
+  const view = section === "overview" ? "trend" : context.portfolioChartView;
+  let config:
+    | ReturnType<typeof buildPortfolioBreakdownChartConfig>
+    | ReturnType<typeof buildPortfolioMarginChartConfig>
+    | ReturnType<typeof buildPortfolioHistoryChartConfig>
+    | null = null;
+  if (view === "breakdown") {
+    config = buildPortfolioBreakdownChartConfig({ rows: context.allLotPerformance, lightMode, compactLegend: isSmallDisplay(context), formatCurrency: (value, decimals) => context.formatCurrency(value, decimals) });
+  } else if (view === "margin") {
+    config = buildPortfolioMarginChartConfig({ rows: context.allLotPerformance, lightMode, compactMode: isSmallDisplay(context), formatCurrency: (value, decimals) => context.formatCurrency(value, decimals), preferredLanguage: context.preferredLanguage });
+  } else if (view === "trend" || view === "sellthrough") {
+    const selectedIds = context.portfolioSelectedLotIds;
+    const selectedLotIdSet = new Set(selectedIds);
+    const filteredLots = context.lots.filter((lot) => selectedLotIdSet.has(lot.id));
+    const salesByLotId = getPortfolioSalesByLotId(context, filteredLots.map((lot) => lot.id));
+    config = buildPortfolioHistoryChartConfig({
+      portfolioChartView: view, lightMode, overviewMode: section === "overview", filteredLots, allLotPerformance: context.allLotPerformance, salesByLotId,
+      formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
+      formatDate: (value) => context.formatDate(value),
+      formatCompactDate: (value) => formatCompactChartDate(value, context.preferredLanguage),
+      compactMode: isSmallDisplay(context), todayDate: getTodayDate(), preferredLanguage: context.preferredLanguage
+    });
+  }
+  if (config) context.portfolioChart = new Chart(ctx, config);
 }
 
 export function initPortfolioCharts(context: PortfolioChartContext): void {
@@ -190,41 +224,7 @@ export function initPortfolioCharts(context: PortfolioChartContext): void {
   const wantsSales = section === "analytics" && context.portfolioChartView === "sales";
   const wantsPrimary = section === "overview" || (section === "analytics" && !wantsSales);
 
-  if (wantsPrimary) {
-    const chartCanvas = resolveCanvasRef(context, "portfolioWindow", "portfolioChartCanvas");
-    if (chartCanvas && isCanvasReady(chartCanvas)) {
-      const existing = Chart.getChart(chartCanvas);
-      if (existing) safeDestroyChart(existing);
-      const ctx = chartCanvas.getContext("2d");
-      if (ctx) {
-        const lightMode = Boolean(chartCanvas.closest?.(".v-theme--unionArenaLight"));
-        const view = section === "overview" ? "trend" : context.portfolioChartView;
-        let config:
-          | ReturnType<typeof buildPortfolioBreakdownChartConfig>
-          | ReturnType<typeof buildPortfolioMarginChartConfig>
-          | ReturnType<typeof buildPortfolioHistoryChartConfig>
-          | null = null;
-        if (view === "breakdown") {
-          config = buildPortfolioBreakdownChartConfig({ rows: context.allLotPerformance, lightMode, compactLegend: isSmallDisplay(context), formatCurrency: (value, decimals) => context.formatCurrency(value, decimals) });
-        } else if (view === "margin") {
-          config = buildPortfolioMarginChartConfig({ rows: context.allLotPerformance, lightMode, compactMode: isSmallDisplay(context), formatCurrency: (value, decimals) => context.formatCurrency(value, decimals), preferredLanguage: context.preferredLanguage });
-        } else if (view === "trend" || view === "sellthrough") {
-          const selectedIds = context.portfolioSelectedLotIds;
-          const selectedLotIdSet = new Set(selectedIds);
-          const filteredLots = context.lots.filter((lot) => selectedLotIdSet.has(lot.id));
-          const salesByLotId = getPortfolioSalesByLotId(context, filteredLots.map((lot) => lot.id));
-          config = buildPortfolioHistoryChartConfig({
-            portfolioChartView: view, lightMode, overviewMode: section === "overview", filteredLots, allLotPerformance: context.allLotPerformance, salesByLotId,
-            formatCurrency: (value, decimals) => context.formatCurrency(value, decimals),
-            formatDate: (value) => context.formatDate(value),
-            formatCompactDate: (value) => formatCompactChartDate(value, context.preferredLanguage),
-            compactMode: isSmallDisplay(context), todayDate: getTodayDate(), preferredLanguage: context.preferredLanguage
-          });
-        }
-        if (config) context.portfolioChart = new Chart(ctx, config);
-      }
-    }
-  }
+  if (wantsPrimary) initPrimaryPortfolioChart(context, section);
 
   if (wantsSales) {
     const canvas = resolveCanvasRef(context, "portfolioWindow", "portfolioSalesByUserChartCanvas");

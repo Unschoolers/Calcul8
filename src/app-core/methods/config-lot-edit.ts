@@ -1,3 +1,4 @@
+import type { Lot } from "../../types/app.ts";
 import { normalizeSyncLotImage } from "./ui/sync/sync-contracts.ts";
 import { normalizeWhatnotVertical } from "../../domain/whatnot-fees.ts";
 import type { ConfigLotMethodImplementation, LotConfigurationContext } from "../context/commerce.ts";
@@ -61,23 +62,11 @@ export const configLotEditMethods = {
     const nextVertical = normalizeWhatnotVertical(this.renameLotWhatnotVertical);
     const nextSku = (this.renameLotExternalSku ?? "").trim();
     const nextImage = normalizeSyncLotImage(this.renameLotImage);
-    let nextExpectedReceiptDate: string;
-    try {
-      nextExpectedReceiptDate = normalizeExpectedReceiptDate(this.renameLotExpectedReceiptDate);
-    } catch (error) {
-      if (error instanceof RangeError) {
-        this.notify(this.t("lotReceiptInvalidDate"), "error");
-        return;
-      }
-      throw error;
-    }
-    const imageChanged = normalizeSyncLotImage(lot.image) !== nextImage;
-    const categoryChanged = normalizeWhatnotVertical(lot.whatnotVertical) !== nextVertical;
-    const skuChanged = (lot.externalSku ?? "") !== nextSku;
-    const publishChanged = this.shopifyEditListing?.mode === "managed" &&
-      (lot.shopifyEnabled === true) !== (this.renameLotShopifyEnabled === true);
-    const receiptDateChanged = String(lot.expectedReceiptDate ?? "") !== nextExpectedReceiptDate;
-    if (!renameResult.changed && !categoryChanged && !skuChanged && !publishChanged && !imageChanged && !receiptDateChanged) {
+    const nextExpectedReceiptDate = readLotEditReceiptDate(this);
+    if (nextExpectedReceiptDate === null) return;
+    const changes = getLotEditChanges(this, lot, { nextVertical, nextSku, nextImage, nextExpectedReceiptDate });
+    const { publishChanged } = changes;
+    if (!renameResult.changed && !Object.values(changes).some(Boolean)) {
       closeLotEditDialog(this);
       return;
     }
@@ -92,7 +81,7 @@ export const configLotEditMethods = {
     this.whatnotVertical = nextVertical;
     this.saveLotsToStorage();
     queueWorkspaceConfigSyncPush(this);
-    if (categoryChanged || skuChanged || publishChanged || imageChanged || receiptDateChanged) queueCloudConfigSyncPush(this);
+    if (Object.values(changes).some(Boolean)) queueCloudConfigSyncPush(this);
     closeLotEditDialog(this);
     this.renameLotName = "";
     this.renameLotExpectedReceiptDate = "";
@@ -107,6 +96,36 @@ export const configLotEditMethods = {
   | "selectShopifyEditLocation" | "searchShopifyEditProducts" | "saveShopifyBinding"
   | "applyShopifyBinding" | "saveShopifyProductDetails" | "resetShopifyEditor"
 > & ThisType<LotConfigurationContext>;
+
+function readLotEditReceiptDate(context: LotConfigurationContext): string | null {
+  try {
+    return normalizeExpectedReceiptDate(context.renameLotExpectedReceiptDate);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    context.notify(context.t("lotReceiptInvalidDate"), "error");
+    return null;
+  }
+}
+
+function getLotEditChanges(
+  context: LotConfigurationContext,
+  lot: Lot,
+  next: {
+    nextVertical: ReturnType<typeof normalizeWhatnotVertical>;
+    nextSku: string;
+    nextImage: ReturnType<typeof normalizeSyncLotImage>;
+    nextExpectedReceiptDate: string;
+  }
+) {
+  return {
+    imageChanged: normalizeSyncLotImage(lot.image) !== next.nextImage,
+    categoryChanged: normalizeWhatnotVertical(lot.whatnotVertical) !== next.nextVertical,
+    skuChanged: (lot.externalSku ?? "") !== next.nextSku,
+    publishChanged: context.shopifyEditListing?.mode === "managed" &&
+      (lot.shopifyEnabled === true) !== (context.renameLotShopifyEnabled === true),
+    receiptDateChanged: String(lot.expectedReceiptDate ?? "") !== next.nextExpectedReceiptDate
+  };
+}
 
 function closeLotEditDialog(context: LotConfigurationContext): void {
   if (context.shopifyEditSaving) return;

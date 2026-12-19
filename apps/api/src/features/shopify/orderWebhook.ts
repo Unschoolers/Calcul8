@@ -46,6 +46,54 @@ export function parseShopifyOrder(body: unknown): { orderId: string; paidAt: str
   return { orderId, paidAt, lines };
 }
 
+type ConnectionLineContext = {
+  config: ApiConfig;
+  shop: string;
+  cancelled: boolean;
+  order: ReturnType<typeof parseShopifyOrder>;
+  scopeKey: string;
+  byVariant: Map<string, Awaited<ReturnType<ReturnType<typeof createShopifyListingStore>["list"]>>[number]>;
+  affected: Map<string, Set<number>>;
+};
+
+async function processConnectionLines(context: ConnectionLineContext): Promise<void> {
+  const { config, shop, cancelled, order, scopeKey, affected } = context;
+  for (const line of order.lines) {
+    const identity = { scopeKey, shop, orderId: order.orderId, lineId: line.id, variantId: line.variantId };
+    if (!await ensureOrderRecord(context, line, identity)) continue;
+    if (cancelled) await cancelShopifyOrderLine(config, scopeKey, shop, order.orderId, line.id);
+    const persisted = await getShopifyOrderRecord(config, scopeKey, shop, order.orderId, line.id);
+    if (!persisted) throw new Error("Shopify order line was not persisted");
+    assertShopifyOrderIdentity(persisted, identity);
+    if (persisted.lotId === null) continue;
+    await projectShopifyBoxSale(config, persisted);
+    const latest = await getShopifyOrderRecord(config, scopeKey, shop, order.orderId, line.id);
+    if (latest && latest.lotId !== null && latest.cancelled !== persisted.cancelled) await projectShopifyBoxSale(config, latest);
+    const lots = affected.get(scopeKey) ?? new Set<number>();
+    lots.add(persisted.lotId);
+    affected.set(scopeKey, lots);
+  }
+}
+
+async function ensureOrderRecord(
+  context: ConnectionLineContext,
+  line: OrderLine,
+  identity: { scopeKey: string; shop: string; orderId: string; lineId: string; variantId: string }
+): Promise<boolean> {
+  const { config, scopeKey, shop, order, byVariant, cancelled } = context;
+  const historical = await getShopifyOrderRecord(config, scopeKey, shop, order.orderId, line.id);
+  if (historical) {
+    assertShopifyOrderIdentity(historical, identity);
+    return true;
+  }
+  const listing = byVariant.get(line.variantId);
+  if (!cancelled && (!listing || line.quantity === 0)) return false;
+  // Cancellation records retain identity after unlink; delayed payment cannot bind to a later lot.
+  const assignment = listing ? { lotId: listing.lotId, cancelled } : { lotId: null, cancelled: true as const };
+  await recordShopifyPaidLine(config, { ...identity, ...assignment, quantity: line.quantity, paidAt: order.paidAt, unitPrice: line.unitPrice });
+  return true;
+}
+
 /** Shopify order payloads only select server-owned variant mappings; they never supply a scope or lot ID. */
 export async function processShopifyOrderWebhook(config: ApiConfig, shop: string, topic: string, body: unknown): Promise<void> {
   if (!isShopifyDomain(shop) || !["orders/paid", "orders/cancelled"].includes(topic)) throw new Error("Unsupported Shopify webhook");
@@ -57,36 +105,9 @@ export async function processShopifyOrderWebhook(config: ApiConfig, shop: string
   for (const connection of connections) {
     const listings = await store.list(connection.scopeKey);
     const byVariant = new Map(listings.filter((listing) => listing.shop === shop && isActiveShopifyListing(listing)).map((listing) => [listing.variantId, listing]));
-    for (const line of order.lines) {
-      const identity = { scopeKey: connection.scopeKey, shop, orderId: order.orderId, lineId: line.id, variantId: line.variantId };
-      const historical = await getShopifyOrderRecord(config, connection.scopeKey, shop, order.orderId, line.id);
-      if (historical) {
-        assertShopifyOrderIdentity(historical, identity);
-      } else {
-        const listing = byVariant.get(line.variantId);
-        if (!cancelled && (!listing || line.quantity === 0)) continue;
-        // Cancellation records retain identity after unlink; delayed payment cannot bind to a later lot.
-        const assignment = listing
-          ? { lotId: listing.lotId, cancelled }
-          : { lotId: null, cancelled: true as const };
-        await recordShopifyPaidLine(config, {
-          ...identity, ...assignment, quantity: line.quantity,
-          paidAt: order.paidAt, unitPrice: line.unitPrice
-        });
-      }
-      if (cancelled) await cancelShopifyOrderLine(config, connection.scopeKey, shop, order.orderId, line.id);
-      const persisted = await getShopifyOrderRecord(config, connection.scopeKey, shop, order.orderId, line.id);
-      if (!persisted) throw new Error("Shopify order line was not persisted");
-      assertShopifyOrderIdentity(persisted, identity);
-      if (persisted.lotId === null) continue;
-      await projectShopifyBoxSale(config, persisted);
-      const latest = await getShopifyOrderRecord(config, connection.scopeKey, shop, order.orderId, line.id);
-      if (latest && latest.lotId !== null && latest.cancelled !== persisted.cancelled) await projectShopifyBoxSale(config, latest);
-      const lots = affected.get(connection.scopeKey) ?? new Set<number>();
-      lots.add(persisted.lotId);
-      affected.set(connection.scopeKey, lots);
-    }
+    await processConnectionLines({ config, shop, cancelled, order, scopeKey: connection.scopeKey, byVariant, affected });
   }
+
   for (const [scopeKey, lots] of affected) {
     for (const lotId of lots) await reconcileShopifyScope(config, scopeKey, lotId);
   }

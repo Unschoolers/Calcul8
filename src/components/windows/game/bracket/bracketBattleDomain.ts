@@ -325,6 +325,29 @@ export function createBracketBattleSession(input: CreateBracketBattleSessionInpu
   };
 }
 
+function advanceBracketWinner(
+  session: BracketBattleSession,
+  match: BracketBattleMatch,
+  winnerParticipantId: string
+): void {
+  const nextMatch = getNextMatch(session, match);
+  if (nextMatch) {
+    if (match.position % 2 === 1) {
+      nextMatch.participantAId = winnerParticipantId;
+    } else {
+      nextMatch.participantBId = winnerParticipantId;
+    }
+    refreshMatchStatus(nextMatch);
+  } else {
+    const champion = session.participants.find((participant) => participant.id === winnerParticipantId);
+    if (champion) {
+      champion.status = "champion";
+    }
+    session.championParticipantId = winnerParticipantId;
+    session.status = "complete";
+  }
+}
+
 export function resolveBracketBattleMatchRoll(
   session: BracketBattleSession,
   matchId: string,
@@ -398,22 +421,7 @@ export function resolveBracketBattleMatchRoll(
   };
   session.awards.push(award);
 
-  const nextMatch = getNextMatch(session, match);
-  if (nextMatch) {
-    if (match.position % 2 === 1) {
-      nextMatch.participantAId = winnerParticipantId;
-    } else {
-      nextMatch.participantBId = winnerParticipantId;
-    }
-    refreshMatchStatus(nextMatch);
-  } else {
-    const champion = session.participants.find((participant) => participant.id === winnerParticipantId);
-    if (champion) {
-      champion.status = "champion";
-    }
-    session.championParticipantId = winnerParticipantId;
-    session.status = "complete";
-  }
+  advanceBracketWinner(session, match, winnerParticipantId);
   session.updatedAt = now();
 
   return {

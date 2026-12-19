@@ -66,6 +66,20 @@ function startOfWeek(date: Date): Date {
   return normalized;
 }
 
+function findEarliestSaleDate(lots: Lot[], salesByLotId: Map<number, Sale[]>, selectedLotIds: Set<number>, currentWeekStart: Date): Date | null {
+  const currentWeekKey = toDateKey(currentWeekStart);
+  let earliest: Date | null = null;
+  for (const lot of lots) {
+    if (!selectedLotIds.has(lot.id)) continue;
+    for (const sale of salesByLotId.get(lot.id) ?? []) {
+      const saleDate = parseDateOnly(String(sale.date || ""));
+      if (!saleDate || toDateKey(startOfWeek(saleDate)) > currentWeekKey) continue;
+      if (!earliest || saleDate < earliest) earliest = saleDate;
+    }
+  }
+  return earliest;
+}
+
 function buildWeekBucketsWithLocale(
   todayDate: string,
   preferredLanguage: string,
@@ -79,16 +93,7 @@ function buildWeekBucketsWithLocale(
   const currentWeekStart = startOfWeek(today);
   let startWeek = new Date(currentWeekStart);
   if (period === "all") {
-    const currentWeekKey = toDateKey(currentWeekStart);
-    let earliest: Date | null = null;
-    for (const lot of lots) {
-      if (!selectedLotIds.has(lot.id)) continue;
-      for (const sale of salesByLotId.get(lot.id) ?? []) {
-        const saleDate = parseDateOnly(String(sale.date || ""));
-        if (!saleDate || toDateKey(startOfWeek(saleDate)) > currentWeekKey) continue;
-        if (!earliest || saleDate < earliest) earliest = saleDate;
-      }
-    }
+    const earliest = findEarliestSaleDate(lots, salesByLotId, selectedLotIds, currentWeekStart);
     if (!earliest) return [];
     startWeek = startOfWeek(earliest);
   } else {
@@ -202,7 +207,7 @@ function hasAnyNonZeroValue(values: number[]): boolean {
   return values.some((value) => Math.abs(Number(value) || 0) > 0.000001);
 }
 
-export function buildPortfolioSalesByUserChartData(params: {
+type PortfolioSalesByUserChartParams = {
   lots: Lot[];
   salesByLotId: Map<number, Sale[]>;
   selectedLotIds: number[];
@@ -214,63 +219,16 @@ export function buildPortfolioSalesByUserChartData(params: {
   period?: PortfolioSalesByUserPeriod;
   todayDate: string;
   preferredLanguage?: string;
-}): PortfolioSalesByUserChartData {
+};
+
+export function buildPortfolioSalesByUserChartData(params: PortfolioSalesByUserChartParams): PortfolioSalesByUserChartData {
   const selectedLotIdSet = new Set(params.selectedLotIds);
   const weeks = buildWeekBucketsWithLocale(params.todayDate, params.preferredLanguage || "", params.period, params.lots, params.salesByLotId, selectedLotIdSet);
   const weekIndexByKey = new Map(weeks.map((week, index) => [week.key, index] as const));
   const palette = chartPalette(params.lightMode).categories;
   const seriesMap = new Map<string, { label: string; values: number[] }>();
 
-  for (const lot of params.lots) {
-    if (!selectedLotIdSet.has(lot.id)) continue;
-    const nativeLot = { ...lot, exchangeRate: normalizeUsdToCadRate(lot.exchangeRate, DEFAULT_VALUES.EXCHANGE_RATE) };
-    const sales = params.salesByLotId.get(lot.id) ?? [];
-    const lotSummary = calculateLotPerformanceSummary(nativeLot, sales, DEFAULT_VALUES.EXCHANGE_RATE);
-
-    for (const sale of sales) {
-      const saleDate = parseDateOnly(String(sale.date || ""));
-      if (!saleDate) continue;
-      const weekKey = toDateKey(startOfWeek(saleDate));
-      const weekIndex = weekIndexByKey.get(weekKey);
-      if (weekIndex == null) continue;
-
-      const identity = params.grouping === "total"
-        ? { key: "total", label: "Total" }
-        : getSeriesIdentity(params.scopeType, sale.updatedBy, params.workspaceMembers, params.preferredLanguage);
-      const current = seriesMap.get(identity.key) ?? {
-        label: identity.label,
-        values: weeks.map(() => 0)
-      };
-      if (params.metric === "count") {
-        current.values[weekIndex] += 1;
-      } else {
-        const saleNetRevenue = calculateSaleNetRevenue(sale, nativeLot.sellingTaxPercent, nativeLot);
-        const amount = params.metric === "revenue"
-          ? saleNetRevenue
-          : calculateSaleProfit({
-            sale,
-            lotType: getLotType(nativeLot),
-            packsPerBox: nativeLot.packsPerBox,
-            sellingTaxPercent: nativeLot.sellingTaxPercent,
-            totalCaseCost: lotSummary.totalCost,
-            totalPacks: lotSummary.totalPacks,
-            purchaseCurrency: nativeLot.currency,
-            sellingCurrency: nativeLot.sellingCurrency,
-            exchangeRate: nativeLot.exchangeRate,
-            singlesPurchases: nativeLot.singlesPurchases,
-            defaultExchangeRate: DEFAULT_VALUES.EXCHANGE_RATE,
-            feeProfileInput: nativeLot
-          });
-        current.values[weekIndex] += convertAmountToCad(
-          amount,
-          nativeLot.sellingCurrency,
-          nativeLot.exchangeRate,
-          DEFAULT_VALUES.EXCHANGE_RATE
-        );
-      }
-      seriesMap.set(identity.key, current);
-    }
-  }
+  populateSalesSeries({ params, selectedLotIdSet, weeks, weekIndexByKey, seriesMap });
 
   return {
     weeks,
@@ -288,6 +246,79 @@ export function buildPortfolioSalesByUserChartData(params: {
         || compareLocalizedText(left.label, right.label, params.preferredLanguage || "")
       ))
   };
+}
+
+function populateSalesSeries(context: {
+  params: PortfolioSalesByUserChartParams;
+  selectedLotIdSet: Set<number>;
+  weeks: PortfolioSalesByUserWeekBucket[];
+  weekIndexByKey: Map<string, number>;
+  seriesMap: Map<string, { label: string; values: number[] }>;
+}): void {
+  const { params, selectedLotIdSet, weeks, weekIndexByKey, seriesMap } = context;
+  for (const lot of params.lots) {
+    if (!selectedLotIdSet.has(lot.id)) continue;
+    const nativeLot = { ...lot, exchangeRate: normalizeUsdToCadRate(lot.exchangeRate, DEFAULT_VALUES.EXCHANGE_RATE) };
+    const sales = params.salesByLotId.get(lot.id) ?? [];
+    const lotSummary = calculateLotPerformanceSummary(nativeLot, sales, DEFAULT_VALUES.EXCHANGE_RATE);
+
+    for (const sale of sales) {
+      addSaleToSeries({ params, weeks, weekIndexByKey, seriesMap, nativeLot, lotSummary, sale });
+    }
+  }
+}
+
+function addSaleToSeries(context: {
+  params: PortfolioSalesByUserChartParams;
+  weeks: PortfolioSalesByUserWeekBucket[];
+  weekIndexByKey: Map<string, number>;
+  seriesMap: Map<string, { label: string; values: number[] }>;
+  nativeLot: Lot;
+  lotSummary: ReturnType<typeof calculateLotPerformanceSummary>;
+  sale: Sale;
+}): void {
+  const { params, weeks, weekIndexByKey, seriesMap, nativeLot, lotSummary, sale } = context;
+  const saleDate = parseDateOnly(String(sale.date || ""));
+  if (!saleDate) return;
+  const weekKey = toDateKey(startOfWeek(saleDate));
+  const weekIndex = weekIndexByKey.get(weekKey);
+  if (weekIndex == null) return;
+
+  const identity = params.grouping === "total"
+    ? { key: "total", label: "Total" }
+    : getSeriesIdentity(params.scopeType, sale.updatedBy, params.workspaceMembers, params.preferredLanguage);
+  const current = seriesMap.get(identity.key) ?? {
+    label: identity.label,
+    values: weeks.map(() => 0)
+  };
+  if (params.metric === "count") {
+    current.values[weekIndex] += 1;
+  } else {
+    const saleNetRevenue = calculateSaleNetRevenue(sale, nativeLot.sellingTaxPercent, nativeLot);
+    const amount = params.metric === "revenue"
+      ? saleNetRevenue
+      : calculateSaleProfit({
+        sale,
+        lotType: getLotType(nativeLot),
+        packsPerBox: nativeLot.packsPerBox,
+        sellingTaxPercent: nativeLot.sellingTaxPercent,
+        totalCaseCost: lotSummary.totalCost,
+        totalPacks: lotSummary.totalPacks,
+        purchaseCurrency: nativeLot.currency,
+        sellingCurrency: nativeLot.sellingCurrency,
+        exchangeRate: nativeLot.exchangeRate,
+        singlesPurchases: nativeLot.singlesPurchases,
+        defaultExchangeRate: DEFAULT_VALUES.EXCHANGE_RATE,
+        feeProfileInput: nativeLot
+      });
+    current.values[weekIndex] += convertAmountToCad(
+      amount,
+      nativeLot.sellingCurrency,
+      nativeLot.exchangeRate,
+      DEFAULT_VALUES.EXCHANGE_RATE
+    );
+  }
+  seriesMap.set(identity.key, current);
 }
 
 export function buildPortfolioSalesByUserDrilldownRows(params: {

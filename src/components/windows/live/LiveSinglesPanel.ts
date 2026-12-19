@@ -489,21 +489,7 @@ export const LiveSinglesPanel = {
       }
       this.liveSinglesQuantities = nextQuantities;
 
-      const existingPrices = this.liveSinglesIndividualPrices as Record<number, number>;
-      const nextPrices: Record<number, number> = {};
-      for (const [rawId, rawPrice] of Object.entries(existingPrices)) {
-        const entryId = toPositiveInt(rawId);
-        if (!entryId || !selectedSet.has(entryId)) continue;
-        const parsedPrice = Number(rawPrice);
-        if (!Number.isFinite(parsedPrice) || parsedPrice < 0) continue;
-        nextPrices[entryId] = roundCurrency(parsedPrice);
-      }
-
-      for (const entry of (this.effectiveLiveSinglesEntries || []) as SinglesPurchaseEntry[]) {
-        if (nextPrices[entry.id] != null) continue;
-        nextPrices[entry.id] = this.getSuggestedIndividualPrice(entry);
-      }
-      this.liveSinglesIndividualPrices = nextPrices;
+      LiveSinglesPanel.methods.syncLiveSinglesIndividualPrices.call(this, selectedSet);
 
       if (selectedSet.size === 0) {
         this.liveSinglesQuantities = {};
@@ -522,6 +508,25 @@ export const LiveSinglesPanel = {
       if (this.liveSinglesBundlePrice == null || Number.isNaN(Number(this.liveSinglesBundlePrice))) {
         this.liveSinglesBundlePrice = this.liveSinglesSuggestedBundlePrice;
       }
+    },
+
+    syncLiveSinglesIndividualPrices(this: LiveSinglesPanelThis, selectedSet: Set<number>): void {
+      const existingPrices = this.liveSinglesIndividualPrices as Record<number, number>;
+      const nextPrices: Record<number, number> = {};
+      for (const [rawId, rawPrice] of Object.entries(existingPrices)) {
+        const entryId = toPositiveInt(rawId);
+        if (!entryId || !selectedSet.has(entryId)) continue;
+        const parsedPrice = Number(rawPrice);
+        if (!Number.isFinite(parsedPrice) || parsedPrice < 0) continue;
+        nextPrices[entryId] = roundCurrency(parsedPrice);
+      }
+
+      for (const entry of (this.effectiveLiveSinglesEntries || []) as SinglesPurchaseEntry[]) {
+        if (nextPrices[entry.id] != null) continue;
+        nextPrices[entry.id] = this.getSuggestedIndividualPrice(entry);
+      }
+      this.liveSinglesIndividualPrices = nextPrices;
+
     },
 
     getIndividualPrice(this: LiveSinglesPanelThis, entry: SinglesPurchaseEntry): number {

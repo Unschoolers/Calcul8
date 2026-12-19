@@ -120,6 +120,30 @@ function getLotValue(lot: Lot): number | null {
   return Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+function addSinglesPrizeItems(
+  items: BracketBattlePrizeCatalogItem[],
+  lot: Lot,
+  singlesItemFallback: string
+): void {
+  for (const entry of lot.singlesPurchases || []) {
+    if (!entry || !Number.isFinite(Number(entry.id))) continue;
+    const cardNumber = normalizeText(entry.cardNumber);
+    const title = `${normalizeText(entry.item) || singlesItemFallback}${cardNumber ? ` #${cardNumber}` : ""}`;
+    items.push({
+      value: `singles:${lot.id}:${entry.id}`,
+      title,
+      subtitle: lot.name,
+      sourceType: "singles",
+      label: title,
+      lotId: lot.id,
+      singlesPurchaseEntryId: entry.id,
+      quantity: 1,
+      cost: normalizeNonNegativeNumber(entry.cost),
+      valueEstimate: normalizeNonNegativeNumber(entry.marketValue)
+    });
+  }
+}
+
 export function buildBracketBattlePrizeCatalog(
   lots: Lot[],
   preferredLanguage: string = ""
@@ -129,23 +153,7 @@ export function buildBracketBattlePrizeCatalog(
   for (const lot of lots || []) {
     if (!lot || !Number.isFinite(Number(lot.id))) continue;
     if (isSinglesLot(lot)) {
-      for (const entry of lot.singlesPurchases || []) {
-        if (!entry || !Number.isFinite(Number(entry.id))) continue;
-        const cardNumber = normalizeText(entry.cardNumber);
-        const title = `${normalizeText(entry.item) || singlesItemFallback}${cardNumber ? ` #${cardNumber}` : ""}`;
-        items.push({
-          value: `singles:${lot.id}:${entry.id}`,
-          title,
-          subtitle: lot.name,
-          sourceType: "singles",
-          label: title,
-          lotId: lot.id,
-          singlesPurchaseEntryId: entry.id,
-          quantity: 1,
-          cost: normalizeNonNegativeNumber(entry.cost),
-          valueEstimate: normalizeNonNegativeNumber(entry.marketValue)
-        });
-      }
+      addSinglesPrizeItems(items, lot, singlesItemFallback);
       continue;
     }
 

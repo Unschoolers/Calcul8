@@ -240,6 +240,110 @@ function getDesktopSinglesSortValue(
   return context.getSinglesEntryMarketTotalInSellingCurrency(entry, quantity);
 }
 
+function selectRefreshedCatalogRow(entry: SinglesPurchaseEntry, suggestions: SinglesCardSuggestion[], item: string, cardNo: string): SinglesPurchaseEntry | null {
+  const itemLower = item.toLocaleLowerCase();
+  const cardNoLower = cardNo.toLocaleLowerCase();
+  const exact = suggestions.find((suggestion) => {
+    const suggestionName = String(suggestion.name || "").trim().toLocaleLowerCase();
+    if (suggestionName !== itemLower) return false;
+    if (!cardNoLower) return true;
+    const suggestionCardNo = String(suggestion.cardNo || "").trim().toLocaleLowerCase();
+    return suggestionCardNo === cardNoLower;
+  });
+
+  const fallback = suggestions.find((suggestion) => (
+    String(suggestion.name || "").trim().toLocaleLowerCase() === itemLower
+  ));
+  const selected = exact ?? fallback;
+  if (!selected) return null;
+
+  const marketPrice = Number(selected.marketPrice);
+  if (!Number.isFinite(marketPrice) || marketPrice < 0) return null;
+
+  const previousMarketValue = Number(entry.marketValue);
+  const shouldUpdateMarketValue = !Number.isFinite(previousMarketValue)
+    || Math.abs(previousMarketValue - marketPrice) >= 0.0001;
+  const nextImage = String(entry.image || "").trim() || String(selected.image || "").trim();
+
+  if (!shouldUpdateMarketValue && nextImage === String(entry.image || "").trim()) {
+    return null;
+  }
+
+  return {
+    ...entry,
+    marketValue: marketPrice,
+    image: nextImage
+  };
+}
+
+async function refreshCatalogRows(rows: SinglesPurchaseEntry[], nextRows: SinglesPurchaseEntry[], request: (query: string) => Promise<SinglesCardSuggestion[]>): Promise<{ updatedCount: number; attemptedCount: number; failedCount: number }> {
+  let updatedCount = 0, attemptedCount = 0, failedCount = 0;
+  for (let index = 0; index < rows.length; index += 1) {
+    const entry = rows[index];
+    const item = String(entry.item || "").trim();
+    const cardNo = String(entry.cardNumber || "").trim();
+    if (!item) continue;
+    attemptedCount += 1;
+    try {
+      const suggestions = await request(cardNo ? `${item} ${cardNo}` : item);
+      if (!Array.isArray(suggestions) || suggestions.length === 0) continue;
+      const updated = selectRefreshedCatalogRow(entry, suggestions, item, cardNo);
+      if (!updated) continue;
+      nextRows[index] = updated;
+      updatedCount += 1;
+    } catch {
+      failedCount += 1;
+    }
+  }
+  return { updatedCount, attemptedCount, failedCount };
+}
+
+function reportCatalogRefresh(context: SinglesWindowThis, nextRows: SinglesPurchaseEntry[], counts: { updatedCount: number; attemptedCount: number; failedCount: number }, t: ((key: string) => string) | undefined): void {
+  const { updatedCount, attemptedCount, failedCount } = counts;
+  if (updatedCount > 0) {
+    context.singlesPurchases = nextRows;
+    context.onSinglesPurchaseRowsChange?.();
+    const suffix = updatedCount === 1 ? "" : "s";
+    const message = typeof t === "function"
+      ? t("singlesMarketRefreshUpdatedToast")
+        .replace(/\{\{count\}\}|\{count\}/g, String(updatedCount))
+        .replace(/\{\{suffix\}\}|\{suffix\}/g, suffix)
+      : `Updated market values for ${updatedCount} row${suffix}.`;
+    context.notify?.(
+      message,
+      "success"
+    );
+    return;
+  }
+
+  if (attemptedCount === 0) {
+    context.notify?.(
+      typeof t === "function"
+        ? t("singlesMarketRefreshNoEligibleInfo")
+        : "No catalog-linked singles rows were eligible for refresh.",
+      "info"
+    );
+    return;
+  }
+
+  if (failedCount > 0) {
+    context.notify?.(
+      typeof t === "function"
+        ? t("singlesMarketRefreshPartialWarning")
+        : "Market value refresh completed with errors. Try again.",
+      "warning"
+    );
+    return;
+  }
+
+  context.notify?.(
+    typeof t === "function"
+      ? t("singlesMarketRefreshAlreadyUpToDateInfo")
+      : "All market values are already up to date.",
+    "info"
+  );
+}
+
 export const singlesConfigWindowDefinition = {
   name: "SinglesConfigWindow",
   data() {
@@ -722,9 +826,6 @@ export const singlesConfigWindowDefinition = {
       }
 
       this.isSinglesMarketRefreshBusy = true;
-      let updatedCount = 0;
-      let attemptedCount = 0;
-      let failedCount = 0;
       const requestSinglesCardSuggestions = (
         this as { requestSinglesCardSuggestions: (query: string, signal?: AbortSignal) => Promise<SinglesCardSuggestion[]> }
       ).requestSinglesCardSuggestions;
@@ -732,100 +833,10 @@ export const singlesConfigWindowDefinition = {
       try {
         const nextRows: SinglesPurchaseEntry[] = [...rows];
 
-        for (let index = 0; index < rows.length; index += 1) {
-          const entry = rows[index];
-          const item = String(entry.item || "").trim();
-          const cardNo = String(entry.cardNumber || "").trim();
-          if (!item) continue;
+        const { updatedCount, attemptedCount, failedCount } = await refreshCatalogRows(rows, nextRows, requestSinglesCardSuggestions);
 
-          attemptedCount += 1;
-          const query = cardNo ? `${item} ${cardNo}` : item;
+        reportCatalogRefresh(this, nextRows, { updatedCount, attemptedCount, failedCount }, t);
 
-          try {
-            const suggestions = await requestSinglesCardSuggestions(query);
-            if (!Array.isArray(suggestions) || suggestions.length === 0) continue;
-
-            const itemLower = item.toLocaleLowerCase();
-            const cardNoLower = cardNo.toLocaleLowerCase();
-            const exact = suggestions.find((suggestion) => {
-              const suggestionName = String(suggestion.name || "").trim().toLocaleLowerCase();
-              if (suggestionName !== itemLower) return false;
-              if (!cardNoLower) return true;
-              const suggestionCardNo = String(suggestion.cardNo || "").trim().toLocaleLowerCase();
-              return suggestionCardNo === cardNoLower;
-            });
-
-            const fallback = suggestions.find((suggestion) => (
-              String(suggestion.name || "").trim().toLocaleLowerCase() === itemLower
-            ));
-            const selected = exact ?? fallback;
-            if (!selected) continue;
-
-            const marketPrice = Number(selected.marketPrice);
-            if (!Number.isFinite(marketPrice) || marketPrice < 0) continue;
-
-            const previousMarketValue = Number(entry.marketValue);
-            const shouldUpdateMarketValue = !Number.isFinite(previousMarketValue)
-              || Math.abs(previousMarketValue - marketPrice) >= 0.0001;
-            const nextImage = String(entry.image || "").trim() || String(selected.image || "").trim();
-
-            if (!shouldUpdateMarketValue && nextImage === String(entry.image || "").trim()) {
-              continue;
-            }
-
-            nextRows[index] = {
-              ...entry,
-              marketValue: marketPrice,
-              image: nextImage
-            };
-            updatedCount += 1;
-          } catch {
-            failedCount += 1;
-          }
-        }
-
-        if (updatedCount > 0) {
-          this.singlesPurchases = nextRows;
-          this.onSinglesPurchaseRowsChange?.();
-          const suffix = updatedCount === 1 ? "" : "s";
-          const message = typeof t === "function"
-            ? t("singlesMarketRefreshUpdatedToast")
-              .replace(/\{\{count\}\}|\{count\}/g, String(updatedCount))
-              .replace(/\{\{suffix\}\}|\{suffix\}/g, suffix)
-            : `Updated market values for ${updatedCount} row${suffix}.`;
-          this.notify?.(
-            message,
-            "success"
-          );
-          return;
-        }
-
-        if (attemptedCount === 0) {
-          this.notify?.(
-            typeof t === "function"
-              ? t("singlesMarketRefreshNoEligibleInfo")
-              : "No catalog-linked singles rows were eligible for refresh.",
-            "info"
-          );
-          return;
-        }
-
-        if (failedCount > 0) {
-          this.notify?.(
-            typeof t === "function"
-              ? t("singlesMarketRefreshPartialWarning")
-              : "Market value refresh completed with errors. Try again.",
-            "warning"
-          );
-          return;
-        }
-
-        this.notify?.(
-          typeof t === "function"
-            ? t("singlesMarketRefreshAlreadyUpToDateInfo")
-            : "All market values are already up to date.",
-          "info"
-        );
       } finally {
         this.isSinglesMarketRefreshBusy = false;
       }

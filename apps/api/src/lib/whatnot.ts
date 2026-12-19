@@ -533,6 +533,65 @@ export function buildWhatnotImportRowFromNormalizedInput(
   };
 }
 
+type WhatnotOrderEdge = NonNullable<NonNullable<WhatnotOrdersQueryResponse["orders"]>["edges"]>[number];
+type WhatnotOrderNode = NonNullable<WhatnotOrderEdge["node"]>;
+type WhatnotOrderItem = NonNullable<NonNullable<NonNullable<WhatnotOrderNode["items"]>["edges"]>[number]["node"]>;
+
+function getWhatnotOrderPrices(item: WhatnotOrderItem | undefined): { quantity: number; price: number; originalItemPrice: number } {
+  return {
+    quantity: Math.max(1, Math.floor(Number(item?.quantity) || 1)),
+    price: toCurrencyAmountDollars(item?.subtotal?.amount ?? item?.price?.amount ?? 0),
+    originalItemPrice: toCurrencyAmountDollars(item?.price?.amount ?? item?.subtotal?.amount ?? 0)
+  };
+}
+
+function getWhatnotOrderStatus(order: WhatnotOrderNode | undefined): string {
+  return String(order?.status ?? "CREATED").trim() || "CREATED";
+}
+
+function buildWhatnotOrderRow(
+  edge: WhatnotOrderEdge,
+  externalAccountId: string
+): WhatnotImportRowDocument | null {
+  const order = edge?.node;
+  const orderId = String(order?.id ?? "").trim();
+  const orderItem = order?.items?.edges?.[0]?.node;
+  const orderItemId = String(orderItem?.id ?? "").trim();
+  if (!orderId || !orderItemId) return null;
+
+  const { quantity, price, originalItemPrice } = getWhatnotOrderPrices(orderItem);
+  const buyerShipping = toCurrencyAmountDollars(order?.shippingPrice?.amount ?? 0);
+  const date = toDateOnly(order?.createdAt);
+  const orderStatus = getWhatnotOrderStatus(order);
+  const title = `Order item ${orderItemId.slice(-8)}`;
+  const candidate = normalizeWhatnotImportCandidate({
+    externalOrderId: orderId, externalOrderItemId: orderItemId, externalAccountId,
+    title, listingTitle: title, quantity, price,
+    originalItemPrice,
+    buyerShipping, date, orderPlacedAt: String(order?.createdAt ?? "").trim(), orderStatus
+  });
+  const payloadFingerprint = buildWhatnotImportFingerprint({
+    externalOrderId: candidate.externalOrderId,
+    externalOrderItemId: candidate.externalOrderItemId,
+    quantity: candidate.quantity,
+    price: candidate.price,
+    buyerShipping: candidate.buyerShipping,
+    date: candidate.date,
+    orderStatus: candidate.orderStatus
+  });
+
+  return {
+    ...candidate,
+    rowId: candidate.externalOrderItemId,
+    externalAccountId,
+    payloadFingerprint,
+    action: "create",
+    matchSource: "none",
+    requiresManualReview: true
+  };
+
+}
+
 export async function fetchWhatnotOrdersPage(
   config: ApiConfig,
   accessTokenCiphertext: string,
@@ -555,45 +614,8 @@ export async function fetchWhatnotOrdersPage(
 
   const rows: WhatnotImportRowDocument[] = [];
   for (const edge of payload.orders?.edges ?? []) {
-    const order = edge?.node;
-    const orderId = String(order?.id ?? "").trim();
-    const orderItem = order?.items?.edges?.[0]?.node;
-    const orderItemId = String(orderItem?.id ?? "").trim();
-    if (!orderId || !orderItemId) continue;
-
-    const quantity = Math.max(1, Math.floor(Number(orderItem?.quantity) || 1));
-    const price = toCurrencyAmountDollars(
-      orderItem?.subtotal?.amount ?? orderItem?.price?.amount ?? 0
-    );
-    const buyerShipping = toCurrencyAmountDollars(order?.shippingPrice?.amount ?? 0);
-    const date = toDateOnly(order?.createdAt);
-    const orderStatus = String(order?.status ?? "CREATED").trim() || "CREATED";
-    const title = `Order item ${orderItemId.slice(-8)}`;
-    const candidate = normalizeWhatnotImportCandidate({
-      externalOrderId: orderId, externalOrderItemId: orderItemId, externalAccountId,
-      title, listingTitle: title, quantity, price,
-      originalItemPrice: toCurrencyAmountDollars(orderItem?.price?.amount ?? orderItem?.subtotal?.amount ?? 0),
-      buyerShipping, date, orderPlacedAt: String(order?.createdAt ?? "").trim(), orderStatus
-    });
-    const payloadFingerprint = buildWhatnotImportFingerprint({
-      externalOrderId: candidate.externalOrderId,
-      externalOrderItemId: candidate.externalOrderItemId,
-      quantity: candidate.quantity,
-      price: candidate.price,
-      buyerShipping: candidate.buyerShipping,
-      date: candidate.date,
-      orderStatus: candidate.orderStatus
-    });
-
-    rows.push({
-      ...candidate,
-      rowId: candidate.externalOrderItemId,
-      externalAccountId,
-      payloadFingerprint,
-      action: "create",
-      matchSource: "none",
-      requiresManualReview: true
-    });
+    const row = buildWhatnotOrderRow(edge, externalAccountId);
+    if (row) rows.push(row);
   }
 
   return {

@@ -134,31 +134,7 @@ export async function runSalesValidation({ config, fetchImpl = globalThis.fetch,
   let failed;
   let cleanupFailed = 0;
   let verificationStatus = 0;
-  await Promise.all(attempts.map(async ({ id, mutationId, fixture }) => {
-    const started = Date.now();
-    try {
-      const fixtureUrl = routeUrl(config.apiBase, fixture.lotId);
-      const fixtureHeaders = { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken };
-      const result = await requestJson(fetchImpl, fixtureUrl, {
-        method: "POST",
-        headers: fixtureHeaders,
-        timeoutMs: config.timeoutMs,
-        body: {
-          sale: { id, type: "wheel", quantity: 0, packsCount: 0, price: 0, date: new Date().toISOString().slice(0, 10) },
-          mutationId
-        }
-      });
-      durations.push(Date.now() - started);
-      if (!result.ok || result.data?.ok !== true || String(result.data?.sale?.id) !== id) {
-        return { id, ok: false };
-      }
-      created += 1;
-      return { id, ok: true };
-    } catch {
-      durations.push(Date.now() - started);
-      return { id, ok: false };
-    }
-  }));
+  await createSales();
 
   const grouped = new Map();
   for (const attempt of attempts) {
@@ -168,42 +144,35 @@ export async function runSalesValidation({ config, fetchImpl = globalThis.fetch,
     group.attempts.push(attempt);
     grouped.set(key, group);
   }
-  const listedById = new Map();
-  for (const { fixture, attempts: groupAttempts } of grouped.values()) {
-    try {
-      const list = await requestJson(fetchImpl, routeUrl(config.apiBase, fixture.lotId), {
-        headers: { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken },
-        timeoutMs: config.timeoutMs
-      });
-      verificationStatus = list.status;
-      const listedIds = list.ok && Array.isArray(list.data?.sales)
-        ? new Set(list.data.sales.map((sale) => String(sale?.id ?? "")))
-        : new Set();
-      for (const { id } of groupAttempts) listedById.set(id, listedIds.has(id));
-    } catch {
-      for (const { id } of groupAttempts) listedById.set(id, false);
-    }
-  }
+  const listedById = await listSalesForVerification();
   verified = attempts.filter(({ id }) => listedById.get(id)).length;
   failed = attempts.length - verified;
 
-  // Re-read before cleanup so a response lost after commit is still recoverable.
-  for (const { fixture, attempts: groupAttempts } of grouped.values()) {
-    let currentById;
-    try {
-      const list = await requestJson(fetchImpl, routeUrl(config.apiBase, fixture.lotId), {
-        headers: { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken },
-        timeoutMs: config.timeoutMs
-      });
-      if (!list.ok || !Array.isArray(list.data?.sales)) {
+  await cleanupSales();
+
+  async function cleanupSales() {
+    // Re-read before cleanup so a response lost after commit is still recoverable.
+    for (const { fixture, attempts: groupAttempts } of grouped.values()) {
+      let currentById;
+      try {
+        const list = await requestJson(fetchImpl, routeUrl(config.apiBase, fixture.lotId), {
+          headers: { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken },
+          timeoutMs: config.timeoutMs
+        });
+        if (!list.ok || !Array.isArray(list.data?.sales)) {
+          cleanupFailed += groupAttempts.length;
+          continue;
+        }
+        currentById = new Map(list.data.sales.map((sale) => [String(sale?.id ?? ""), sale]));
+      } catch {
         cleanupFailed += groupAttempts.length;
         continue;
       }
-      currentById = new Map(list.data.sales.map((sale) => [String(sale?.id ?? ""), sale]));
-    } catch {
-      cleanupFailed += groupAttempts.length;
-      continue;
+      await deleteListedSales(fixture, groupAttempts, currentById);
     }
+  }
+
+  async function deleteListedSales(fixture, groupAttempts, currentById) {
     const fixtureHeaders = { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken };
     for (const { id } of groupAttempts) {
       const sale = currentById.get(id);
@@ -222,6 +191,54 @@ export async function runSalesValidation({ config, fetchImpl = globalThis.fetch,
         cleanupFailed += 1;
       }
     }
+  }
+
+  async function listSalesForVerification() {
+    const listedById = new Map();
+    for (const { fixture, attempts: groupAttempts } of grouped.values()) {
+      try {
+        const list = await requestJson(fetchImpl, routeUrl(config.apiBase, fixture.lotId), {
+          headers: { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken },
+          timeoutMs: config.timeoutMs
+        });
+        verificationStatus = list.status;
+        const listedIds = list.ok && Array.isArray(list.data?.sales)
+          ? new Set(list.data.sales.map((sale) => String(sale?.id ?? "")))
+          : new Set();
+        for (const { id } of groupAttempts) listedById.set(id, listedIds.has(id));
+      } catch {
+        for (const { id } of groupAttempts) listedById.set(id, false);
+      }
+    }
+    return listedById;
+  }
+
+  async function createSales() {
+    await Promise.all(attempts.map(async ({ id, mutationId, fixture }) => {
+      const started = Date.now();
+      try {
+        const fixtureUrl = routeUrl(config.apiBase, fixture.lotId);
+        const fixtureHeaders = { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken };
+        const result = await requestJson(fetchImpl, fixtureUrl, {
+          method: "POST",
+          headers: fixtureHeaders,
+          timeoutMs: config.timeoutMs,
+          body: {
+            sale: { id, type: "wheel", quantity: 0, packsCount: 0, price: 0, date: new Date().toISOString().slice(0, 10) },
+            mutationId
+          }
+        });
+        durations.push(Date.now() - started);
+        if (!result.ok || result.data?.ok !== true || String(result.data?.sale?.id) !== id) {
+          return { id, ok: false };
+        }
+        created += 1;
+        return { id, ok: true };
+      } catch {
+        durations.push(Date.now() - started);
+        return { id, ok: false };
+      }
+    }));
   }
 
   return {

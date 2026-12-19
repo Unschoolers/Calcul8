@@ -44,10 +44,27 @@ async function authoritativePreview(config: Parameters<typeof getShopifyConnecti
   const currency = lot.usesSystemPricingDefaults ? snapshot.systemPricingDefaults?.sellingCurrency : lot.sellingCurrency;
   const normalizedLot = { ...lot, sellingCurrency: currency || "CAD", boxPriceSell: price };
   const normalizedSales = normalizeBoxSales(rawSales);
-  let built: ReturnType<typeof buildShopifyDraftPreview>;
-  try { built = buildShopifyDraftPreview({ scopeKey, shop: connection.shop, generation: connection.generation ?? 0, lot: normalizedLot, sales: normalizedSales, locations, shopCurrency, price, ...(modern ? { overrides: modern.overrides, bindingVersion: modern.bindingVersion } : { variantTitle: "Sealed box" }) }); }
-  catch (error) { const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : ShopifyErrorCode.INVENTORY_INVALID; throw new HttpError(400, error instanceof Error ? error.message : "Shopify product details are invalid", code); }
+  const built = buildAuthoritativeDraft({ scopeKey, connection, normalizedLot, normalizedSales, locations, shopCurrency, price, modern });
   return { ...built, locationNames: new Map(locations.map(location => [location.id, location.name])) };
+}
+
+function buildAuthoritativeDraft({ scopeKey, connection, normalizedLot, normalizedSales, locations, shopCurrency, price, modern }: {
+  scopeKey: string; connection: NonNullable<Awaited<ReturnType<typeof getShopifyConnection>>>;
+  normalizedLot: Parameters<typeof buildShopifyDraftPreview>[0]["lot"]; normalizedSales: Parameters<typeof buildShopifyDraftPreview>[0]["sales"];
+  locations: Parameters<typeof buildShopifyDraftPreview>[0]["locations"]; shopCurrency: string; price: Parameters<typeof buildShopifyDraftPreview>[0]["price"];
+  modern?: { overrides?: DraftOverrides; bindingVersion: string | null };
+}): ReturnType<typeof buildShopifyDraftPreview> {
+  try { return buildShopifyDraftPreview({ scopeKey, shop: connection.shop, generation: connection.generation ?? 0, lot: normalizedLot, sales: normalizedSales, locations, shopCurrency, price, ...(modern ? { overrides: modern.overrides, bindingVersion: modern.bindingVersion } : { variantTitle: "Sealed box" }) }); }
+  catch (error) { const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : ShopifyErrorCode.INVENTORY_INVALID; throw new HttpError(400, error instanceof Error ? error.message : "Shopify product details are invalid", code); }
+}
+
+function validatePreviewBinding(body: Record<string, unknown>, connection: NonNullable<Awaited<ReturnType<typeof getShopifyConnection>>>, mapping: ShopifyListing | null, modern: boolean, overrides: ReturnType<typeof normalizeDraftOverrides> | undefined): void {
+  if (modern) {
+    if (!Number.isSafeInteger(body.generation) || body.generation !== (connection.generation ?? 0)) throw new HttpError(409, "Shopify connection changed", ShopifyErrorCode.CONNECTION_CHANGED);
+    if (body.expectedVersion !== (mapping?.version ?? null)) throw new HttpError(409, "Shopify binding changed", ShopifyErrorCode.BINDING_CHANGED);
+    if (body.overrides != null && !overrides) throw new HttpError(400, "Invalid Shopify title, price or location");
+  }
+  if (mapping && (!modern || (mapping.shop === connection.shop && isActiveShopifyListing(mapping)))) throw new HttpError(409, "This lot already has a Shopify product link", ShopifyErrorCode.ALREADY_LINKED);
 }
 
 export async function shopifyProductCreatePreview(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
@@ -60,12 +77,7 @@ export async function shopifyProductCreatePreview(request: HttpRequest, context:
       const mapping = await createShopifyListingStore(config).get(scope.partitionKey, fields.lotId);
       const modern = body.manager === true;
       const overrides = body.overrides == null ? undefined : normalizeDraftOverrides(body.overrides);
-      if (modern) {
-        if (!Number.isSafeInteger(body.generation) || body.generation !== (connection.generation ?? 0)) throw new HttpError(409, "Shopify connection changed", ShopifyErrorCode.CONNECTION_CHANGED);
-        if (body.expectedVersion !== (mapping?.version ?? null)) throw new HttpError(409, "Shopify binding changed", ShopifyErrorCode.BINDING_CHANGED);
-        if (body.overrides != null && !overrides) throw new HttpError(400, "Invalid Shopify title, price or location");
-      }
-      if (mapping && (!modern || (mapping.shop === connection.shop && isActiveShopifyListing(mapping)))) throw new HttpError(409, "This lot already has a Shopify product link", ShopifyErrorCode.ALREADY_LINKED);
+      validatePreviewBinding(body, connection, mapping, modern, overrides);
       const { preview } = await authoritativePreview(config, scope.partitionKey, connection, fields.lotId, modern ? { overrides: overrides ?? undefined, bindingVersion: mapping?.version ?? null } : undefined);
       const currentConnection = await getShopifyConnection(config, scope.partitionKey);
       if (currentConnection?.shop !== connection.shop || (currentConnection.generation ?? 0) !== (connection.generation ?? 0)) throw new HttpError(409, "Shopify connection changed; refresh the preview", ShopifyErrorCode.CONNECTION_CHANGED);
@@ -73,6 +85,29 @@ export async function shopifyProductCreatePreview(request: HttpRequest, context:
       return jsonResponse(request, config, 200, { preview });
     }
   });
+}
+
+function matchesExistingDraft(existing: ShopifyListing, shop: string, handle: string, locationId: string): boolean {
+  return existing.shop === shop && isActiveShopifyListing(existing) && existing.mode === "linked" &&
+    existing.creationHandle === handle && existing.locationId === locationId;
+}
+
+async function findOrCreateDraft(client: ReturnType<typeof createShopifyAdminClient>, built: Awaited<ReturnType<typeof authoritativePreview>>, requestedLocationId: string, assertCurrent: () => Promise<void>) {
+  let recovered = await client.findOwnedDraft(built.handle, built.ownershipHash, requestedLocationId);
+  let ids: { productId: string; variantId: string; inventoryItemId: string } | null = recovered;
+  if (!ids) {
+    await assertCurrent();
+    try {
+      ids = await client.createLinkedDraft({ handle: built.handle, ownershipHash: built.ownershipHash, image: built.image, title: built.preview.title, sku: built.preview.sku, price: built.preview.price, locationId: requestedLocationId, quantity: built.preview.quantity, beforeMutation: assertCurrent });
+    } catch (error) {
+      // productSet may have completed while the response was lost. Recover by exact identity;
+      // never issue a second upsert or inventory mutation in this request.
+      try { recovered = await client.findOwnedDraft(built.handle, built.ownershipHash, requestedLocationId); ids = recovered; }
+      catch { throw error; }
+      if (!ids) throw error;
+    }
+  }
+  return { recovered, ids };
 }
 
 export async function shopifyProductCreate(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
@@ -117,7 +152,7 @@ export async function shopifyProductCreate(request: HttpRequest, context: Invoca
           const handle = shopifyDraftHandle(scope.partitionKey, fields.lotId);
           if (existing) {
             if (existing.lifecycle === "unlinked") throw new HttpError(409, "This Shopify product link was removed; use explicit setup to link a product again", ShopifyErrorCode.ALREADY_LINKED);
-            if (existing.shop === connection.shop && isActiveShopifyListing(existing) && existing.mode === "linked" && existing.creationHandle === handle && existing.locationId === requestedLocationId) {
+            if (matchesExistingDraft(existing, connection.shop, handle, requestedLocationId)) {
               const current = await getShopifyConnection(config, scope.partitionKey);
           if (current?.shop !== connection.shop || (current.generation ?? 0) !== (connection.generation ?? 0)) throw new HttpError(409, "Shopify connection changed; retry creation", ShopifyErrorCode.CONNECTION_CHANGED);
               result = existing; return;
@@ -136,20 +171,7 @@ export async function shopifyProductCreate(request: HttpRequest, context: Invoca
           await assertCurrent();
           await ensureShopifyOrderWebhooks(config, scope.partitionKey, assertCurrent);
           const client = createShopifyAdminClient(connection.shop, () => getShopifyAccessToken(config, scope.partitionKey, connection.shop));
-          let recovered = await client.findOwnedDraft(built.handle, built.ownershipHash, requestedLocationId);
-          let ids: { productId: string; variantId: string; inventoryItemId: string } | null = recovered;
-          if (!ids) {
-            await assertCurrent();
-            try {
-              ids = await client.createLinkedDraft({ handle: built.handle, ownershipHash: built.ownershipHash, image: built.image, title: built.preview.title, sku: built.preview.sku, price: built.preview.price, locationId: requestedLocationId, quantity: built.preview.quantity, beforeMutation: assertCurrent });
-            } catch (error) {
-              // productSet may have completed while the response was lost. Recover by exact identity;
-              // never issue a second upsert or inventory mutation in this request.
-              try { recovered = await client.findOwnedDraft(built.handle, built.ownershipHash, requestedLocationId); ids = recovered; }
-              catch { throw error; }
-              if (!ids) throw error;
-            }
-          }
+          const { recovered, ids } = await findOrCreateDraft(client, built, requestedLocationId, assertCurrent);
           if (!ids) throw new Error("Shopify draft could not be recovered");
           await assertCurrent();
           const mapping: ShopifyListing = { scopeKey: scope.partitionKey, lotId: fields.lotId, shop: connection.shop, mode: "linked", lifecycle: "active", creationHandle: built.handle,

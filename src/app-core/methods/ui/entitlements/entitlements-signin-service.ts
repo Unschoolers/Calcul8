@@ -399,6 +399,29 @@ export function renderGoogleSignInButtonFlow(
   }
 }
 
+async function promptNativeGoogleSignIn(app: EntitlementSignInContext, resolvedDeps: SignInDeps): Promise<void> {
+  try {
+    const credential = await resolvedDeps.requestNativeCredential("interactive");
+    await acceptGoogleCredential(
+      app,
+      credential.idToken,
+      credential,
+      resolvedDeps,
+      { notifySuccess: true }
+    );
+  } catch (error) {
+    const code = identityErrorCode(error);
+    if (code === "cancelled" || code === "no_credential") {
+      app.notify("Google sign-in was cancelled.", "info");
+    } else {
+      logAuthWarn("signin:native:exception", {
+        error: error instanceof Error ? error.message : String(error)
+      });
+      app.notify("Google sign-in is not available yet. Please try again.", "warning");
+    }
+  }
+}
+
 export async function promptGoogleSignInFlow(
   app: EntitlementSignInContext,
   deps: Partial<SignInDeps> = {}
@@ -422,26 +445,7 @@ export async function promptGoogleSignInFlow(
   }
 
   if (resolvedDeps.isNativeAndroid()) {
-    try {
-      const credential = await resolvedDeps.requestNativeCredential("interactive");
-      await acceptGoogleCredential(
-        app,
-        credential.idToken,
-        credential,
-        resolvedDeps,
-        { notifySuccess: true }
-      );
-    } catch (error) {
-      const code = identityErrorCode(error);
-      if (code === "cancelled" || code === "no_credential") {
-        app.notify("Google sign-in was cancelled.", "info");
-      } else {
-        logAuthWarn("signin:native:exception", {
-          error: error instanceof Error ? error.message : String(error)
-        });
-        app.notify("Google sign-in is not available yet. Please try again.", "warning");
-      }
-    }
+    await promptNativeGoogleSignIn(app, resolvedDeps);
     return;
   }
 

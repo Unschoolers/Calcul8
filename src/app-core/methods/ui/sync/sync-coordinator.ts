@@ -64,62 +64,74 @@ export function getSyncCoordinatorState(app: object, scopeKey: string): SyncCoor
   return state;
 }
 
+function coordinatorFailure(session: SyncSession, label: string, error: unknown): PersistenceOutcome {
+  if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
+  session.deps.setSyncStatusError(session.app);
+  console.warn(`[whatfees] Cloud sync ${label} coordinator error`, error);
+  return { kind: "failure", error, stage: "sync" };
+}
+
+function completeSyncOperations(completions: Completion[], outcome: PersistenceOutcome): void {
+  for (const complete of completions) complete(outcome);
+}
+
+function completeRecoveredPull(state: SyncCoordinatorState, forceApply: boolean): boolean {
+  if (forceApply || !state.cleanConflictRecovery?.outcome) return false;
+  const recoveryOutcome = state.cleanConflictRecovery.outcome;
+  state.cleanConflictRecovery = null;
+  completeSyncOperations(state.activePullCompletions.splice(0), recoveryOutcome);
+  return true;
+}
+
+function dequeuePull(state: SyncCoordinatorState): {
+  options: Parameters<typeof performCloudSyncPull>[1];
+  label: string;
+  complete: Completion;
+} | null {
+  const guardedPull = state.pendingGuardedPulls.shift();
+  if (guardedPull) {
+    return {
+      options: {
+        forceApply: guardedPull.forceApply,
+        expectedPayloadSignature: guardedPull.expectedPayloadSignature,
+        isRequestCurrent: guardedPull.isRequestCurrent
+      },
+      label: "guarded pull",
+      complete: outcome => guardedPull.completion(outcome)
+    };
+  }
+
+  const forceApply = state.pendingPullForceApply;
+  state.pendingPull = false;
+  state.pendingPullForceApply = false;
+  state.activePullCompletions = state.pendingPullCompletions.splice(0);
+  if (completeRecoveredPull(state, forceApply)) return null;
+  state.cleanConflictRecovery = null;
+  return {
+    options: { forceApply },
+    label: "pull",
+    complete: outcome => completeSyncOperations(state.activePullCompletions.splice(0), outcome)
+  };
+}
+
 async function drainSyncQueue(
   session: SyncSession
 ): Promise<void> {
-  const { app, deps, state } = session;
+  const { state } = session;
   while (state.pendingGuardedPulls.length > 0 || state.pendingPull || state.pendingPush) {
-    if (state.pendingGuardedPulls.length > 0) {
-      const guardedPull = state.pendingGuardedPulls.shift()!;
+    if (state.pendingGuardedPulls.length > 0 || state.pendingPull) {
+      const pull = dequeuePull(state);
+      if (!pull) continue;
       state.activeOperation = "pull";
       let outcome: PersistenceOutcome;
       try {
-        outcome = await performCloudSyncPull(session, {
-          forceApply: guardedPull.forceApply,
-          expectedPayloadSignature: guardedPull.expectedPayloadSignature,
-          isRequestCurrent: guardedPull.isRequestCurrent
-        });
+        outcome = await performCloudSyncPull(session, pull.options);
       } catch (error) {
-        if (!session.isCurrentScope()) outcome = { kind: "skipped", reason: "stale-scope" };
-        else {
-          deps.setSyncStatusError(app);
-          console.warn("[whatfees] Cloud sync guarded pull coordinator error", error);
-          outcome = { kind: "failure", error, stage: "sync" };
-        }
+        outcome = coordinatorFailure(session, pull.label, error);
       } finally {
         state.activeOperation = null;
       }
-      guardedPull.completion(outcome);
-      continue;
-    }
-
-    if (state.pendingPull) {
-      const forceApply = state.pendingPullForceApply;
-      state.pendingPull = false;
-      state.pendingPullForceApply = false;
-      state.activePullCompletions = state.pendingPullCompletions.splice(0);
-      if (!forceApply && state.cleanConflictRecovery?.outcome) {
-        const recoveryOutcome = state.cleanConflictRecovery.outcome;
-        state.cleanConflictRecovery = null;
-        for (const complete of state.activePullCompletions.splice(0)) complete(recoveryOutcome);
-        continue;
-      }
-      state.cleanConflictRecovery = null;
-      state.activeOperation = "pull";
-      let outcome: PersistenceOutcome;
-      try {
-        outcome = await performCloudSyncPull(session, { forceApply });
-      } catch (error) {
-        if (!session.isCurrentScope()) outcome = { kind: "skipped", reason: "stale-scope" };
-        else {
-          deps.setSyncStatusError(app);
-          console.warn("[whatfees] Cloud sync pull coordinator error", error);
-          outcome = { kind: "failure", error, stage: "sync" };
-        }
-      } finally {
-        state.activeOperation = null;
-      }
-      for (const complete of state.activePullCompletions.splice(0)) complete(outcome);
+      pull.complete(outcome);
       continue;
     }
 
@@ -136,16 +148,11 @@ async function drainSyncQueue(
     try {
       outcome = await performCloudSyncPush(session, force, { allowEmptyOverwrite, treatConflictAsSuccess });
     } catch (error) {
-      if (!session.isCurrentScope()) outcome = { kind: "skipped", reason: "stale-scope" };
-      else {
-        deps.setSyncStatusError(app);
-        console.warn("[whatfees] Cloud sync push coordinator error", error);
-        outcome = { kind: "failure", error, stage: "sync" };
-      }
+      outcome = coordinatorFailure(session, "push", error);
     } finally {
       state.activeOperation = null;
     }
-    for (const complete of completions) complete(outcome);
+    completeSyncOperations(completions, outcome);
     if (!state.pendingPull) state.cleanConflictRecovery = null;
   }
 }

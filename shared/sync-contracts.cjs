@@ -239,16 +239,7 @@ function normalizeSyncLotDto(value) {
     const singlesPurchases = toSyncSinglesPurchaseDtos(value.singlesPurchases);
     if (singlesPurchases.length > 0)
         lot.singlesPurchases = singlesPurchases;
-    const stringFields = ["externalSku", "purchaseDate", "createdAt"];
-    for (const field of stringFields) {
-        const cleaned = cleanString(value[field]);
-        if (cleaned)
-            lot[field] = cleaned;
-    }
-    if (value.expectedReceiptDate !== undefined && value.expectedReceiptDate !== null) {
-        // Preserve an explicit empty string so authoritative updates can clear an old date.
-        lot.expectedReceiptDate = normalizeExpectedReceiptDate(value.expectedReceiptDate);
-    }
+    normalizeLotDates(value, lot);
     const numberFields = [
         "boxPriceCost",
         "boxesPurchased",
@@ -272,6 +263,22 @@ function normalizeSyncLotDto(value) {
         if (parsed != null)
             lot[field] = parsed;
     }
+    normalizeLotPricingFields(value, lot);
+    return lot;
+}
+function normalizeLotDates(value, lot) {
+    const stringFields = ["externalSku", "purchaseDate", "createdAt"];
+    for (const field of stringFields) {
+        const cleaned = cleanString(value[field]);
+        if (cleaned)
+            lot[field] = cleaned;
+    }
+    if (value.expectedReceiptDate !== undefined && value.expectedReceiptDate !== null) {
+        // Preserve an explicit empty string so authoritative updates can clear an old date.
+        lot.expectedReceiptDate = normalizeExpectedReceiptDate(value.expectedReceiptDate);
+    }
+}
+function normalizeLotPricingFields(value, lot) {
     const currency = normalizeCurrencyCode(value.currency);
     if (currency)
         lot.currency = currency;
@@ -299,7 +306,6 @@ function normalizeSyncLotDto(value) {
     const shopifyEnabled = normalizeBoolean(value.shopifyEnabled);
     if (shopifyEnabled != null)
         lot.shopifyEnabled = shopifyEnabled;
-    return lot;
 }
 function toSyncLotDtos(value) {
     if (!Array.isArray(value))
@@ -382,6 +388,22 @@ function normalizeSyncSaleDto(value) {
         sale.price = price;
     if (value.priceIsTotal === true)
         sale.priceIsTotal = true;
+    normalizeSaleMetadata(value, sale);
+    const linkedWheelId = normalizeOptionalSyncId(value.linkedWheelId);
+    if (linkedWheelId != null)
+        sale.linkedWheelId = linkedWheelId;
+    const winningTierId = cleanString(value.winningTierId);
+    if (winningTierId)
+        sale.winningTierId = winningTierId;
+    const costOfWinningTier = normalizeNonNegativeNumber(value.costOfWinningTier);
+    if (costOfWinningTier != null)
+        sale.costOfWinningTier = costOfWinningTier;
+    const netRevenue = normalizeNonNegativeNumber(value.netRevenue);
+    if (netRevenue != null)
+        sale.netRevenue = netRevenue;
+    return sale;
+}
+function normalizeSaleMetadata(value, sale) {
     const customer = cleanString(value.customer);
     if (customer)
         sale.customer = customer;
@@ -409,6 +431,9 @@ function normalizeSyncSaleDto(value) {
     const mutationId = cleanString(value.mutationId);
     if (mutationId)
         sale.mutationId = mutationId;
+    normalizeSaleExternalMetadata(value, sale);
+}
+function normalizeSaleExternalMetadata(value, sale) {
     const externalProvider = cleanString(value.externalProvider);
     if (externalProvider)
         sale.externalProvider = externalProvider;
@@ -433,19 +458,6 @@ function normalizeSyncSaleDto(value) {
         if (externalTransactionRefs.length > 0)
             sale.externalTransactionRefs = externalTransactionRefs;
     }
-    const linkedWheelId = normalizeOptionalSyncId(value.linkedWheelId);
-    if (linkedWheelId != null)
-        sale.linkedWheelId = linkedWheelId;
-    const winningTierId = cleanString(value.winningTierId);
-    if (winningTierId)
-        sale.winningTierId = winningTierId;
-    const costOfWinningTier = normalizeNonNegativeNumber(value.costOfWinningTier);
-    if (costOfWinningTier != null)
-        sale.costOfWinningTier = costOfWinningTier;
-    const netRevenue = normalizeNonNegativeNumber(value.netRevenue);
-    if (netRevenue != null)
-        sale.netRevenue = netRevenue;
-    return sale;
 }
 function toSyncSaleDtos(value) {
     if (!Array.isArray(value))
@@ -502,6 +514,18 @@ function normalizeSyncWheelTierDto(value) {
     const sets = cleanStringArray(value.sets);
     if (sets)
         tier.sets = sets;
+    normalizeTierLotBindings(value, tier);
+    const boundSinglesId = normalizeOptionalSyncId(value.boundSinglesId);
+    if (boundSinglesId != null)
+        tier.boundSinglesId = boundSinglesId;
+    if (value.isChase === true)
+        tier.isChase = true;
+    const celebrationEmoji = cleanString(value.celebrationEmoji);
+    if (celebrationEmoji)
+        tier.celebrationEmoji = celebrationEmoji;
+    return tier;
+}
+function normalizeTierLotBindings(value, tier) {
     const boundLotId = normalizeOptionalSyncId(value.boundLotId);
     if (boundLotId != null)
         tier.boundLotId = boundLotId;
@@ -512,15 +536,6 @@ function normalizeSyncWheelTierDto(value) {
     else if (boundLotId != null) {
         tier.boundLotIds = [boundLotId];
     }
-    const boundSinglesId = normalizeOptionalSyncId(value.boundSinglesId);
-    if (boundSinglesId != null)
-        tier.boundSinglesId = boundSinglesId;
-    if (value.isChase === true)
-        tier.isChase = true;
-    const celebrationEmoji = cleanString(value.celebrationEmoji);
-    if (celebrationEmoji)
-        tier.celebrationEmoji = celebrationEmoji;
-    return tier;
 }
 function normalizeBracketParticipantCount(value) {
     return Number(value) === 8 ? 8 : 4;
@@ -742,19 +757,9 @@ function normalizeSyncInventoryIssueDto(value) {
         issue.writeAttempted = true;
     return issue;
 }
-function normalizeSyncWheelChaseObligationDto(value) {
-    var _a, _b, _c;
-    if (!isSyncEntityRecord(value))
-        return null;
-    const configId = (_a = normalizeOptionalSyncId(value.configId)) !== null && _a !== void 0 ? _a : -1;
-    const spinNumber = (_b = normalizeNonNegativeInteger(value.spinNumber)) !== null && _b !== void 0 ? _b : 0;
-    const slotIndex = (_c = normalizeNonNegativeInteger(value.slotIndex)) !== null && _c !== void 0 ? _c : 0;
-    const tierId = normalizeLimitedString(value.tierId, 120) || "__unresolved_chase_source__";
-    const originalConfig = normalizeSyncWheelConfigDto(value.originalConfig);
-    const originalSourceJson = normalizeLimitedString(value.originalSourceJson, 250000);
-    const originalTier = normalizeSyncWheelTierDto(value.originalTier);
-    const rawPrize = isSyncEntityRecord(value.originalPrize) ? value.originalPrize : null;
-    const originalPrize = rawPrize && typeof rawPrize.slotLabel === "string"
+function normalizeChaseOriginalPrize(value) {
+    const rawPrize = isSyncEntityRecord(value) ? value : null;
+    return rawPrize && typeof rawPrize.slotLabel === "string"
         ? {
             slotLabel: normalizeLimitedString(rawPrize.slotLabel, 200),
             slotColor: normalizeLimitedString(rawPrize.slotColor, 80),
@@ -769,12 +774,28 @@ function normalizeSyncWheelChaseObligationDto(value) {
                 ? { singlesSourceSnapshot: normalizeLimitedString(rawPrize.singlesSourceSnapshot, 4000) } : {})
         }
         : null;
-    const saleDraft = value.saleDraft === null ? null : normalizeSyncSaleDto(value.saleDraft);
-    const valid = value.version === 1 && configId > 0 && spinNumber > 0 && tierId !== "__unresolved_chase_source__"
+}
+function isValidChaseSource({ value, configId, spinNumber, tierId, originalConfig, originalSourceJson, originalTier, originalPrize, saleDraft }) {
+    return value.version === 1 && configId > 0 && spinNumber > 0 && tierId !== "__unresolved_chase_source__"
         && (originalConfig === null || originalConfig === void 0 ? void 0 : originalConfig.id) === configId && originalSourceJson.length > 0
         && (originalTier === null || originalTier === void 0 ? void 0 : originalTier.id) === tierId && (originalPrize === null || originalPrize === void 0 ? void 0 : originalPrize.slotLabel) && originalPrize.itemLabel
         && (originalPrize.singlesEntryId == null || Boolean(originalPrize.singlesSourceFingerprint))
         && (value.saleDraft === null || (saleDraft === null || saleDraft === void 0 ? void 0 : saleDraft.type) === "wheel");
+}
+function normalizeSyncWheelChaseObligationDto(value) {
+    var _a, _b, _c;
+    if (!isSyncEntityRecord(value))
+        return null;
+    const configId = (_a = normalizeOptionalSyncId(value.configId)) !== null && _a !== void 0 ? _a : -1;
+    const spinNumber = (_b = normalizeNonNegativeInteger(value.spinNumber)) !== null && _b !== void 0 ? _b : 0;
+    const slotIndex = (_c = normalizeNonNegativeInteger(value.slotIndex)) !== null && _c !== void 0 ? _c : 0;
+    const tierId = normalizeLimitedString(value.tierId, 120) || "__unresolved_chase_source__";
+    const originalConfig = normalizeSyncWheelConfigDto(value.originalConfig);
+    const originalSourceJson = normalizeLimitedString(value.originalSourceJson, 250000);
+    const originalTier = normalizeSyncWheelTierDto(value.originalTier);
+    const originalPrize = normalizeChaseOriginalPrize(value.originalPrize);
+    const saleDraft = value.saleDraft === null ? null : normalizeSyncSaleDto(value.saleDraft);
+    const valid = isValidChaseSource({ value, configId, spinNumber, tierId, originalConfig, originalSourceJson, originalTier, originalPrize, saleDraft });
     return {
         version: 1,
         ...(!valid ? { unresolvedSource: true } : {}),

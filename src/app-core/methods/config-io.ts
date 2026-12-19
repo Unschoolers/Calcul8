@@ -106,15 +106,7 @@ async function hydrateImportedAuthoritativeSales(context: LotIoContext): Promise
   try {
     const salesByLot = await fetchAuthoritativeAllSales(context, lotIds);
     if (salesByLot) {
-      for (const lotId of lotIds) {
-        const sales = salesByLot.get(lotId);
-        if (!Array.isArray(sales)) continue;
-        replaceRootLotSales(context, lotId, sales);
-        refreshedAnySalesCache = true;
-      }
-      if (refreshedAnySalesCache) {
-        context.salesCacheEpoch += 1;
-      }
+      if (replaceImportedSalesCache(context, lotIds, salesByLot)) context.salesCacheEpoch += 1;
       return;
     }
   } catch (error) {
@@ -137,6 +129,44 @@ async function hydrateImportedAuthoritativeSales(context: LotIoContext): Promise
   }
 }
 
+function replaceImportedSalesCache(context: LotIoContext, lotIds: number[], salesByLot: NonNullable<Awaited<ReturnType<typeof fetchAuthoritativeAllSales>>>): boolean {
+  let refreshed = false;
+  for (const lotId of lotIds) {
+    const sales = salesByLot.get(lotId);
+    if (!Array.isArray(sales)) continue;
+    replaceRootLotSales(context, lotId, sales);
+    refreshed = true;
+  }
+  return refreshed;
+}
+
+function validateImportSource(context: LotIoContext, sourceUserId: string, sourceWorkspaceId: string): boolean {
+  if (!sourceUserId) {
+    context.notify("Enter a source userId first.", "warning");
+    return false;
+  }
+  if (!/^[A-Za-z0-9._:@-]{6,128}$/.test(sourceUserId)) {
+    context.notify("Invalid source userId format.", "warning");
+    return false;
+  }
+  if (sourceWorkspaceId && !ADMIN_SYNC_WORKSPACE_ID_REGEX.test(sourceWorkspaceId)) {
+    context.notify("Invalid source workspaceId format.", "warning");
+    return false;
+  }
+  return true;
+}
+
+function buildImportRequestPayload(
+  sourceUserId: string,
+  sourceWorkspaceId: string,
+  activeScope: ReturnType<typeof getActiveStorageScope>
+): { sourceUserId: string; sourceWorkspaceId?: string; workspaceId?: string } {
+  const payload: { sourceUserId: string; sourceWorkspaceId?: string; workspaceId?: string } = { sourceUserId };
+  if (sourceWorkspaceId) payload.sourceWorkspaceId = sourceWorkspaceId;
+  if (activeScope.scopeType === "workspace" && activeScope.workspaceId) payload.workspaceId = activeScope.workspaceId;
+  return payload;
+}
+
 export const configIoMethods = {
   canUseAdminLotSyncTools(): boolean {
     if (!isAdminSyncImportEnabled()) return false;
@@ -152,19 +182,8 @@ export const configIoMethods = {
     if (this.isAdminImportInProgress) return;
 
     const sourceUserId = String(this.adminImportSourceUserId || "").trim();
-    if (!sourceUserId) {
-      this.notify("Enter a source userId first.", "warning");
-      return;
-    }
-    if (!/^[A-Za-z0-9._:@-]{6,128}$/.test(sourceUserId)) {
-      this.notify("Invalid source userId format.", "warning");
-      return;
-    }
     const sourceWorkspaceId = String(this.adminImportSourceWorkspaceId || "").trim();
-    if (sourceWorkspaceId && !ADMIN_SYNC_WORKSPACE_ID_REGEX.test(sourceWorkspaceId)) {
-      this.notify("Invalid source workspaceId format.", "warning");
-      return;
-    }
+    if (!validateImportSource(this, sourceUserId, sourceWorkspaceId)) return;
 
     const baseUrl = resolveApiBaseUrl();
     if (!baseUrl) {
@@ -175,17 +194,7 @@ export const configIoMethods = {
     this.isAdminImportInProgress = true;
     try {
       const activeScope = getActiveStorageScope(this);
-      const requestPayload: {
-        sourceUserId: string;
-        sourceWorkspaceId?: string;
-        workspaceId?: string;
-      } = { sourceUserId };
-      if (sourceWorkspaceId) {
-        requestPayload.sourceWorkspaceId = sourceWorkspaceId;
-      }
-      if (activeScope.scopeType === "workspace" && activeScope.workspaceId) {
-        requestPayload.workspaceId = activeScope.workspaceId;
-      }
+      const requestPayload = buildImportRequestPayload(sourceUserId, sourceWorkspaceId, activeScope);
       const requestUrl = `${baseUrl}/ops/sync/import-user`;
       const response = await fetchWithRetry(requestUrl, {
         method: "POST",

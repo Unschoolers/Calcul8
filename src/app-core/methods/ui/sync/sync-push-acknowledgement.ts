@@ -105,15 +105,7 @@ async function verifyPendingPush(session: SyncSession, pending: UnacknowledgedSy
       forgetSyncPush(session);
       return null;
     }
-    const cloudSignature = session.getPayloadSignature({
-      lots: snapshot.lots,
-      // Sales use their own mutation protocol and are absent from configuration pushes.
-      salesByLot: {},
-      wheelConfigs: snapshot.wheelConfigs,
-      activeWheelConfigId: snapshot.activeWheelConfigId,
-      ...(snapshot.systemPricingDefaults ? { systemPricingDefaults: snapshot.systemPricingDefaults } : {}),
-      ...(scope.scopeType === "workspace" ? { workspaceId: scope.workspaceId ?? undefined } : {})
-    });
+    const cloudSignature = getCloudAcknowledgementSignature(session, snapshot);
     if (comparableSignature(cloudSignature) !== comparableSignature(pending.signature)) {
       deps.setSyncStatusError(app);
       app.notify("Cloud data changed. Your local changes were kept. Pull latest data before retrying.", "warning");
@@ -127,16 +119,7 @@ async function verifyPendingPush(session: SyncSession, pending: UnacknowledgedSy
     console.info("[whatfees] Recovered cloud sync acknowledgement", { version: snapshot.version });
     return null;
   } catch (error) {
-    if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
-    deps.setSyncStatusError(app);
-    if (!deps.isOnline()) {
-      session.markOffline();
-      return { kind: "skipped", reason: "offline" };
-    }
-    return {
-      kind: "failure", error, stage: cloudWriteConfirmed ? "cache" : "sync",
-      ...(cloudWriteConfirmed ? { cloudConfirmed: true as const } : {})
-    };
+    return handleAcknowledgementError(session, error, cloudWriteConfirmed);
   }
 }
 
@@ -150,4 +133,34 @@ function comparableSignature(signature: string): string {
   } catch {
     return signature;
   }
+}
+
+function getCloudAcknowledgementSignature(
+  session: SyncSession,
+  snapshot: ReturnType<SyncSession["deps"]["parseCloudSnapshot"]>
+): string {
+  const { scope } = session;
+  return session.getPayloadSignature({
+    lots: snapshot.lots,
+    // Sales use their own mutation protocol and are absent from configuration pushes.
+    salesByLot: {},
+    wheelConfigs: snapshot.wheelConfigs,
+    activeWheelConfigId: snapshot.activeWheelConfigId,
+    ...(snapshot.systemPricingDefaults ? { systemPricingDefaults: snapshot.systemPricingDefaults } : {}),
+    ...(scope.scopeType === "workspace" ? { workspaceId: scope.workspaceId ?? undefined } : {})
+  });
+}
+
+function handleAcknowledgementError(session: SyncSession, error: unknown, cloudWriteConfirmed: boolean): PersistenceOutcome {
+  const { app, deps } = session;
+  if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
+  deps.setSyncStatusError(app);
+  if (!deps.isOnline()) {
+    session.markOffline();
+    return { kind: "skipped", reason: "offline" };
+  }
+  return {
+    kind: "failure", error, stage: cloudWriteConfirmed ? "cache" : "sync",
+    ...(cloudWriteConfirmed ? { cloudConfirmed: true as const } : {})
+  };
 }

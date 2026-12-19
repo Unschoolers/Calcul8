@@ -99,6 +99,16 @@ function parsePositiveIntegerOrNull(value: string): number | null {
   return rounded;
 }
 
+function appendCsvRow(rows: string[][], row: string[], cell: string): void {
+  row.push(cell.trim());
+  if (row.some((part) => part.length > 0)) rows.push(row);
+}
+
+function consumeCsvQuote(cell: string, inQuotes: boolean, next: string | undefined): { cell: string; inQuotes: boolean; advance: number } {
+  if (inQuotes && next === "\"") return { cell: `${cell}"`, inQuotes, advance: 1 };
+  return { cell, inQuotes: !inQuotes, advance: 0 };
+}
+
 function parseCsvRows(raw: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -110,12 +120,10 @@ function parseCsvRows(raw: string): string[][] {
     const next = raw[index + 1];
 
     if (current === "\"") {
-      if (inQuotes && next === "\"") {
-        cell += "\"";
-        index += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
+      const quoted = consumeCsvQuote(cell, inQuotes, next);
+      cell = quoted.cell;
+      inQuotes = quoted.inQuotes;
+      index += quoted.advance;
       continue;
     }
 
@@ -129,10 +137,7 @@ function parseCsvRows(raw: string): string[][] {
       if (current === "\r" && next === "\n") {
         index += 1;
       }
-      row.push(cell.trim());
-      if (row.some((part) => part.length > 0)) {
-        rows.push(row);
-      }
+      appendCsvRow(rows, row, cell);
       row = [];
       cell = "";
       continue;
@@ -142,10 +147,7 @@ function parseCsvRows(raw: string): string[][] {
   }
 
   if (cell.length > 0 || row.length > 0) {
-    row.push(cell.trim());
-    if (row.some((part) => part.length > 0)) {
-      rows.push(row);
-    }
+    appendCsvRow(rows, row, cell);
   }
 
   return rows;
@@ -222,6 +224,10 @@ export function buildSinglesCsvImportDraft(raw: string): SinglesCsvImportDraft |
   };
 }
 
+function getMappedCsvCell(row: string[], index: number | null, headersLength: number): string {
+  return isValidCsvColumnIndex(index, headersLength) ? row[index] ?? "" : "";
+}
+
 export function parseSinglesCsvRowsWithMapping(
   rows: string[][],
   headersLength: number,
@@ -235,13 +241,13 @@ export function parseSinglesCsvRowsWithMapping(
     const row = rows[index];
     if (!row.some((cell) => String(cell || "").trim().length > 0)) continue;
 
-    const rawItem = isValidCsvColumnIndex(mapping.item, headersLength) ? row[mapping.item] ?? "" : "";
-    const rawCardNumber = isValidCsvColumnIndex(mapping.cardNumber, headersLength) ? row[mapping.cardNumber] ?? "" : "";
-    const rawCondition = isValidCsvColumnIndex(mapping.condition, headersLength) ? row[mapping.condition] ?? "" : "";
-    const rawLanguage = isValidCsvColumnIndex(mapping.language, headersLength) ? row[mapping.language] ?? "" : "";
-    const rawCost = isValidCsvColumnIndex(mapping.cost, headersLength) ? row[mapping.cost] ?? "" : "";
-    const rawQuantity = isValidCsvColumnIndex(mapping.quantity, headersLength) ? row[mapping.quantity] ?? "" : "";
-    const rawMarketValue = isValidCsvColumnIndex(mapping.marketValue, headersLength) ? row[mapping.marketValue] ?? "" : "";
+    const rawItem = getMappedCsvCell(row, mapping.item, headersLength);
+    const rawCardNumber = getMappedCsvCell(row, mapping.cardNumber, headersLength);
+    const rawCondition = getMappedCsvCell(row, mapping.condition, headersLength);
+    const rawLanguage = getMappedCsvCell(row, mapping.language, headersLength);
+    const rawCost = getMappedCsvCell(row, mapping.cost, headersLength);
+    const rawQuantity = getMappedCsvCell(row, mapping.quantity, headersLength);
+    const rawMarketValue = getMappedCsvCell(row, mapping.marketValue, headersLength);
 
     const item = rawItem.trim();
     const quantity = parsePositiveIntegerOrNull(rawQuantity);
@@ -294,6 +300,12 @@ function resolveImportMode(mode: SinglesCsvImportMode): "merge" | "sync" | "appe
   if (mode === "sync") return "sync";
   if (mode === "append") return "append";
   return "merge";
+}
+
+function findBaseMergeMatches(row: Omit<SinglesPurchaseEntry, "id">, indices: Map<string, number[]>): number[] {
+  if (String(row.condition || "").trim() || String(row.language || "").trim()) return [];
+  const key = toSinglesBaseMergeKey(row.item, row.cardNumber);
+  return key ? indices.get(key) ?? [] : [];
 }
 
 export function applySinglesCsvImportRows(params: {
@@ -360,30 +372,16 @@ export function applySinglesCsvImportRows(params: {
       }
     }
 
-    if (shouldMerge) {
-      const normalizedCondition = String(row.condition || "").trim();
-      const normalizedLanguage = String(row.language || "").trim();
-      if (!normalizedCondition && !normalizedLanguage) {
-        const baseKey = toSinglesBaseMergeKey(row.item, row.cardNumber);
-        if (baseKey) {
-          const baseIndices = mergeIndicesByBaseKey.get(baseKey) ?? [];
-          if (baseIndices.length === 1) {
-            const existingIndex = baseIndices[0]!;
-            const existing = nextRows[existingIndex];
-            const existingQuantity = Math.max(0, Math.floor(Number(existing.quantity) || 0));
-            nextRows[existingIndex] = {
-              ...existing,
-              quantity: existingQuantity + row.quantity
-            };
-            mergedCount += 1;
-            return;
-          }
-          if (baseIndices.length > 1) {
-            ambiguousCount += 1;
-          }
-        }
-      }
+    const baseMatches = shouldMerge ? findBaseMergeMatches(row, mergeIndicesByBaseKey) : [];
+    if (baseMatches.length === 1) {
+      const existingIndex = baseMatches[0]!;
+      const existing = nextRows[existingIndex];
+      const existingQuantity = Math.max(0, Math.floor(Number(existing.quantity) || 0));
+      nextRows[existingIndex] = { ...existing, quantity: existingQuantity + row.quantity };
+      mergedCount += 1;
+      return;
     }
+    if (baseMatches.length > 1) ambiguousCount += 1;
 
     nextRows.push({
       id: nextId,

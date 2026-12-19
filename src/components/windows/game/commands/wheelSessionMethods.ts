@@ -112,6 +112,47 @@ function decodeStoredWheelConfigSession(value: unknown): StoredWheelConfigSessio
   } as StoredWheelConfigSession;
 }
 
+function isValidCapturedChasePrize(prize: PendingWheelChaseObligation["originalPrize"] | undefined): boolean {
+  return Boolean(prize) && typeof prize?.slotLabel === "string"
+    && (prize?.singlesEntryId == null || (typeof prize.singlesSourceFingerprint === "string" && prize.singlesSourceFingerprint.length > 0));
+}
+
+function isValidCapturedChaseSale(sale: unknown): boolean {
+  return sale === null || Boolean(sale && typeof sale === "object"
+    && Number.isSafeInteger(Number((sale as UnknownFields).id)));
+}
+
+function isValidPendingChase(
+  raw: UnknownFields,
+  values: { configId: number; spinNumber: number; slotIndex: number; tierId: string; originalConfig: WheelConfig | undefined; originalTier: WheelConfig["tiers"][number] | undefined; prize: PendingWheelChaseObligation["originalPrize"] | undefined }
+): boolean {
+  const { configId, spinNumber, slotIndex, tierId, originalConfig, originalTier, prize } = values;
+  return raw.version === 1 && Number.isSafeInteger(configId) && Number.isSafeInteger(spinNumber) && spinNumber > 0
+    && Number.isSafeInteger(slotIndex) && slotIndex >= 0 && tierId !== "__unresolved_chase_source__"
+    && Boolean(originalConfig) && originalConfig?.id === configId && Array.isArray(originalConfig?.tiers)
+    && Boolean(originalTier) && originalTier?.id === tierId
+    && isValidCapturedChasePrize(prize) && isValidCapturedChaseSale(raw.saleDraft);
+}
+
+function normalizeCapturedChaseSource(
+  raw: UnknownFields,
+  values: { safeConfigId: number; tierId: string; originalConfig: WheelConfig | undefined; originalTier: WheelConfig["tiers"][number] | undefined; prize: PendingWheelChaseObligation["originalPrize"] | undefined }
+): Pick<PendingWheelChaseObligation, "originalConfig" | "originalSourceJson" | "originalTier" | "originalPrize"> {
+  const { safeConfigId, tierId, originalConfig, originalTier, prize } = values;
+  return {
+    originalConfig: originalConfig && Array.isArray(originalConfig.tiers)
+      ? originalConfig
+      : { id: safeConfigId, name: "Unresolved wheel source", spinPrice: 0, targetMargin: 0, tiers: [], createdAt: "" },
+    originalSourceJson: typeof raw.originalSourceJson === "string" ? raw.originalSourceJson : "",
+    originalTier: originalTier && originalTier.id === tierId
+      ? originalTier
+      : { id: tierId, label: "Unresolved chase", color: "", slots: 1, costPerTier: 0, packsCount: 0, deductionType: "none", sets: [] },
+    originalPrize: prize && typeof prize.slotLabel === "string"
+      ? { ...prize, ...(typeof prize.singlesSourceFingerprint === "string" ? {} : { singlesSourceFingerprint: "" }) }
+      : { slotLabel: "Unresolved chase", slotColor: "", lotId: null, singlesEntryId: null, itemLabel: "Unresolved chase" },
+  };
+}
+
 function normalizePendingWheelChase(value: unknown): PendingWheelChaseObligation | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as UnknownFields;
@@ -122,13 +163,7 @@ function normalizePendingWheelChase(value: unknown): PendingWheelChaseObligation
   const originalTier = raw.originalTier as WheelConfig["tiers"][number] | undefined;
   const prize = raw.originalPrize as PendingWheelChaseObligation["originalPrize"] | undefined;
   const tierId = typeof raw.tierId === "string" && raw.tierId ? raw.tierId : "__unresolved_chase_source__";
-  const valid = raw.version === 1 && Number.isSafeInteger(configId) && Number.isSafeInteger(spinNumber) && spinNumber > 0
-    && Number.isSafeInteger(slotIndex) && slotIndex >= 0 && tierId !== "__unresolved_chase_source__"
-    && Boolean(originalConfig) && originalConfig?.id === configId && Array.isArray(originalConfig?.tiers)
-    && Boolean(originalTier) && originalTier?.id === tierId && Boolean(prize) && typeof prize?.slotLabel === "string"
-    && (prize?.singlesEntryId == null || (typeof prize.singlesSourceFingerprint === "string" && prize.singlesSourceFingerprint.length > 0))
-    && (raw.saleDraft === null || Boolean(raw.saleDraft && typeof raw.saleDraft === "object"
-      && Number.isSafeInteger(Number((raw.saleDraft as UnknownFields).id))));
+  const valid = isValidPendingChase(raw, { configId, spinNumber, slotIndex, tierId, originalConfig, originalTier, prize });
   if (valid) return raw as unknown as PendingWheelChaseObligation;
   const safeConfigId = Number.isSafeInteger(configId) ? configId : -1;
   const safeSlotIndex = Number.isSafeInteger(slotIndex) && slotIndex >= 0 ? slotIndex : 0;
@@ -141,18 +176,33 @@ function normalizePendingWheelChase(value: unknown): PendingWheelChaseObligation
     spinNumber: Number.isSafeInteger(spinNumber) && spinNumber > 0 ? spinNumber : 0,
     tierId,
     slotIndex: safeSlotIndex,
-    originalConfig: originalConfig && Array.isArray(originalConfig.tiers)
-      ? originalConfig
-      : { id: safeConfigId, name: "Unresolved wheel source", spinPrice: 0, targetMargin: 0, tiers: [], createdAt: "" },
-    originalSourceJson: typeof raw.originalSourceJson === "string" ? raw.originalSourceJson : "",
-    originalTier: originalTier && originalTier.id === tierId
-      ? originalTier
-      : { id: tierId, label: "Unresolved chase", color: "", slots: 1, costPerTier: 0, packsCount: 0, deductionType: "none", sets: [] },
-    originalPrize: prize && typeof prize.slotLabel === "string"
-      ? { ...prize, ...(typeof prize.singlesSourceFingerprint === "string" ? {} : { singlesSourceFingerprint: "" }) }
-      : { slotLabel: "Unresolved chase", slotColor: "", lotId: null, singlesEntryId: null, itemLabel: "Unresolved chase" },
+    ...normalizeCapturedChaseSource(raw, { safeConfigId, tierId, originalConfig, originalTier, prize }),
     saleDraft: safeSaleDraft
   };
+}
+
+function isPendingChasePrizeCurrent(context: WheelSessionCommandContext, obligation: PendingWheelChaseObligation): boolean {
+  const { lotId, singlesEntryId, singlesSourceFingerprint } = obligation.originalPrize;
+  if (lotId == null) return singlesEntryId == null;
+  const lot = (context.lots || []).find((entry) => entry.id === lotId);
+  if (!lot) return false;
+  const expectedLotType = obligation.originalPrize.lotType
+    ?? (singlesEntryId != null || obligation.originalTier.deductionType === "singles" ? "singles" : "bulk");
+  const currentLotType = lot.lotType ?? (isSinglesLot(lot) ? "singles" : "bulk");
+  if (currentLotType !== expectedLotType) return false;
+  if (singlesEntryId == null) return true;
+  if (!singlesSourceFingerprint) return false;
+  const entry = lot.singlesPurchases?.find((candidate) => candidate.id === singlesEntryId);
+  if (!entry) return false;
+  const currentFingerprint = JSON.stringify({
+    item: entry.item,
+    cardNumber: entry.cardNumber ?? null,
+    externalSku: entry.externalSku ?? null,
+    image: entry.image ?? null,
+    condition: entry.condition ?? null,
+    language: entry.language ?? null
+  });
+  return currentFingerprint === singlesSourceFingerprint;
 }
 
 function isPendingChaseSourceCurrent(context: WheelSessionCommandContext, obligation: PendingWheelChaseObligation): boolean {
@@ -164,27 +214,7 @@ function isPendingChaseSourceCurrent(context: WheelSessionCommandContext, obliga
       ? JSON.parse(obligation.originalSourceJson) as WheelConfig
       : obligation.originalConfig;
     if (stableJson(config) !== stableJson(capturedConfig)) return false;
-    const { lotId, singlesEntryId, singlesSourceFingerprint } = obligation.originalPrize;
-    if (lotId == null) return singlesEntryId == null;
-    const lot = (context.lots || []).find((entry) => entry.id === lotId);
-    if (!lot) return false;
-    const expectedLotType = obligation.originalPrize.lotType
-      ?? (singlesEntryId != null || obligation.originalTier.deductionType === "singles" ? "singles" : "bulk");
-    const currentLotType = lot.lotType ?? (isSinglesLot(lot) ? "singles" : "bulk");
-    if (currentLotType !== expectedLotType) return false;
-    if (singlesEntryId == null) return true;
-    if (!singlesSourceFingerprint) return false;
-    const entry = lot.singlesPurchases?.find((candidate) => candidate.id === singlesEntryId);
-    if (!entry) return false;
-    const currentFingerprint = JSON.stringify({
-      item: entry.item,
-      cardNumber: entry.cardNumber ?? null,
-      externalSku: entry.externalSku ?? null,
-      image: entry.image ?? null,
-      condition: entry.condition ?? null,
-      language: entry.language ?? null
-    });
-    return currentFingerprint === singlesSourceFingerprint;
+    return isPendingChasePrizeCurrent(context, obligation);
   } catch {
     return false;
   }
@@ -278,6 +308,305 @@ function applyReplacementToTier(
   tier.costPerTier = newCost;
 }
 
+function replacePreviewChase(
+  context: WheelSessionCommandContext,
+  replacement: { tierId: string; selectedId: number; newLabel: string; entry: NonNullable<Lot["singlesPurchases"]>[number] | undefined }
+): void {
+  const { tierId, selectedId, newLabel, entry } = replacement;
+  const editing = getWheelTargetConfig(context, { preview: true });
+  if (!editing) {
+    clearWheelChaseDialogState(context);
+    return;
+  }
+
+  const previewController = getWheelController(context);
+  const tier = editing.tiers.find((t) => t.id === tierId);
+  const oldSlots = previewController.wheelPreviewSlots as WheelSlot[];
+  const oldCounts = (previewController.wheelPreviewSpinCounts || []) as number[];
+  const historyArr = previewController.wheelPreviewChaseTallyHistory as WheelTallyHistoryEntry[];
+  previewController.wheelPreviewChaseTallyHistory = snapshotCurrentTierLabelToHistory(
+    tierId,
+    tier?.label || "",
+    tier?.color || "",
+    oldSlots,
+    oldCounts,
+    historyArr
+  );
+  applyReplacementToTier(tier, selectedId, newLabel, entry ? (entry.cost || entry.marketValue || 0) : 0);
+  const rebuilt = rebuildSlotsAndRemapCounts(editing, oldSlots, oldCounts);
+  previewController.wheelPreviewSlots = rebuilt.slots;
+  previewController.wheelPreviewSpinCounts = rebuilt.counts;
+  clearWheelChaseDialogState(context);
+  setWheelResultState(context, previewController, translateAppMessage(context.preferredLanguage, "wheelPreviewChaseReplacedResult", {
+    item: newLabel
+  }), "#f0a500");
+  context.saveWheelSession?.();
+  nextTick(() => context.drawWheel(
+    context.wheelCurrentAngle as number || 0
+  ));
+}
+
+function restorePreviewGridSeed(session: StoredWheelConfigSession, controller: ReturnType<typeof getWheelController>, liveLayoutSeed: string): string {
+  const savedPreviewLayoutSeed = String(session.wheelPreviewGridLayoutSeed ?? "").trim();
+  const savedPreviewGridReveals = Array.isArray(session.wheelPreviewGridReveals) ? session.wheelPreviewGridReveals : [];
+  const savedPreviewSpinCounts = Array.isArray(session.wheelPreviewSpinCounts) ? session.wheelPreviewSpinCounts : [];
+  const hasLegacyPreviewGridSession = !savedPreviewLayoutSeed
+    && (savedPreviewGridReveals.length > 0 || savedPreviewSpinCounts.some((count) => Number(count) > 0));
+  return savedPreviewLayoutSeed
+    || (hasLegacyPreviewGridSession ? "" : (controller.wheelPreviewGridLayoutSeed || liveLayoutSeed));
+}
+
+function restorePendingChase(context: WheelSessionCommandContext, session: StoredWheelConfigSession): void {
+  const restoredPendingChase = normalizePendingWheelChase(session.wheelPendingChase)
+    || (context.wheelPendingChase as PendingWheelChaseObligation | null);
+  if (restoredPendingChase) {
+    context.wheelPendingChase = restoredPendingChase;
+    context.wheelChasePendingTierId = restoredPendingChase.tierId;
+    context.wheelChasePreviewMode = false;
+    context.wheelChaseReplacementSinglesId = null;
+    context.wheelChaseDialog = true;
+    if (!isPendingChaseSourceCurrent(context, restoredPendingChase)) {
+      getWheelController(context).wheelInventoryWarning = translateAppMessage(context.preferredLanguage, "wheelChaseWheelSourceChangedCannotContinue");
+    }
+  }
+}
+
+function restoreSessionPresentation(context: WheelSessionCommandContext, controller: ReturnType<typeof getWheelController>, session: StoredWheelConfigSession): void {
+  const currentAngle = Number(session.wheelCurrentAngle);
+  context.wheelCurrentAngle = Number.isFinite(currentAngle) ? currentAngle : 0;
+  context.wheelLastResult = typeof session.wheelLastResult === "string" ? session.wheelLastResult : "";
+  controller.wheelLastResultColor = String(session.wheelLastResultColor || "rgb(var(--v-theme-primary))");
+  controller.wheelSpinHash = String(session.wheelSpinHash ?? "");
+  controller.wheelSpinSeed = String(session.wheelSpinSeed ?? "");
+  controller.wheelSpinClientSeed = String(session.wheelSpinClientSeed ?? "");
+  controller.wheelSpinVerificationUrl = String(session.wheelSpinVerificationUrl ?? "");
+  controller.wheelSpinAlgorithm = String(session.wheelSpinAlgorithm ?? "");
+  const spectatorState = readGameSpectatorSessionStorageState(session);
+  context.gameSpectatorSessionId = spectatorState.publicSessionId;
+  context.gameSpectatorSessionStatus = spectatorState.status;
+  context.gameSpectatorSessionUrl = spectatorState.url;
+  context.gameSpectatorSessionQrUrl = spectatorState.qrUrl;
+  context.gameSpectatorPublishPending = false;
+  context.syncGameSpectatorLinks?.();
+}
+
+function restoreGridSessionLayout(context: WheelSessionCommandContext, controller: ReturnType<typeof getWheelController>, session: StoredWheelConfigSession): void {
+  const activeConfig = getWheelTargetConfig(context);
+  if (activeConfig?.gameType === "grid") {
+    const savedLiveLayoutSeed = String(session.wheelGridLayoutSeed ?? "").trim();
+    const savedLiveGridReveals = Array.isArray(session.wheelGridReveals) ? session.wheelGridReveals : [];
+    const savedLiveSpinCounts = Array.isArray(session.wheelSpinCounts) ? session.wheelSpinCounts : [];
+    const hasLegacyLiveGridSession = !savedLiveLayoutSeed
+      && (savedLiveGridReveals.length > 0 || savedLiveSpinCounts.some((count) => Number(count) > 0));
+    const liveLayoutSeed = savedLiveLayoutSeed
+      || (hasLegacyLiveGridSession ? "" : (controller.wheelGridLayoutSeed || createWheelGridLayoutSeed()));
+    const previewConfig = getWheelTargetConfig(context, { preview: true }) || activeConfig;
+    const previewLayoutSeed = restorePreviewGridSeed(session, controller, liveLayoutSeed);
+    controller.wheelGridLayoutSeed = liveLayoutSeed;
+    controller.wheelPreviewGridLayoutSeed = previewLayoutSeed;
+    controller.activeWheelSlots = buildSlotsFromConfig(activeConfig, { layoutSeed: liveLayoutSeed });
+    controller.wheelPreviewSlots = buildSlotsFromConfig(previewConfig, { layoutSeed: previewLayoutSeed });
+  } else {
+    controller.wheelGridLayoutSeed = "";
+    controller.wheelPreviewGridLayoutSeed = "";
+  }
+}
+
+function restoreLiveSpinCounts(context: WheelSessionCommandContext, session: StoredWheelConfigSession, slots: WheelSlot[]): boolean {
+  if (!Array.isArray(session.wheelSpinCounts)) return false;
+  if (session.wheelSpinCounts.length === slots.length) {
+    context.wheelSpinCounts = session.wheelSpinCounts;
+  } else if (Array.isArray(session.wheelSlotTiers)) {
+    context.wheelSpinCounts = remapSpinCountsByTier(session.wheelSlotTiers, session.wheelSpinCounts, slots);
+  } else {
+    return false;
+  }
+  context.wheelTotalSpins = (context.wheelSpinCounts as number[]).reduce((sum, count) => sum + count, 0);
+  return true;
+}
+
+function restorePreviewSession(controller: ReturnType<typeof getWheelController>, session: StoredWheelConfigSession, previewSlots: WheelSlot[]): void {
+  if (Array.isArray(session.wheelPreviewSpinCounts)) {
+    if (session.wheelPreviewSpinCounts.length === previewSlots.length) {
+      controller.wheelPreviewSpinCounts = session.wheelPreviewSpinCounts;
+    } else if (Array.isArray(session.wheelPreviewSlotTiers)) {
+      controller.wheelPreviewSpinCounts = remapSpinCountsByTier(
+        session.wheelPreviewSlotTiers,
+        session.wheelPreviewSpinCounts,
+        previewSlots
+      );
+    } else {
+      controller.wheelPreviewSpinCounts = new Array(previewSlots.length).fill(0);
+    }
+  } else {
+    controller.wheelPreviewSpinCounts = new Array(previewSlots.length).fill(0);
+  }
+  controller.wheelPreviewTotalSpins = ((controller.wheelPreviewSpinCounts || []) as number[])
+    .reduce((sum, count) => sum + count, 0);
+  controller.wheelPreviewFairnessHistory = Array.isArray(session.wheelPreviewFairnessHistory)
+    ? (session.wheelPreviewFairnessHistory.slice(-20) as WheelFairnessEntry[])
+    : [];
+  controller.wheelPreviewChaseTallyHistory = Array.isArray(session.wheelPreviewChaseTallyHistory)
+    ? (session.wheelPreviewChaseTallyHistory as WheelTallyHistoryEntry[])
+    : [];
+  controller.wheelPreviewGridReveals = Array.isArray(session.wheelPreviewGridReveals)
+    ? (session.wheelPreviewGridReveals as typeof controller.wheelPreviewGridReveals)
+    : [];
+}
+
+function restoreLiveSessionMetrics(context: WheelSessionCommandContext, controller: ReturnType<typeof getWheelController>, session: StoredWheelConfigSession): void {
+  const sessionUpdatedAt = Number(session.wheelSessionUpdatedAt);
+  context.wheelSessionUpdatedAt = Number.isFinite(sessionUpdatedAt) ? sessionUpdatedAt : 0;
+  controller.wheelSessionNetRevenue =
+    Number.isFinite(Number(session.wheelSessionNetRevenue))
+      ? (Number(session.wheelSessionNetRevenue) || 0)
+      : null;
+  controller.wheelSessionCostAdjustment = Number(session.wheelSessionCostAdjustment || 0) || 0;
+  controller.wheelFairnessHistory = Array.isArray(session.wheelFairnessHistory)
+    ? (session.wheelFairnessHistory.slice(-20) as WheelFairnessEntry[])
+    : [];
+  controller.wheelChaseTallyHistory = Array.isArray(session.wheelChaseTallyHistory)
+    ? (session.wheelChaseTallyHistory as WheelTallyHistoryEntry[])
+    : [];
+  controller.wheelGridReveals = Array.isArray(session.wheelGridReveals)
+    ? (session.wheelGridReveals as typeof controller.wheelGridReveals)
+    : [];
+}
+
+function createPendingChaseIssue(obligation: PendingWheelChaseObligation, saleDraft: NonNullable<PendingWheelChaseObligation["saleDraft"]>): PendingWheelInventoryIssue {
+  return {
+    pendingSale: saleDraft,
+    pendingSaleLotId: obligation.originalPrize.lotId ?? undefined,
+    slotName: obligation.originalPrize.slotLabel,
+    slotColor: obligation.originalPrize.slotColor,
+    slotCost: obligation.originalTier.costPerTier,
+    slotTier: obligation.tierId,
+    slotPacksCount: obligation.originalTier.packsCount,
+    slotDeductionType: obligation.originalTier.deductionType,
+    slotIndex: obligation.slotIndex,
+    selectedLotId: obligation.originalPrize.lotId,
+    spinNumber: obligation.spinNumber,
+    slotSinglesId: obligation.originalPrize.singlesEntryId,
+    writeAttempted: obligation.saleAttempted === true
+  };
+}
+
+function markChaseSaleAttempt(context: WheelSessionCommandContext, obligation: PendingWheelChaseObligation | null, pendingIssue: PendingWheelInventoryIssue | undefined): boolean {
+  if (obligation?.saleDraft && pendingIssue) {
+    obligation.saleAttempted = true;
+    pendingIssue.writeAttempted = true;
+    try {
+      context.saveWheelSession({ strict: true });
+    } catch {
+      obligation.saleAttempted = false;
+      pendingIssue.writeAttempted = false;
+      return false;
+    }
+  }
+  return true;
+}
+
+function prepareChaseSaleIssue(
+  context: WheelSessionCommandContext, obligation: PendingWheelChaseObligation | null,
+  config: WheelConfig, tierId: string
+): { pendingIssue: PendingWheelInventoryIssue | undefined; persisted: boolean } {
+  let pendingIssue = context.wheelPendingInventoryIssues.find(entry => obligation?.saleDraft
+    ? entry.pendingSale?.id === obligation.saleDraft.id
+    : entry.pendingSale?.linkedWheelId === config.id && entry.slotTier === tierId && entry.spinNumber === context.wheelTotalSpins);
+  if (!pendingIssue && obligation?.saleDraft) {
+    pendingIssue = createPendingChaseIssue(obligation, obligation.saleDraft);
+    assignWheelPendingInventoryIssues(context, [...context.wheelPendingInventoryIssues, pendingIssue]);
+    try {
+      context.saveWheelSession({ strict: true });
+    } catch {
+      return { pendingIssue, persisted: false };
+    }
+  }
+  return { pendingIssue, persisted: true };
+}
+
+function isChaseSaleAvailable(
+  context: WheelSessionCommandContext, tier: WheelConfig["tiers"][number],
+  obligation: PendingWheelChaseObligation | null, pendingIssue: PendingWheelInventoryIssue | undefined
+): boolean {
+  const pendingRetry = obligation?.saleAttempted === true || pendingIssue?.writeAttempted === true;
+  if (!pendingRetry && tier.deductionType === "singles") {
+    if (tier.boundSinglesId
+      ? getAvailableSinglesQuantityForWheelTier(context, tier.boundLotId!, tier.boundSinglesId) <= 0
+      : !hasAnyAvailableSinglesForWheelTier(context, tier)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function replaceLiveChaseTier(
+  context: WheelSessionCommandContext, tier: WheelConfig["tiers"][number], liveController: ReturnType<typeof getWheelController>,
+  replacement: { tierId: string; selectedId: number; newLabel: string; entry: NonNullable<Lot["singlesPurchases"]>[number] | undefined }
+): void {
+  const { tierId, selectedId, newLabel, entry } = replacement;
+  // Preserve session cost for already-counted spins at the old cost
+  const oldCost = tier.costPerTier;
+  const newCost = entry ? (entry.cost || entry.marketValue || 0) : oldCost;
+  if (oldCost !== newCost) {
+    const oldSlots = liveController.activeWheelSlots as WheelSlot[];
+    const oldCounts = (context.wheelSpinCounts || []) as number[];
+    let tierSpins = 0;
+    for (let i = 0;i < oldSlots.length;i++) {
+      if (oldSlots[i]?.tier === tierId) tierSpins += (oldCounts[i] || 0);
+    }
+    liveController.wheelSessionCostAdjustment =
+      (liveController.wheelSessionCostAdjustment as number || 0) + tierSpins * (oldCost - newCost);
+  }
+
+  const oldSlotsPre = liveController.activeWheelSlots as WheelSlot[];
+  const oldCountsPre = (context.wheelSpinCounts || []) as number[];
+  const historyArr = liveController.wheelChaseTallyHistory as WheelTallyHistoryEntry[];
+  liveController.wheelChaseTallyHistory = snapshotCurrentTierLabelToHistory(
+    tierId,
+    tier.label,
+    tier.color,
+    oldSlotsPre,
+    oldCountsPre,
+    historyArr
+  );
+  applyReplacementToTier(tier, selectedId, newLabel, newCost);
+}
+
+function replaceEditingChaseTier(
+  context: WheelSessionCommandContext,
+  replacement: { tierId: string; selectedId: number; newLabel: string; entry: NonNullable<Lot["singlesPurchases"]>[number] | undefined }
+): void {
+  const { tierId, selectedId, newLabel, entry } = replacement;
+  // Also update the editing copy
+  const editing = getWheelTargetConfig(context, { preview: true });
+  if (editing) {
+    const editTier = editing.tiers.find((t) => t.id === tierId);
+    if (editTier) {
+      applyReplacementToTier(editTier, selectedId, newLabel, entry ? (entry.cost || entry.marketValue || 0) : editTier.costPerTier);
+    }
+  }
+
+}
+
+function handleUnavailableChaseReplacement(
+  context: WheelSessionCommandContext, hasObligation: boolean, message: Parameters<typeof translateAppMessage>[1]
+): void {
+  if (hasObligation) {
+    context.wheelChaseDialog = true;
+    getWheelController(context).wheelInventoryWarning = translateAppMessage(context.preferredLanguage, message);
+    context.saveWheelSession?.();
+    return;
+  }
+  clearWheelChaseDialogState(context);
+}
+
+function isUnavailableLiveChaseSource(
+  context: WheelSessionCommandContext, obligation: PendingWheelChaseObligation | null, isPreview: boolean
+): boolean {
+  return !isPreview && Boolean(obligation) && !isPendingChaseSourceCurrent(context, obligation!);
+}
+
 export const wheelSessionMethods = {
   reopenPendingChaseDecision(this: WheelSessionCommandContext): void {
     reopenPendingChaseDecision(this);
@@ -335,17 +664,11 @@ export const wheelSessionMethods = {
     const tierId = this.wheelChasePendingTierId as string;
     const isPreview = (this.wheelChasePreviewMode as boolean) === true;
     if (selectedId == null || !tierId) {
-      if (!isPreview && this.wheelPendingChase) {
-        this.wheelChaseDialog = true;
-        getWheelController(this).wheelInventoryWarning = translateAppMessage(this.preferredLanguage, "wheelChaseStillNeedsDecision");
-        this.saveWheelSession?.();
-        return;
-      }
-      clearWheelChaseDialogState(this);
+      handleUnavailableChaseReplacement(this, !isPreview && Boolean(this.wheelPendingChase), "wheelChaseStillNeedsDecision");
       return;
     }
     const obligation = this.wheelPendingChase as PendingWheelChaseObligation | null;
-    if (!isPreview && obligation && !isPendingChaseSourceCurrent(this, obligation)) {
+    if (isUnavailableLiveChaseSource(this, obligation, isPreview)) {
       getWheelController(this).wheelInventoryWarning = translateAppMessage(this.preferredLanguage, "wheelChaseWheelSourceChangedCannotContinue");
       this.saveWheelSession?.();
       return;
@@ -356,61 +679,19 @@ export const wheelSessionMethods = {
     const entry = lot?.singlesPurchases?.find((e) => e.id === selectedId);
     const newLabel = entry?.item || "";
     if (!newLabel) {
-      if (!isPreview && obligation) {
-        this.wheelChaseDialog = true;
-        getWheelController(this).wheelInventoryWarning = translateAppMessage(this.preferredLanguage, "wheelChaseReplacementUnavailable");
-        this.saveWheelSession?.();
-        return;
-      }
-      clearWheelChaseDialogState(this);
+      handleUnavailableChaseReplacement(this, !isPreview && Boolean(obligation), "wheelChaseReplacementUnavailable");
       return;
     }
 
     if (isPreview) {
-      const editing = getWheelTargetConfig(this, { preview: true });
-      if (!editing) {
-        clearWheelChaseDialogState(this);
-        return;
-      }
-
-      const previewController = getWheelController(this);
-      const tier = editing.tiers.find((t) => t.id === tierId);
-      const oldSlots = previewController.wheelPreviewSlots as WheelSlot[];
-      const oldCounts = (previewController.wheelPreviewSpinCounts || []) as number[];
-      const historyArr = previewController.wheelPreviewChaseTallyHistory as WheelTallyHistoryEntry[];
-      previewController.wheelPreviewChaseTallyHistory = snapshotCurrentTierLabelToHistory(
-        tierId,
-        tier?.label || "",
-        tier?.color || "",
-        oldSlots,
-        oldCounts,
-        historyArr
-      );
-      applyReplacementToTier(tier, selectedId, newLabel, entry ? (entry.cost || entry.marketValue || 0) : 0);
-      const rebuilt = rebuildSlotsAndRemapCounts(editing, oldSlots, oldCounts);
-      previewController.wheelPreviewSlots = rebuilt.slots;
-      previewController.wheelPreviewSpinCounts = rebuilt.counts;
-      clearWheelChaseDialogState(this);
-      setWheelResultState(this, previewController, translateAppMessage(this.preferredLanguage, "wheelPreviewChaseReplacedResult", {
-        item: newLabel
-      }), "#f0a500");
-      this.saveWheelSession?.();
-      nextTick(() => this.drawWheel(
-        this.wheelCurrentAngle as number || 0
-      ));
+      replacePreviewChase(this, { tierId, selectedId, newLabel, entry });
       return;
     }
 
     const configs = (this.wheelConfigs || []) as WheelConfig[];
     const config = getWheelTargetConfig(this);
     if (!config) {
-      if (obligation) {
-        this.wheelChaseDialog = true;
-        getWheelController(this).wheelInventoryWarning = translateAppMessage(this.preferredLanguage, "wheelChaseOriginalSourceUnavailable");
-        this.saveWheelSession?.();
-        return;
-      }
-      clearWheelChaseDialogState(this);
+      handleUnavailableChaseReplacement(this, Boolean(obligation), "wheelChaseOriginalSourceUnavailable");
       return;
     }
 
@@ -420,43 +701,11 @@ export const wheelSessionMethods = {
       // Auto-record sale for the won chase item BEFORE changing tier label/cost
       if (await this.recordChaseSale(tierId) === false || !isCurrent()) return;
 
-      // Preserve session cost for already-counted spins at the old cost
-      const oldCost = tier.costPerTier;
-      const newCost = entry ? (entry.cost || entry.marketValue || 0) : oldCost;
-      if (oldCost !== newCost) {
-        const oldSlots = liveController.activeWheelSlots as WheelSlot[];
-        const oldCounts = (this.wheelSpinCounts || []) as number[];
-        let tierSpins = 0;
-        for (let i = 0; i < oldSlots.length; i++) {
-          if (oldSlots[i]?.tier === tierId) tierSpins += (oldCounts[i] || 0);
-        }
-        liveController.wheelSessionCostAdjustment =
-          (liveController.wheelSessionCostAdjustment as number || 0) + tierSpins * (oldCost - newCost);
-      }
-
-      const oldSlotsPre = liveController.activeWheelSlots as WheelSlot[];
-      const oldCountsPre = (this.wheelSpinCounts || []) as number[];
-      const historyArr = liveController.wheelChaseTallyHistory as WheelTallyHistoryEntry[];
-      liveController.wheelChaseTallyHistory = snapshotCurrentTierLabelToHistory(
-        tierId,
-        tier.label,
-        tier.color,
-        oldSlotsPre,
-        oldCountsPre,
-        historyArr
-      );
-      applyReplacementToTier(tier, selectedId, newLabel, newCost);
+      replaceLiveChaseTier(this, tier, liveController, { tierId, selectedId, newLabel, entry });
     }
     this.wheelConfigs = [...configs];
 
-    // Also update the editing copy
-    const editing = getWheelTargetConfig(this, { preview: true });
-    if (editing) {
-      const editTier = editing.tiers.find((t) => t.id === tierId);
-      if (editTier) {
-        applyReplacementToTier(editTier, selectedId, newLabel, entry ? (entry.cost || entry.marketValue || 0) : editTier.costPerTier);
-      }
-    }
+    replaceEditingChaseTier(this, { tierId, selectedId, newLabel, entry });
 
     // Rebuild slots preserving spin counts by tier
     const oldSlots = liveController.activeWheelSlots as WheelSlot[];
@@ -517,55 +766,14 @@ export const wheelSessionMethods = {
     if (!config) return false;
     const tier = config.tiers.find((t) => t.id === tierId);
     if (!tier?.boundLotId || tier.deductionType === "none" || (tier.packsCount || 0) <= 0) return true;
-    let pendingIssue = this.wheelPendingInventoryIssues.find(entry => obligation?.saleDraft
-      ? entry.pendingSale?.id === obligation.saleDraft.id
-      : entry.pendingSale?.linkedWheelId === config.id && entry.slotTier === tierId && entry.spinNumber === this.wheelTotalSpins);
-    if (!pendingIssue && obligation?.saleDraft) {
-      pendingIssue = {
-        pendingSale: obligation.saleDraft,
-        pendingSaleLotId: obligation.originalPrize.lotId ?? undefined,
-        slotName: obligation.originalPrize.slotLabel,
-        slotColor: obligation.originalPrize.slotColor,
-        slotCost: obligation.originalTier.costPerTier,
-        slotTier: obligation.tierId,
-        slotPacksCount: obligation.originalTier.packsCount,
-        slotDeductionType: obligation.originalTier.deductionType,
-        slotIndex: obligation.slotIndex,
-        selectedLotId: obligation.originalPrize.lotId,
-        spinNumber: obligation.spinNumber,
-        slotSinglesId: obligation.originalPrize.singlesEntryId,
-        writeAttempted: obligation.saleAttempted === true
-      };
-      assignWheelPendingInventoryIssues(this, [...this.wheelPendingInventoryIssues, pendingIssue]);
-      try {
-        this.saveWheelSession({ strict: true });
-      } catch {
-        return false;
-      }
-    }
-    const pendingRetry = obligation?.saleAttempted === true || pendingIssue?.writeAttempted === true;
-    if (!pendingRetry && tier.deductionType === "singles") {
-      if (tier.boundSinglesId
-        ? getAvailableSinglesQuantityForWheelTier(this, tier.boundLotId, tier.boundSinglesId) <= 0
-        : !hasAnyAvailableSinglesForWheelTier(this, tier)) {
-        return false;
-      }
-    }
+    const { pendingIssue, persisted } = prepareChaseSaleIssue(this, obligation, config, tierId);
+    if (!persisted) return false;
+    if (!isChaseSaleAvailable(this, tier, obligation, pendingIssue)) return false;
 
     if (chaseSaleWrites.has(this)) return false;
     chaseSaleWrites.add(this);
     try {
-      if (obligation?.saleDraft && pendingIssue) {
-        obligation.saleAttempted = true;
-        pendingIssue.writeAttempted = true;
-        try {
-          this.saveWheelSession({ strict: true });
-        } catch {
-          obligation.saleAttempted = false;
-          pendingIssue.writeAttempted = false;
-          return false;
-        }
-      }
+      if (!markChaseSaleAttempt(this, obligation, pendingIssue)) return false;
       const sale = await settleSessionGameOutcomeSale({
         config, tierId: tier.id, cost: tier.costPerTier,
         packsCount: tier.packsCount, deductionType: tier.deductionType,
@@ -827,114 +1035,16 @@ export const wheelSessionMethods = {
         ? { ...(rootForActiveConfig ?? {}), ...configSession }
         : { ...rootForActiveConfig! };
       mergeWheelSessionRootFallback(session, rootForActiveConfig);
-      const restoredPendingChase = normalizePendingWheelChase(session.wheelPendingChase)
-        || (this.wheelPendingChase as PendingWheelChaseObligation | null);
-      if (restoredPendingChase) {
-        this.wheelPendingChase = restoredPendingChase;
-        this.wheelChasePendingTierId = restoredPendingChase.tierId;
-        this.wheelChasePreviewMode = false;
-        this.wheelChaseReplacementSinglesId = null;
-        this.wheelChaseDialog = true;
-        if (!isPendingChaseSourceCurrent(this, restoredPendingChase)) {
-          getWheelController(this).wheelInventoryWarning = translateAppMessage(this.preferredLanguage, "wheelChaseWheelSourceChangedCannotContinue");
-        }
-      }
+      restorePendingChase(this, session);
       const controller = getWheelController(this);
-      const activeConfig = getWheelTargetConfig(this);
-      if (activeConfig?.gameType === "grid") {
-        const savedLiveLayoutSeed = String(session.wheelGridLayoutSeed ?? "").trim();
-        const savedLiveGridReveals = Array.isArray(session.wheelGridReveals) ? session.wheelGridReveals : [];
-        const savedLiveSpinCounts = Array.isArray(session.wheelSpinCounts) ? session.wheelSpinCounts : [];
-        const hasLegacyLiveGridSession = !savedLiveLayoutSeed
-          && (savedLiveGridReveals.length > 0 || savedLiveSpinCounts.some((count) => Number(count) > 0));
-        const liveLayoutSeed = savedLiveLayoutSeed
-          || (hasLegacyLiveGridSession ? "" : (controller.wheelGridLayoutSeed || createWheelGridLayoutSeed()));
-        const previewConfig = getWheelTargetConfig(this, { preview: true }) || activeConfig;
-        const savedPreviewLayoutSeed = String(session.wheelPreviewGridLayoutSeed ?? "").trim();
-        const savedPreviewGridReveals = Array.isArray(session.wheelPreviewGridReveals) ? session.wheelPreviewGridReveals : [];
-        const savedPreviewSpinCounts = Array.isArray(session.wheelPreviewSpinCounts) ? session.wheelPreviewSpinCounts : [];
-        const hasLegacyPreviewGridSession = !savedPreviewLayoutSeed
-          && (savedPreviewGridReveals.length > 0 || savedPreviewSpinCounts.some((count) => Number(count) > 0));
-        const previewLayoutSeed = savedPreviewLayoutSeed
-          || (hasLegacyPreviewGridSession ? "" : (controller.wheelPreviewGridLayoutSeed || liveLayoutSeed));
-        controller.wheelGridLayoutSeed = liveLayoutSeed;
-        controller.wheelPreviewGridLayoutSeed = previewLayoutSeed;
-        controller.activeWheelSlots = buildSlotsFromConfig(activeConfig, { layoutSeed: liveLayoutSeed });
-        controller.wheelPreviewSlots = buildSlotsFromConfig(previewConfig, { layoutSeed: previewLayoutSeed });
-      } else {
-        controller.wheelGridLayoutSeed = "";
-        controller.wheelPreviewGridLayoutSeed = "";
-      }
+      restoreGridSessionLayout(this, controller, session);
       const slots = ((controller.activeWheelSlots || []) as WheelSlot[]);
       const previewSlots = (((controller.wheelPreviewSlots || slots)) as WheelSlot[]);
-      if (!Array.isArray(session.wheelSpinCounts)) return false;
-      if (session.wheelSpinCounts.length === slots.length) {
-        this.wheelSpinCounts = session.wheelSpinCounts;
-      } else if (Array.isArray(session.wheelSlotTiers)) {
-        this.wheelSpinCounts = remapSpinCountsByTier(session.wheelSlotTiers, session.wheelSpinCounts, slots);
-      } else {
-        return false;
-      }
-      this.wheelTotalSpins = (this.wheelSpinCounts as number[]).reduce((sum, count) => sum + count, 0);
-      const sessionUpdatedAt = Number(session.wheelSessionUpdatedAt);
-      this.wheelSessionUpdatedAt = Number.isFinite(sessionUpdatedAt) ? sessionUpdatedAt : 0;
-      controller.wheelSessionNetRevenue =
-        Number.isFinite(Number(session.wheelSessionNetRevenue))
-          ? (Number(session.wheelSessionNetRevenue) || 0)
-          : null;
-      controller.wheelSessionCostAdjustment = Number(session.wheelSessionCostAdjustment || 0) || 0;
-      controller.wheelFairnessHistory = Array.isArray(session.wheelFairnessHistory)
-        ? (session.wheelFairnessHistory.slice(-20) as WheelFairnessEntry[])
-        : [];
-      controller.wheelChaseTallyHistory = Array.isArray(session.wheelChaseTallyHistory)
-        ? (session.wheelChaseTallyHistory as WheelTallyHistoryEntry[])
-        : [];
-      controller.wheelGridReveals = Array.isArray(session.wheelGridReveals)
-        ? (session.wheelGridReveals as typeof controller.wheelGridReveals)
-        : [];
-      if (Array.isArray(session.wheelPreviewSpinCounts)) {
-        if (session.wheelPreviewSpinCounts.length === previewSlots.length) {
-          controller.wheelPreviewSpinCounts = session.wheelPreviewSpinCounts;
-        } else if (Array.isArray(session.wheelPreviewSlotTiers)) {
-          controller.wheelPreviewSpinCounts = remapSpinCountsByTier(
-            session.wheelPreviewSlotTiers,
-            session.wheelPreviewSpinCounts,
-            previewSlots
-          );
-        } else {
-          controller.wheelPreviewSpinCounts = new Array(previewSlots.length).fill(0);
-        }
-      } else {
-        controller.wheelPreviewSpinCounts = new Array(previewSlots.length).fill(0);
-      }
-      controller.wheelPreviewTotalSpins = ((controller.wheelPreviewSpinCounts || []) as number[])
-        .reduce((sum, count) => sum + count, 0);
-      controller.wheelPreviewFairnessHistory = Array.isArray(session.wheelPreviewFairnessHistory)
-        ? (session.wheelPreviewFairnessHistory.slice(-20) as WheelFairnessEntry[])
-        : [];
-      controller.wheelPreviewChaseTallyHistory = Array.isArray(session.wheelPreviewChaseTallyHistory)
-        ? (session.wheelPreviewChaseTallyHistory as WheelTallyHistoryEntry[])
-        : [];
-      controller.wheelPreviewGridReveals = Array.isArray(session.wheelPreviewGridReveals)
-        ? (session.wheelPreviewGridReveals as typeof controller.wheelPreviewGridReveals)
-        : [];
+      if (!restoreLiveSpinCounts(this, session, slots)) return false;
+      restoreLiveSessionMetrics(this, controller, session);
+      restorePreviewSession(controller, session, previewSlots);
       assignWheelPendingInventoryIssues(this, session.wheelPendingInventoryIssues || []);
-      const currentAngle = Number(session.wheelCurrentAngle);
-      this.wheelCurrentAngle = Number.isFinite(currentAngle) ? currentAngle : 0;
-      this.wheelLastResult = typeof session.wheelLastResult === "string" ? session.wheelLastResult : "";
-      controller.wheelLastResultColor = String(session.wheelLastResultColor || "rgb(var(--v-theme-primary))");
-      controller.wheelSpinHash = String(session.wheelSpinHash ?? "");
-      controller.wheelSpinSeed = String(session.wheelSpinSeed ?? "");
-      controller.wheelSpinClientSeed = String(session.wheelSpinClientSeed ?? "");
-      controller.wheelSpinVerificationUrl = String(session.wheelSpinVerificationUrl ?? "");
-      controller.wheelSpinAlgorithm = String(session.wheelSpinAlgorithm ?? "");
-      const spectatorState = readGameSpectatorSessionStorageState(session);
-      this.gameSpectatorSessionId = spectatorState.publicSessionId;
-      this.gameSpectatorSessionStatus = spectatorState.status;
-      this.gameSpectatorSessionUrl = spectatorState.url;
-      this.gameSpectatorSessionQrUrl = spectatorState.qrUrl;
-      this.gameSpectatorPublishPending = false;
-      this.syncGameSpectatorLinks?.();
+      restoreSessionPresentation(this, controller, session);
       return true;
     } catch {
       return false;

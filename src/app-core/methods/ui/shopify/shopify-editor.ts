@@ -127,6 +127,73 @@ function canCreateShopifyDraft(context: ShopifyDraftEligibilityContext): boolean
     shopifySavedLotFieldsMatch({ name: lot.name, externalSku: lot.externalSku, image: lot.image }, { name: context.renameLotName, externalSku: context.renameLotExternalSku, image: context.renameLotImage }));
 }
 
+function canRecoverDraftCreate(context: LotConfigurationContext): boolean {
+  const recoverableLot = context.lots.find(candidate => candidate.id === context.currentLotId);
+  const canRecoverAttempt = Boolean(recoverableLot && context.currentLotType === "bulk" && context.shopifyConnectionStatus === "connected" &&
+    !context.isOffline && context.showRenameLotModal && shopifyEditSessionIsCurrent(context) &&
+    (context.activeScopeType !== "workspace" || (context.activeWorkspaceId && context.isCurrentWorkspaceOwner)));
+  return canRecoverAttempt;
+}
+
+function prepareDraftCreateMutation(context: LotConfigurationContext, input: DraftOverrides | string, previewToken: string, ownerScope: string, legacyCall: boolean): DraftCreateMutation {
+  let mutation = context.shopifyEditPendingCreateMutation;
+  if (!mutation) {
+    const effectiveOverrides = legacyCall
+      ? { title: shopifyDraftPreviewCache.get(context)?.title ?? "", price: shopifyDraftPreviewCache.get(context)?.price ?? "", locationId: input }
+      : input;
+    const normalizedOverrides = normalizeDraftOverrides(effectiveOverrides);
+    if (!normalizedOverrides || !/^[a-f0-9]{64}$/.test(previewToken) || !canCreateShopifyDraft(context)) {
+      throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
+    }
+    const savedLot = context.lots.find(candidate => candidate.id === context.currentLotId);
+    if (!savedLot || !shopifySavedLotFieldsMatch({ name: savedLot.name, externalSku: savedLot.externalSku, image: savedLot.image }, { name: context.renameLotName, externalSku: context.renameLotExternalSku, image: context.renameLotImage })) {
+      throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
+    }
+    const normalized = normalizeDraftCreateMutation({
+      lotId: context.currentLotId, operationId: newShopifyOperationId(), expectedVersion: context.shopifyEditBindingVersion,
+      generation: context.shopifyEditGeneration ?? 0, overrides: normalizedOverrides, previewToken
+    });
+    if (!normalized) throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
+    mutation = normalized;
+    context.shopifyEditPendingCreateMutation = mutation;
+    context.shopifyEditPendingOwnerScope = ownerScope;
+  } else if (mutation.lotId !== context.currentLotId || context.shopifyEditPendingOwnerScope !== ownerScope) {
+    throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
+  }
+  if (!canRecoverDraftCreate(context)) throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
+
+  return mutation;
+}
+
+function validateDraftCreateResult(context: LotConfigurationContext, result: BindingResult, mutation: DraftCreateMutation, shop: string | null, legacyCall: boolean): NonNullable<BindingResult["listing"]> {
+  const listing = result.listing;
+  const resultIdentityMatches = legacyCall
+    ? (result.shop == null || result.shop === shop) && (result.generation == null || result.generation === mutation.generation)
+    : result.shop === shop && result.generation === mutation.generation;
+  const listingShopMatches = legacyCall ? (!listing?.shop || listing.shop === shop) : listing?.shop === shop;
+  if (!listing || listing.mode !== "linked" || !resultIdentityMatches || !listingShopMatches || listing.locationId !== mutation.overrides.locationId ||
+    !/^gid:\/\/shopify\/Product\/\d+$/.test(listing.productId) || !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(listing.variantId) ||
+    !/^gid:\/\/shopify\/InventoryItem\/\d+$/.test(String(listing.inventoryItemId ?? ""))) {
+    throw new Error(context.t("configShopifyDraftInvalidResponse"));
+  }
+  return listing;
+}
+
+function handleDraftCreateError(context: LotConfigurationContext, captured: Parameters<typeof shopifyEditRequestIsCurrent>[1], error: unknown, definitivePreClaimFailure: boolean): void {
+  if (definitivePreClaimFailure && shopifyEditRequestIsCurrent(context, captured)) {
+    context.shopifyEditPendingCreateMutation = null;
+    if (!context.shopifyEditPendingBindingMutation && !context.shopifyEditPendingDetailsMutation) {
+      context.shopifyEditPendingOwnerScope = null;
+      context.shopifyEditOperationId = null;
+    }
+  }
+  if (shopifyEditRequestIsCurrent(context, captured)) {
+    context.shopifyEditError = shopifyUiErrorMessage(error, context.t, "configShopifyDraftCreateError");
+    context.shopifyEditRecovery = shopifyUiErrorRecovery(error);
+    context.shopifyEditErrorOperation = "create";
+  }
+}
+
 async function createShopifyDraft(this: LotConfigurationContext, overrides: DraftOverrides, previewToken: string): Promise<BindingResult>;
 async function createShopifyDraft(this: LotConfigurationContext, locationId: string, previewToken: string): Promise<void>;
 async function createShopifyDraft(this: LotConfigurationContext, input: DraftOverrides | string, previewToken: string): Promise<BindingResult | void> {
@@ -134,36 +201,7 @@ async function createShopifyDraft(this: LotConfigurationContext, input: DraftOve
   const ownerScope = shopifyEditOwnerScope(this);
   clearPendingShopifyAttempts(this, ownerScope);
   const legacyCall = typeof input === "string";
-  let mutation = this.shopifyEditPendingCreateMutation;
-  if (!mutation) {
-    const effectiveOverrides = legacyCall
-      ? { title: shopifyDraftPreviewCache.get(this)?.title ?? "", price: shopifyDraftPreviewCache.get(this)?.price ?? "", locationId: input }
-      : input;
-    const normalizedOverrides = normalizeDraftOverrides(effectiveOverrides);
-    if (!normalizedOverrides || !/^[a-f0-9]{64}$/.test(previewToken) || !canCreateShopifyDraft(this)) {
-      throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
-    }
-    const savedLot = this.lots.find(candidate => candidate.id === this.currentLotId);
-    if (!savedLot || !shopifySavedLotFieldsMatch({ name: savedLot.name, externalSku: savedLot.externalSku, image: savedLot.image }, { name: this.renameLotName, externalSku: this.renameLotExternalSku, image: this.renameLotImage })) {
-      throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
-    }
-    const normalized = normalizeDraftCreateMutation({
-      lotId: this.currentLotId, operationId: newShopifyOperationId(), expectedVersion: this.shopifyEditBindingVersion,
-      generation: this.shopifyEditGeneration ?? 0, overrides: normalizedOverrides, previewToken
-    });
-    if (!normalized) throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
-    mutation = normalized;
-    this.shopifyEditPendingCreateMutation = mutation;
-    this.shopifyEditPendingOwnerScope = ownerScope;
-  } else if (mutation.lotId !== this.currentLotId || this.shopifyEditPendingOwnerScope !== ownerScope) {
-    throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
-  }
-  const recoverableLot = this.lots.find(candidate => candidate.id === this.currentLotId);
-  const canRecoverAttempt = Boolean(recoverableLot && this.currentLotType === "bulk" && this.shopifyConnectionStatus === "connected" &&
-    !this.isOffline && this.showRenameLotModal && shopifyEditSessionIsCurrent(this) &&
-    (this.activeScopeType !== "workspace" || (this.activeWorkspaceId && this.isCurrentWorkspaceOwner)));
-  if (!canRecoverAttempt) throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
-
+  const mutation = prepareDraftCreateMutation(this, input, previewToken, ownerScope, legacyCall);
   cancelShopifyEditSearchTimer(this);
   this.shopifyEditRequestRevision += 1;
   this.shopifyEditLoading = false;
@@ -188,16 +226,7 @@ async function createShopifyDraft(this: LotConfigurationContext, input: DraftOve
     const payload = await response.json() as unknown;
     const result = scopedResult(payload, this, legacyCall);
     if (!shopifyEditRequestIsCurrent(this, captured)) return legacyCall ? undefined : result;
-    const listing = result.listing;
-    const resultIdentityMatches = legacyCall
-      ? (result.shop == null || result.shop === captured.shop) && (result.generation == null || result.generation === mutation.generation)
-      : result.shop === captured.shop && result.generation === mutation.generation;
-    const listingShopMatches = legacyCall ? (!listing?.shop || listing.shop === captured.shop) : listing?.shop === captured.shop;
-    if (!listing || listing.mode !== "linked" || !resultIdentityMatches || !listingShopMatches || listing.locationId !== mutation.overrides.locationId ||
-      !/^gid:\/\/shopify\/Product\/\d+$/.test(listing.productId) || !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(listing.variantId) ||
-      !/^gid:\/\/shopify\/InventoryItem\/\d+$/.test(String(listing.inventoryItemId ?? ""))) {
-      throw new Error(this.t("configShopifyDraftInvalidResponse"));
-    }
+    const listing = validateDraftCreateResult(this, result, mutation, captured.shop, legacyCall);
     this.shopifyEditListing = listing as ShopifyEditListing;
     this.shopifyEditBindingVersion = result.bindingVersion ?? listing.version ?? null;
     this.shopifyEditGeneration = result.generation ?? this.shopifyEditGeneration;
@@ -217,21 +246,193 @@ async function createShopifyDraft(this: LotConfigurationContext, input: DraftOve
     return legacyCall ? undefined : result;
   } catch (error) {
     if (isApiRequestAborted(error)) throw error;
-    if (definitivePreClaimFailure && shopifyEditRequestIsCurrent(this, captured)) {
-      this.shopifyEditPendingCreateMutation = null;
-      if (!this.shopifyEditPendingBindingMutation && !this.shopifyEditPendingDetailsMutation) {
-        this.shopifyEditPendingOwnerScope = null;
-        this.shopifyEditOperationId = null;
-      }
-    }
-    if (shopifyEditRequestIsCurrent(this, captured)) {
-      this.shopifyEditError = shopifyUiErrorMessage(error, this.t, "configShopifyDraftCreateError");
-      this.shopifyEditRecovery = shopifyUiErrorRecovery(error);
-      this.shopifyEditErrorOperation = "create";
-    }
+    handleDraftCreateError(this, captured, error, definitivePreClaimFailure);
     throw error;
   } finally {
     if (shopifyEditRequestIsOwned(this, captured)) this.shopifyEditSaving = false;
+  }
+}
+
+function canSearchShopifyProducts(context: LotConfigurationContext): boolean {
+  return !context.shopifyEditLoading && context.shopifyEditListingStatus === "loaded" && !context.shopifyEditListing &&
+    context.shopifyConnectionStatus === "connected" && shopifyEditSessionIsCurrent(context);
+}
+
+function markShopifySearchEligibility(context: LotConfigurationContext, page: { matchedVariantCount?: number; excludedVariantCount?: number }): void {
+  if (!context.shopifyEditSearchResults.length && (page.matchedVariantCount ?? 0) > 0 && page.excludedVariantCount === page.matchedVariantCount) {
+    context.shopifyEditError = context.t("configShopifyNoEligibleResults");
+    context.shopifyEditRecovery = "none";
+    context.shopifyEditErrorOperation = "search";
+  }
+}
+
+function validateDraftPreviewInput(context: LotConfigurationContext, overrides?: Partial<DraftOverrides>): ReturnType<typeof normalizeDraftOverrides> | null {
+  if (context.shopifyEditPendingCreateMutation) {
+    throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
+  }
+  const normalizedOverrides = overrides == null ? null : normalizeDraftOverrides(overrides);
+  if (overrides != null && !normalizedOverrides) throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
+  const savedLot = context.lots.find(candidate => candidate.id === context.currentLotId);
+  if (savedLot && context.currentLotType === "bulk" && !shopifySavedLotFieldsMatch({ name: savedLot.name, externalSku: savedLot.externalSku, image: savedLot.image }, { name: context.renameLotName, externalSku: context.renameLotExternalSku, image: context.renameLotImage })) {
+    throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
+  }
+  if (!canCreateShopifyDraft(context)) throw new ShopifyUiError(null, "none", "configShopifyDraftNotAvailable");
+  return normalizedOverrides;
+}
+
+function handleShopifySearchError(context: LotConfigurationContext, captured: Parameters<typeof shopifyEditRequestIsCurrent>[1], error: unknown): void {
+  if (isApiRequestAborted(error)) return;
+  if (!shopifyEditRequestIsCurrent(context, captured)) return;
+  context.shopifyEditError = shopifyEditErrorText(error, context.t, "configShopifySearchError");
+  context.shopifyEditRecovery = shopifyUiErrorRecovery(error);
+  context.shopifyEditErrorOperation = "search";
+}
+
+function prepareBindingMutation(context: LotConfigurationContext, request: BindingMutation): BindingMutation {
+  const normalized = normalizeBindingMutation(request);
+  if (!normalized || normalized.lotId !== context.currentLotId || !shopifyEditSessionIsCurrent(context) || context.shopifyConnectionStatus !== "connected") {
+    throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
+  }
+  const pending = context.shopifyEditPendingBindingMutation;
+  if (pending && JSON.stringify(pending) !== JSON.stringify(normalized)) {
+    throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
+  }
+  if (!pending && (normalized.generation !== (context.shopifyEditGeneration ?? 0) || normalized.expectedVersion !== context.shopifyEditBindingVersion)) {
+    throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
+  }
+  const mutation = pending ?? normalized;
+  return mutation;
+}
+
+function handleBindingSaveError(context: LotConfigurationContext, captured: Parameters<typeof shopifyEditRequestIsCurrent>[1], error: unknown, definitiveNoWrite: boolean): void {
+  if (shopifyEditRequestIsCurrent(context, captured)) {
+    if (definitiveNoWrite) {
+      context.shopifyEditPendingBindingMutation = null;
+      if (!context.shopifyEditPendingDetailsMutation && !context.shopifyEditPendingCreateMutation) {
+        context.shopifyEditPendingOwnerScope = null;
+        context.shopifyEditOperationId = null;
+      }
+    }
+    context.shopifyEditError = shopifyEditErrorText(error, context.t, "configShopifyLinkError");
+    context.shopifyEditRecovery = shopifyUiErrorRecovery(error);
+    context.shopifyEditErrorOperation = "binding";
+  }
+}
+
+function applyBindingResult(context: LotConfigurationContext, result: BindingResult): void {
+  context.shopifyEditListing = result.listing as ShopifyEditListing | null;
+  context.shopifyEditBindingVersion = result.bindingVersion ?? result.listing?.version ?? null;
+  context.shopifyEditGeneration = result.generation ?? context.shopifyEditGeneration;
+  context.shopifyEditListingStatus = "loaded";
+  context.shopifyEditPendingBindingMutation = null;
+  context.shopifyEditOperationId = context.shopifyEditPendingDetailsMutation?.operationId ?? context.shopifyEditPendingCreateMutation?.operationId ?? null;
+  if (!context.shopifyEditPendingDetailsMutation && !context.shopifyEditPendingCreateMutation) context.shopifyEditPendingOwnerScope = null;
+  context.shopifyEditSelectedVariantId = null;
+  context.shopifyEditSelectedLocationId = null;
+  context.shopifyEditSearchResults = [];
+  context.shopifyEditSearchCursor = null;
+  context.shopifyEditSearchHasMore = false;
+  context.shopifyEditSearchCompleted = false;
+}
+
+function prepareDetailsMutation(context: LotConfigurationContext, draft: ProductDetailsDraft, ownerScope: string): ProductDetailsMutation {
+  let mutation = context.shopifyEditPendingDetailsMutation;
+  if (!mutation) {
+    const listing = context.shopifyEditListing;
+    const expectedVersion = context.shopifyEditBindingVersion ?? listing?.version;
+    if (!listing || listing.mode !== "linked" || !expectedVersion || !listing.productTitle || !listing.price || !listing.currency ||
+      context.shopifyEditListingStatus !== "loaded" || context.shopifyConnectionStatus !== "connected" || !shopifyEditSessionIsCurrent(context)) {
+      throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
+    }
+    mutation = normalizeProductDetailsMutation({
+      lotId: context.currentLotId, operationId: newShopifyOperationId(), expectedVersion,
+      generation: context.shopifyEditGeneration ?? 0, currency: listing.currency,
+      expected: { title: listing.productTitle, price: listing.price }, draft
+    });
+    if (!mutation) throw new ShopifyUiError(null, "none", "configShopifyDetailsValidationError");
+    context.shopifyEditPendingDetailsMutation = mutation;
+    context.shopifyEditPendingOwnerScope = ownerScope;
+  } else if (mutation.lotId !== context.currentLotId || context.shopifyEditPendingOwnerScope !== ownerScope) {
+    throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
+  }
+  return mutation;
+}
+
+function parseDetailsResult(context: LotConfigurationContext, payload: unknown): ProductDetailsResult {
+  if (!isRecord(payload) || !isRecord(payload.outcome) || !["confirmed", "pending", "unknown"].includes(String(payload.outcome.title)) ||
+    !["confirmed", "pending", "unknown"].includes(String(payload.outcome.price))) throw new Error(context.t("configShopifyDetailsSaveError"));
+  const result = scopedResult(payload, context) as ProductDetailsResult;
+  result.outcome = { title: payload.outcome.title as ProductDetailsResult["outcome"]["title"], price: payload.outcome.price as ProductDetailsResult["outcome"]["price"] };
+  return result;
+}
+
+function completeDetailsAttempt(context: LotConfigurationContext, captured: Parameters<typeof shopifyEditRequestIsOwned>[1], mutation: ProductDetailsMutation, result: ProductDetailsResult): void {
+  if (result.outcome.title === "confirmed" && result.outcome.price === "confirmed") {
+    const stillOwnsAttempt = shopifyEditRequestIsOwned(context, captured) && context.shopifyEditPendingDetailsMutation?.operationId === mutation.operationId;
+    if (stillOwnsAttempt) {
+      context.shopifyEditPendingDetailsMutation = null;
+      context.shopifyEditOperationId = context.shopifyEditPendingBindingMutation?.mutationId ?? context.shopifyEditPendingCreateMutation?.operationId ?? null;
+      if (!context.shopifyEditPendingBindingMutation && !context.shopifyEditPendingCreateMutation) context.shopifyEditPendingOwnerScope = null;
+    }
+  }
+}
+
+function handleDetailsSaveError(context: LotConfigurationContext, captured: Parameters<typeof shopifyEditRequestIsCurrent>[1], error: unknown): boolean {
+  const detailsChanged = error instanceof ShopifyUiError && error.code === ShopifyErrorCode.DETAILS_CHANGED;
+  if (detailsChanged && shopifyEditRequestIsCurrent(context, captured)) {
+    context.shopifyEditPendingDetailsMutation = null;
+    context.shopifyEditDetailsOutcome = null;
+    context.shopifyEditOperationId = context.shopifyEditPendingBindingMutation?.mutationId ?? context.shopifyEditPendingCreateMutation?.operationId ?? null;
+    if (!context.shopifyEditPendingBindingMutation && !context.shopifyEditPendingCreateMutation) context.shopifyEditPendingOwnerScope = null;
+    context.shopifyEditSaving = false;
+  }
+  if (shopifyEditRequestIsCurrent(context, captured)) {
+    context.shopifyEditError = shopifyEditErrorText(error, context.t, "configShopifyDetailsSaveError");
+    context.shopifyEditRecovery = shopifyUiErrorRecovery(error);
+    context.shopifyEditErrorOperation = "details";
+  }
+  return detailsChanged && shopifyEditRequestIsCurrent(context, captured);
+}
+
+type RefreshedShopifyListing = { listing?: ShopifyEditListing | null; bindingVersion?: string | null; generation?: number; shop?: string | null; pendingCreateMutation?: unknown; pendingDetailsMutation?: unknown; detailsOutcome?: ProductDetailsResult["outcome"] };
+function applyRefreshedShopifyListing(context: LotConfigurationContext, captured: Parameters<typeof shopifyEditRequestIsCurrent>[1], payload: RefreshedShopifyListing): void {
+  if (payload.shop != null && payload.shop !== captured.shop) throw new ShopifyUiError(ShopifyErrorCode.CONNECTION_CHANGED, "reconnect", "configShopifyErrorConnectionChanged");
+  if (Number.isSafeInteger(payload.generation) && context.shopifyEditGeneration != null && payload.generation !== context.shopifyEditGeneration) {
+    throw new ShopifyUiError(ShopifyErrorCode.CONNECTION_CHANGED, "reconnect", "configShopifyErrorConnectionChanged");
+  }
+  if (shopifyEditRequestIsCurrent(context, captured)) {
+    context.shopifyEditListing = payload.listing ?? null;
+    context.shopifyEditBindingVersion = typeof payload.bindingVersion === "string" || payload.bindingVersion === null ? payload.bindingVersion : context.shopifyEditBindingVersion;
+    context.shopifyEditGeneration = Number.isSafeInteger(payload.generation) ? Number(payload.generation) : context.shopifyEditGeneration;
+    restorePendingShopifyMutations(context, captured, payload);
+    context.shopifyEditListingStatus = "loaded";
+    if (context.shopifyEditListing) {
+      context.shopifyEditSelectedVariantId = null;
+      context.shopifyEditSelectedLocationId = null;
+      context.shopifyEditSearchQuery = "";
+      context.shopifyEditSearchResults = [];
+      context.shopifyEditSearchCursor = null;
+      context.shopifyEditSearchHasMore = false;
+      context.shopifyEditSearchCompleted = false;
+    }
+  }
+}
+
+function restorePendingShopifyMutations(context: LotConfigurationContext, captured: Parameters<typeof shopifyEditRequestIsCurrent>[1], payload: RefreshedShopifyListing): void {
+  const pendingCreate = normalizeDraftCreateMutation(payload.pendingCreateMutation);
+  const pendingDetails = normalizeProductDetailsMutation(payload.pendingDetailsMutation);
+  if (pendingCreate && pendingCreate.lotId === captured.lotId && pendingCreate.generation === context.shopifyEditGeneration &&
+    pendingCreate.expectedVersion === context.shopifyEditBindingVersion && !context.shopifyEditPendingCreateMutation) {
+    context.shopifyEditPendingCreateMutation = pendingCreate;
+    context.shopifyEditPendingOwnerScope = shopifyEditOwnerScope(context);
+    context.shopifyEditOperationId = pendingCreate.operationId;
+  }
+  if (pendingDetails && pendingDetails.lotId === captured.lotId && pendingDetails.generation === context.shopifyEditGeneration &&
+    pendingDetails.expectedVersion === context.shopifyEditBindingVersion && !context.shopifyEditPendingDetailsMutation) {
+    context.shopifyEditPendingDetailsMutation = pendingDetails;
+    context.shopifyEditDetailsOutcome = payload.detailsOutcome ?? null;
+    context.shopifyEditPendingOwnerScope = shopifyEditOwnerScope(context);
+    context.shopifyEditOperationId = pendingDetails.operationId;
   }
 }
 
@@ -239,16 +440,7 @@ export const shopifyEditorMethods = {
   async loadShopifyDraftPreview(overrides?: Partial<DraftOverrides>): Promise<ShopifyDraftPreview> {
     const ownerScope = shopifyEditOwnerScope(this);
     clearPendingShopifyAttempts(this, ownerScope);
-    if (this.shopifyEditPendingCreateMutation) {
-      throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
-    }
-    const normalizedOverrides = overrides == null ? null : normalizeDraftOverrides(overrides);
-    if (overrides != null && !normalizedOverrides) throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
-    const savedLot = this.lots.find(candidate => candidate.id === this.currentLotId);
-    if (savedLot && this.currentLotType === "bulk" && !shopifySavedLotFieldsMatch({ name: savedLot.name, externalSku: savedLot.externalSku, image: savedLot.image }, { name: this.renameLotName, externalSku: this.renameLotExternalSku, image: this.renameLotImage })) {
-      throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
-    }
-    if (!canCreateShopifyDraft(this)) throw new ShopifyUiError(null, "none", "configShopifyDraftNotAvailable");
+    const normalizedOverrides = validateDraftPreviewInput(this, overrides);
     cancelShopifyEditSearchTimer(this);
     this.shopifyEditRequestRevision += 1;
     this.shopifyEditLoading = true;
@@ -293,18 +485,7 @@ export const shopifyEditorMethods = {
     if (this.shopifyEditSaving) throw new ShopifyUiError(null, "retry", "configShopifyErrorRateLimited");
     const ownerScope = shopifyEditOwnerScope(this);
     clearPendingShopifyAttempts(this, ownerScope);
-    const normalized = normalizeBindingMutation(request);
-    if (!normalized || normalized.lotId !== this.currentLotId || !shopifyEditSessionIsCurrent(this) || this.shopifyConnectionStatus !== "connected") {
-      throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
-    }
-    const pending = this.shopifyEditPendingBindingMutation;
-    if (pending && JSON.stringify(pending) !== JSON.stringify(normalized)) {
-      throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
-    }
-    if (!pending && (normalized.generation !== (this.shopifyEditGeneration ?? 0) || normalized.expectedVersion !== this.shopifyEditBindingVersion)) {
-      throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
-    }
-    const mutation = pending ?? normalized;
+    const mutation = prepareBindingMutation(this, request);
     this.shopifyEditPendingBindingMutation = mutation;
     this.shopifyEditPendingOwnerScope = ownerScope;
     this.shopifyEditOperationId = mutation.mutationId;
@@ -331,35 +512,12 @@ export const shopifyEditorMethods = {
       const result = scopedResult(await response.json() as unknown, this);
       if (!shopifyEditRequestIsCurrent(this, captured)) return result;
       if (result.shop !== captured.shop || result.generation !== mutation.generation) throw new ShopifyUiError(ShopifyErrorCode.CONNECTION_CHANGED, "reconnect", "configShopifyErrorConnectionChanged");
-      this.shopifyEditListing = result.listing as ShopifyEditListing | null;
-      this.shopifyEditBindingVersion = result.bindingVersion ?? result.listing?.version ?? null;
-      this.shopifyEditGeneration = result.generation ?? this.shopifyEditGeneration;
-      this.shopifyEditListingStatus = "loaded";
-      this.shopifyEditPendingBindingMutation = null;
-      this.shopifyEditOperationId = this.shopifyEditPendingDetailsMutation?.operationId ?? this.shopifyEditPendingCreateMutation?.operationId ?? null;
-      if (!this.shopifyEditPendingDetailsMutation && !this.shopifyEditPendingCreateMutation) this.shopifyEditPendingOwnerScope = null;
-      this.shopifyEditSelectedVariantId = null;
-      this.shopifyEditSelectedLocationId = null;
-      this.shopifyEditSearchResults = [];
-      this.shopifyEditSearchCursor = null;
-      this.shopifyEditSearchHasMore = false;
-      this.shopifyEditSearchCompleted = false;
+      applyBindingResult(this, result);
       await refreshSummaryAfterSuccess(this);
       return result;
     } catch (error) {
       if (isApiRequestAborted(error)) throw error;
-      if (shopifyEditRequestIsCurrent(this, captured)) {
-        if (definitiveNoWrite) {
-          this.shopifyEditPendingBindingMutation = null;
-          if (!this.shopifyEditPendingDetailsMutation && !this.shopifyEditPendingCreateMutation) {
-            this.shopifyEditPendingOwnerScope = null;
-            this.shopifyEditOperationId = null;
-          }
-        }
-        this.shopifyEditError = shopifyEditErrorText(error, this.t, "configShopifyLinkError");
-        this.shopifyEditRecovery = shopifyUiErrorRecovery(error);
-        this.shopifyEditErrorOperation = "binding";
-      }
+      handleBindingSaveError(this, captured, error, definitiveNoWrite);
       throw error;
     } finally {
       if (shopifyEditRequestIsOwned(this, captured)) this.shopifyEditSaving = false;
@@ -393,25 +551,7 @@ export const shopifyEditorMethods = {
     if (this.shopifyEditSaving) throw new ShopifyUiError(null, "retry", "configShopifyErrorRateLimited");
     const ownerScope = shopifyEditOwnerScope(this);
     clearPendingShopifyAttempts(this, ownerScope);
-    let mutation = this.shopifyEditPendingDetailsMutation;
-    if (!mutation) {
-      const listing = this.shopifyEditListing;
-      const expectedVersion = this.shopifyEditBindingVersion ?? listing?.version;
-      if (!listing || listing.mode !== "linked" || !expectedVersion || !listing.productTitle || !listing.price || !listing.currency ||
-        this.shopifyEditListingStatus !== "loaded" || this.shopifyConnectionStatus !== "connected" || !shopifyEditSessionIsCurrent(this)) {
-        throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
-      }
-      mutation = normalizeProductDetailsMutation({
-        lotId: this.currentLotId, operationId: newShopifyOperationId(), expectedVersion,
-        generation: this.shopifyEditGeneration ?? 0, currency: listing.currency,
-        expected: { title: listing.productTitle, price: listing.price }, draft
-      });
-      if (!mutation) throw new ShopifyUiError(null, "none", "configShopifyDetailsValidationError");
-      this.shopifyEditPendingDetailsMutation = mutation;
-      this.shopifyEditPendingOwnerScope = ownerScope;
-    } else if (mutation.lotId !== this.currentLotId || this.shopifyEditPendingOwnerScope !== ownerScope) {
-      throw new ShopifyUiError(ShopifyErrorCode.BINDING_CHANGED, "refresh", "configShopifyConflictError");
-    }
+    const mutation = prepareDetailsMutation(this, draft, ownerScope);
     cancelShopifyEditSearchTimer(this);
     this.shopifyEditRequestRevision += 1;
     this.shopifyEditLoading = false;
@@ -429,10 +569,7 @@ export const shopifyEditorMethods = {
       }, { retryUnsafeMethods: true });
       if (!response.ok) throw await shopifyResponseUiError(response, this.t, "configShopifyDetailsSaveError");
       const payload = await response.json() as unknown;
-      if (!isRecord(payload) || !isRecord(payload.outcome) || !["confirmed", "pending", "unknown"].includes(String(payload.outcome.title)) ||
-        !["confirmed", "pending", "unknown"].includes(String(payload.outcome.price))) throw new Error(this.t("configShopifyDetailsSaveError"));
-      const result = scopedResult(payload, this) as ProductDetailsResult;
-      result.outcome = { title: payload.outcome.title as ProductDetailsResult["outcome"]["title"], price: payload.outcome.price as ProductDetailsResult["outcome"]["price"] };
+      const result = parseDetailsResult(this, payload);
       if (!shopifyEditRequestIsCurrent(this, captured)) return result;
       if (result.shop !== captured.shop || result.generation !== mutation.generation) throw new ShopifyUiError(ShopifyErrorCode.CONNECTION_CHANGED, "reconnect", "configShopifyErrorConnectionChanged");
       if (!result.listing || result.listing.mode !== "linked") throw new Error(this.t("configShopifyDetailsSaveError"));
@@ -441,31 +578,11 @@ export const shopifyEditorMethods = {
       this.shopifyEditGeneration = result.generation ?? this.shopifyEditGeneration;
       this.shopifyEditDetailsOutcome = result.outcome;
       await refreshSummaryAfterSuccess(this);
-      if (result.outcome.title === "confirmed" && result.outcome.price === "confirmed") {
-        const stillOwnsAttempt = shopifyEditRequestIsOwned(this, captured) && this.shopifyEditPendingDetailsMutation?.operationId === mutation.operationId;
-        if (stillOwnsAttempt) {
-          this.shopifyEditPendingDetailsMutation = null;
-          this.shopifyEditOperationId = this.shopifyEditPendingBindingMutation?.mutationId ?? this.shopifyEditPendingCreateMutation?.operationId ?? null;
-          if (!this.shopifyEditPendingBindingMutation && !this.shopifyEditPendingCreateMutation) this.shopifyEditPendingOwnerScope = null;
-        }
-      }
+      completeDetailsAttempt(this, captured, mutation, result);
       return result;
     } catch (error) {
       if (isApiRequestAborted(error)) throw error;
-      const detailsChanged = error instanceof ShopifyUiError && error.code === ShopifyErrorCode.DETAILS_CHANGED;
-      if (detailsChanged && shopifyEditRequestIsCurrent(this, captured)) {
-        this.shopifyEditPendingDetailsMutation = null;
-        this.shopifyEditDetailsOutcome = null;
-        this.shopifyEditOperationId = this.shopifyEditPendingBindingMutation?.mutationId ?? this.shopifyEditPendingCreateMutation?.operationId ?? null;
-        if (!this.shopifyEditPendingBindingMutation && !this.shopifyEditPendingCreateMutation) this.shopifyEditPendingOwnerScope = null;
-        this.shopifyEditSaving = false;
-      }
-      if (shopifyEditRequestIsCurrent(this, captured)) {
-        this.shopifyEditError = shopifyEditErrorText(error, this.t, "configShopifyDetailsSaveError");
-        this.shopifyEditRecovery = shopifyUiErrorRecovery(error);
-        this.shopifyEditErrorOperation = "details";
-      }
-      if (detailsChanged && shopifyEditRequestIsCurrent(this, captured)) await this.refreshShopifyEditListing();
+      if (handleDetailsSaveError(this, captured, error)) await this.refreshShopifyEditListing();
       throw error;
     } finally {
       if (shopifyEditRequestIsOwned(this, captured)) this.shopifyEditSaving = false;
@@ -544,40 +661,7 @@ export const shopifyEditorMethods = {
       if (!response.ok) throw await shopifyResponseUiError(response, this.t, "configShopifyListingLoadError");
       const payload = await response.json() as { listing?: ShopifyEditListing | null; bindingVersion?: string | null; generation?: number; shop?: string | null;
         pendingCreateMutation?: unknown; pendingDetailsMutation?: unknown; detailsOutcome?: ProductDetailsResult["outcome"] };
-      if (payload.shop != null && payload.shop !== captured.shop) throw new ShopifyUiError(ShopifyErrorCode.CONNECTION_CHANGED, "reconnect", "configShopifyErrorConnectionChanged");
-      if (Number.isSafeInteger(payload.generation) && this.shopifyEditGeneration != null && payload.generation !== this.shopifyEditGeneration) {
-        throw new ShopifyUiError(ShopifyErrorCode.CONNECTION_CHANGED, "reconnect", "configShopifyErrorConnectionChanged");
-      }
-      if (shopifyEditRequestIsCurrent(this, captured)) {
-        this.shopifyEditListing = payload.listing ?? null;
-        this.shopifyEditBindingVersion = typeof payload.bindingVersion === "string" || payload.bindingVersion === null ? payload.bindingVersion : this.shopifyEditBindingVersion;
-        this.shopifyEditGeneration = Number.isSafeInteger(payload.generation) ? Number(payload.generation) : this.shopifyEditGeneration;
-        const pendingCreate = normalizeDraftCreateMutation(payload.pendingCreateMutation);
-        const pendingDetails = normalizeProductDetailsMutation(payload.pendingDetailsMutation);
-        if (pendingCreate && pendingCreate.lotId === captured.lotId && pendingCreate.generation === this.shopifyEditGeneration &&
-          pendingCreate.expectedVersion === this.shopifyEditBindingVersion && !this.shopifyEditPendingCreateMutation) {
-          this.shopifyEditPendingCreateMutation = pendingCreate;
-          this.shopifyEditPendingOwnerScope = shopifyEditOwnerScope(this);
-          this.shopifyEditOperationId = pendingCreate.operationId;
-        }
-        if (pendingDetails && pendingDetails.lotId === captured.lotId && pendingDetails.generation === this.shopifyEditGeneration &&
-          pendingDetails.expectedVersion === this.shopifyEditBindingVersion && !this.shopifyEditPendingDetailsMutation) {
-          this.shopifyEditPendingDetailsMutation = pendingDetails;
-          this.shopifyEditDetailsOutcome = payload.detailsOutcome ?? null;
-          this.shopifyEditPendingOwnerScope = shopifyEditOwnerScope(this);
-          this.shopifyEditOperationId = pendingDetails.operationId;
-        }
-        this.shopifyEditListingStatus = "loaded";
-          if (this.shopifyEditListing) {
-            this.shopifyEditSelectedVariantId = null;
-            this.shopifyEditSelectedLocationId = null;
-            this.shopifyEditSearchQuery = "";
-            this.shopifyEditSearchResults = [];
-            this.shopifyEditSearchCursor = null;
-            this.shopifyEditSearchHasMore = false;
-            this.shopifyEditSearchCompleted = false;
-          }
-        }
+      applyRefreshedShopifyListing(this, captured, payload);
       } catch (error) {
         if (isApiRequestAborted(error)) {
           if (shopifyEditRequestIsCurrent(this, captured)) {
@@ -668,7 +752,7 @@ export const shopifyEditorMethods = {
     },
 
   async searchShopifyEditProducts(loadMore = false): Promise<void> {
-      if (this.shopifyEditLoading || this.shopifyEditListingStatus !== "loaded" || this.shopifyEditListing || this.shopifyConnectionStatus !== "connected" || !shopifyEditSessionIsCurrent(this)) return;
+      if (!canSearchShopifyProducts(this)) return;
       const query = this.shopifyEditSearchQuery.trim();
       if (query.length < 2) return;
       if (loadMore && (!this.shopifyEditSearchHasMore || !this.shopifyEditSearchCursor)) return;
@@ -697,14 +781,9 @@ export const shopifyEditorMethods = {
         this.shopifyEditSearchHasMore = page.pageInfo.hasNextPage;
         this.shopifyEditSearchCursor = page.pageInfo.endCursor;
         this.shopifyEditSearchCompleted = true;
-        if (!this.shopifyEditSearchResults.length && (page.matchedVariantCount ?? 0) > 0 && page.excludedVariantCount === page.matchedVariantCount) {
-          this.shopifyEditError = this.t("configShopifyNoEligibleResults");
-          this.shopifyEditRecovery = "none";
-          this.shopifyEditErrorOperation = "search";
-        }
+        markShopifySearchEligibility(this, page);
       } catch (error) {
-        if (isApiRequestAborted(error)) return;
-        if (shopifyEditRequestIsCurrent(this, captured)) { this.shopifyEditError = shopifyEditErrorText(error, this.t, "configShopifySearchError"); this.shopifyEditRecovery = shopifyUiErrorRecovery(error); this.shopifyEditErrorOperation = "search"; }
+        handleShopifySearchError(this, captured, error);
       } finally {
         if (shopifyEditRequestIsOwned(this, captured)) this.shopifyEditLoading = false;
       }

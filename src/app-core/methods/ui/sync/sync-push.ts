@@ -11,18 +11,9 @@ export async function performCloudSyncPush(
   force = false,
   options: SyncPushOptions = {}
 ): Promise<PersistenceOutcome> {
-  const { app, deps, scope, baseUrl } = session;
-  let cloudWriteConfirmed = false;
-  if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
-  if (!baseUrl) return { kind: "skipped", reason: "unavailable" };
-  if (!deps.isOnline()) {
-    session.markOffline();
-    return { kind: "skipped", reason: "offline" };
-  }
-
-  if (recoverFromLocalSyncCacheReset(session)) {
-    return { kind: "skipped", reason: "not-ready" };
-  }
+  const { app, deps, scope } = session;
+  const readiness = pushReadiness(session);
+  if (readiness) return readiness;
 
   const recovery = recoverSyncPushAcknowledgement(session);
   if (recovery) {
@@ -43,56 +34,28 @@ export async function performCloudSyncPush(
   const localSalesSignature = getLocalSalesSignature(app);
   deps.startSyncStatus(app);
 
+  let cloudWriteConfirmed = false;
   let releaseAttempt: (() => void) | undefined;
   try {
     releaseAttempt = rememberSyncPush(session, clientVersion, payloadSignature);
     const response = await session.requestPush(syncPayload);
     if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
     // A timeout or server/gateway failure can arrive after the write committed.
-    if (!response.ok && response.status < 500 && response.status !== 408) forgetSyncPush(session);
+    if (isDefinitivePushFailure(response)) forgetSyncPush(session);
 
-    if (response.status === 401) {
-      deps.handleExpiredAuth(app);
-      if (typeof app.stopCloudSyncScheduler === "function") {
-        app.stopCloudSyncScheduler();
-      }
-      deps.setSyncStatusError(app);
-      console.warn("[whatfees] Cloud sync skipped: auth expired");
-      return { kind: "skipped", reason: "auth" };
-    }
-    if (response.status === 403 && scope.scopeType === "workspace") {
-      deps.setSyncStatusError(app);
-      await session.handleWorkspaceAccessLost();
-      return { kind: "failure", error: new Error("Workspace access was lost."), stage: "sync", status: 403 };
-    }
     if (response.status === 409) {
       return await deps.handlePushConflict({
-        app,
-        deps,
-        scope,
-        session,
-        options,
+        app, deps, scope, session, options,
         attemptedPayloadSignature: payloadSignature,
         isLocalSalesCurrent: () => getLocalSalesSignature(app) === localSalesSignature
       });
     }
-
-    if (!response.ok) {
-      deps.setSyncStatusError(app);
-      console.warn("[whatfees] Cloud sync push failed", {
-        status: response.status,
-        statusText: response.statusText
-      });
-      return { kind: "failure", error: new Error(`Cloud sync push failed: ${response.statusText}`), stage: "sync", status: response.status };
-    }
+    if (!response.ok) return await handlePushFailure(session, response);
 
     cloudWriteConfirmed = true;
     const body = (await response.json()) as SyncPushResponseBody;
     if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
-    const serverVersion = body.version;
-    if (typeof serverVersion !== "number" || !Number.isSafeInteger(serverVersion) || serverVersion < clientVersion) {
-      throw new Error("Cloud sync response did not acknowledge a valid version.");
-    }
+    const serverVersion = validateAcknowledgedVersion(body, clientVersion);
     session.setStoredClientVersion(serverVersion);
     session.setLastSyncedPayloadHash(payloadSignature);
     forgetSyncPush(session);
@@ -100,22 +63,79 @@ export async function performCloudSyncPush(
     console.info("[whatfees] Cloud sync pushed");
     return { kind: "confirmed", persistence: "cloud", cache: "not-applicable", cloud: "confirmed" };
   } catch (error) {
-    if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
-    if (!deps.isOnline()) {
-      session.markOffline();
-      deps.setSyncStatusError(app);
-      console.warn("[whatfees] Cloud sync push skipped while offline", error);
-      return { kind: "skipped", reason: "offline" };
-    }
-    deps.setSyncStatusError(app);
-    console.warn("[whatfees] Cloud sync push error", error);
-    return {
-      kind: "failure",
-      error,
-      stage: cloudWriteConfirmed ? "cache" : "sync",
-      ...(cloudWriteConfirmed ? { cloudConfirmed: true as const } : {})
-    };
+    return handlePushError(session, error, cloudWriteConfirmed);
   } finally {
     releaseAttempt?.();
   }
+}
+
+async function handlePushFailure(session: SyncSession, response: Response): Promise<PersistenceOutcome> {
+  const { app, deps, scope } = session;
+  if (response.status === 401) {
+    deps.handleExpiredAuth(app);
+    if (typeof app.stopCloudSyncScheduler === "function") {
+      app.stopCloudSyncScheduler();
+    }
+    deps.setSyncStatusError(app);
+    console.warn("[whatfees] Cloud sync skipped: auth expired");
+    return { kind: "skipped", reason: "auth" };
+  }
+  if (response.status === 403 && scope.scopeType === "workspace") {
+    deps.setSyncStatusError(app);
+    await session.handleWorkspaceAccessLost();
+    return { kind: "failure", error: new Error("Workspace access was lost."), stage: "sync", status: 403 };
+  }
+  deps.setSyncStatusError(app);
+  console.warn("[whatfees] Cloud sync push failed", {
+    status: response.status,
+    statusText: response.statusText
+  });
+  return { kind: "failure", error: new Error(`Cloud sync push failed: ${response.statusText}`), stage: "sync", status: response.status };
+}
+
+function handlePushError(session: SyncSession, error: unknown, cloudWriteConfirmed: boolean): PersistenceOutcome {
+  const { app, deps } = session;
+  if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
+  if (!deps.isOnline()) {
+    session.markOffline();
+    deps.setSyncStatusError(app);
+    console.warn("[whatfees] Cloud sync push skipped while offline", error);
+    return { kind: "skipped", reason: "offline" };
+  }
+  deps.setSyncStatusError(app);
+  console.warn("[whatfees] Cloud sync push error", error);
+  return {
+    kind: "failure",
+    error,
+    stage: cloudWriteConfirmed ? "cache" : "sync",
+    ...(cloudWriteConfirmed ? { cloudConfirmed: true as const } : {})
+  };
+}
+
+function pushReadiness(session: SyncSession): PersistenceOutcome | null {
+  const { deps, baseUrl } = session;
+  if (!session.isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
+  if (!baseUrl) return { kind: "skipped", reason: "unavailable" };
+  if (!deps.isOnline()) {
+    session.markOffline();
+    return { kind: "skipped", reason: "offline" };
+  }
+
+  if (recoverFromLocalSyncCacheReset(session)) {
+    return { kind: "skipped", reason: "not-ready" };
+  }
+
+  return null;
+}
+
+function validateAcknowledgedVersion(body: SyncPushResponseBody, clientVersion: number): number {
+  const serverVersion = body.version;
+  if (typeof serverVersion !== "number" || !Number.isSafeInteger(serverVersion) || serverVersion < clientVersion) {
+    throw new Error("Cloud sync response did not acknowledge a valid version.");
+  }
+  return serverVersion;
+}
+
+function isDefinitivePushFailure(response: Response): boolean {
+  return !response.ok && response.status < 500 && response.status !== 408;
 }

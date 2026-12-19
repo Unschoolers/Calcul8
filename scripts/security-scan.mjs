@@ -72,46 +72,36 @@ function findTrackedReleaseArtifacts() {
   );
 }
 
+function scanFile(fullPath, relPath, results) {
+  if (IGNORE_FILES.has(path.basename(fullPath))) return;
+  const stat = fs.statSync(fullPath);
+  if (stat.size > MAX_FILE_SIZE_BYTES) return;
+  const buffer = fs.readFileSync(fullPath);
+  if (!isLikelyText(buffer)) return;
+  const content = buffer.toString("utf8");
+  for (const detector of DETECTORS) {
+    if (typeof detector.skipFile === "function" && detector.skipFile(relPath)) continue;
+    detector.regex.lastIndex = 0;
+    if (detector.regex.test(content)) results.push({ file: relPath, detector: detector.name });
+  }
+}
+
 function walk(dir, results) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.name.startsWith(".DS_Store")) continue;
     const fullPath = path.join(dir, entry.name);
     const relPath = path.relative(ROOT, fullPath).replaceAll("\\", "/");
-
     if (
       relPath.startsWith("apps/android/app/src/main/assets/public/")
       || relPath.startsWith("apps/android/capacitor-cordova-android-plugins/")
-    ) {
-      continue;
-    }
-
+    ) continue;
     if (entry.isSymbolicLink()) continue;
-
     if (entry.isDirectory()) {
-      if (IGNORE_DIRS.has(entry.name)) continue;
-      walk(fullPath, results);
+      if (!IGNORE_DIRS.has(entry.name)) walk(fullPath, results);
       continue;
     }
-
-    if (IGNORE_FILES.has(entry.name)) continue;
-
-    const stat = fs.statSync(fullPath);
-    if (stat.size > MAX_FILE_SIZE_BYTES) continue;
-
-    const buffer = fs.readFileSync(fullPath);
-    if (!isLikelyText(buffer)) continue;
-    const content = buffer.toString("utf8");
-
-    for (const detector of DETECTORS) {
-      if (typeof detector.skipFile === "function" && detector.skipFile(relPath)) {
-        continue;
-      }
-      detector.regex.lastIndex = 0;
-      if (detector.regex.test(content)) {
-        results.push({ file: relPath, detector: detector.name });
-      }
-    }
+    scanFile(fullPath, relPath, results);
   }
 }
 

@@ -28,6 +28,46 @@ export function ensureWheelCanvasSize(canvasEl: HTMLCanvasElement, size: number,
   }
 }
 
+function renderWheelRimLights(
+  ctx: CanvasRenderingContext2D,
+  geometry: { cx2: number; cy2: number; r: number; rimWidth: number },
+  highlightTime: number
+): void {
+  const { cx2, cy2, r, rimWidth } = geometry;
+  {
+    ctx.save();
+    const bulbCount = 24;
+    const bulbR = Math.max(2.5, rimWidth * 0.28);
+    const midR = r + rimWidth * 0.5;
+    for (let i = 0; i < bulbCount; i++) {
+      const angle = (i / bulbCount) * 2 * Math.PI;
+      const bx = cx2 + Math.cos(angle) * midR;
+      const by = cy2 + Math.sin(angle) * midR;
+      const chaserOffset = Math.floor(highlightTime * 0.8 * bulbCount) % bulbCount;
+      const on = ((i + chaserOffset) % 3) === 0;
+      if (on) {
+        const bulbGlow = ctx.createRadialGradient(bx, by, 0, bx, by, bulbR * 3);
+        const isGold = i % 2 === 0;
+        bulbGlow.addColorStop(0, isGold ? "rgba(255, 230, 120, 0.90)" : "rgba(255, 255, 255, 0.90)");
+        bulbGlow.addColorStop(0.4, isGold ? "rgba(255, 200, 50, 0.35)" : "rgba(200, 220, 255, 0.35)");
+        bulbGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = bulbGlow;
+        ctx.beginPath();
+        ctx.arc(bx, by, bulbR * 3, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      ctx.fillStyle = on
+        ? (i % 2 === 0 ? "rgba(255, 235, 140, 0.95)" : "rgba(240, 245, 255, 0.95)")
+        : "#332b36";
+      ctx.beginPath();
+      ctx.arc(bx, by, bulbR, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+}
+
 export function renderWheelSurface(
   ctx: CanvasRenderingContext2D,
   slots: WheelSlot[],
@@ -167,35 +207,7 @@ export function renderWheelSurface(
   ctx.restore();
 
   if (highlightedSlotIndex >= 0) {
-    ctx.save();
-    const bulbCount = 24;
-    const bulbR = Math.max(2.5, rimWidth * 0.28);
-    const midR = r + rimWidth * 0.5;
-    for (let i = 0; i < bulbCount; i++) {
-      const angle = (i / bulbCount) * 2 * Math.PI;
-      const bx = cx2 + Math.cos(angle) * midR;
-      const by = cy2 + Math.sin(angle) * midR;
-      const chaserOffset = Math.floor(highlightTime * 0.8 * bulbCount) % bulbCount;
-      const on = ((i + chaserOffset) % 3) === 0;
-      if (on) {
-        const bulbGlow = ctx.createRadialGradient(bx, by, 0, bx, by, bulbR * 3);
-        const isGold = i % 2 === 0;
-        bulbGlow.addColorStop(0, isGold ? "rgba(255, 230, 120, 0.90)" : "rgba(255, 255, 255, 0.90)");
-        bulbGlow.addColorStop(0.4, isGold ? "rgba(255, 200, 50, 0.35)" : "rgba(200, 220, 255, 0.35)");
-        bulbGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
-        ctx.fillStyle = bulbGlow;
-        ctx.beginPath();
-        ctx.arc(bx, by, bulbR * 3, 0, 2 * Math.PI);
-        ctx.fill();
-      }
-      ctx.fillStyle = on
-        ? (i % 2 === 0 ? "rgba(255, 235, 140, 0.95)" : "rgba(240, 245, 255, 0.95)")
-        : "#332b36";
-      ctx.beginPath();
-      ctx.arc(bx, by, bulbR, 0, 2 * Math.PI);
-      ctx.fill();
-    }
-    ctx.restore();
+    renderWheelRimLights(ctx, { cx2, cy2, r, rimWidth }, highlightTime);
   }
 
   ctx.save();

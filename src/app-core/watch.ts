@@ -162,21 +162,12 @@ export const appWatch: AppWatchObject = {
       }
     }
 
-    if (newTab === "sales") {
+    if (newTab === "sales" || newTab === "portfolio") {
       if (!isDevNoLoginRoute()) {
         refreshWorkspaceRealtime(this);
-        queueCurrentLotSalesFreshnessCheckAfterTabSettle(this, "sales");
+        queueCurrentLotSalesFreshnessCheckAfterTabSettle(this, newTab);
       }
-      queueTabChartRefreshAfterSettle(this, "sales", TAB_CHART_SETTLE_DELAY_MS);
-      return;
-    }
-
-    if (newTab === "portfolio") {
-      if (!isDevNoLoginRoute()) {
-        refreshWorkspaceRealtime(this);
-        queueCurrentLotSalesFreshnessCheckAfterTabSettle(this, "portfolio");
-      }
-      queueTabChartRefreshAfterSettle(this, "portfolio", TAB_CHART_SETTLE_DELAY_MS);
+      queueTabChartRefreshAfterSettle(this, newTab, TAB_CHART_SETTLE_DELAY_MS);
       return;
     }
 

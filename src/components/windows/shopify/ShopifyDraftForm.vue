@@ -41,6 +41,15 @@ async function load(): Promise<void> {
   } catch (failure) { if (current === revision) { error.value = shopifyUiErrorMessage(failure, props.t, "shopifyDraftLoadError"); recovery.value = shopifyUiErrorRecovery(failure); } }
   finally { if (current === revision) loading.value = false; }
 }
+function matchesDraftOverrides(value: unknown, overrides: DraftOverrides): value is ShopifyDraftPreview {
+  return isShopifyDraftPreview(value)
+    && value.title === overrides.title
+    && value.price === overrides.price
+    && value.locations.some(location => location.id === overrides.locationId);
+}
+function clearStaleAttempt(failure: unknown): void {
+  if (failure instanceof ShopifyUiError && failure.code === ShopifyErrorCode.PREVIEW_STALE) attempt.value = null;
+}
 async function submit(): Promise<void> {
   if (!canSubmit.value) return;
   const current = revision; creating.value = true; error.value = "";
@@ -49,7 +58,7 @@ async function submit(): Promise<void> {
       const overrides = normalized.value!;
       const final = editable.value ? await props.loadPreview(overrides) : preview.value;
       if (current !== revision) return;
-      if (!isShopifyDraftPreview(final) || final.title !== overrides.title || final.price !== overrides.price || !final.locations.some(location => location.id === overrides.locationId)) throw new ShopifyUiError(null, "refresh", "configShopifyDraftInvalidResponse");
+      if (!matchesDraftOverrides(final, overrides)) throw new ShopifyUiError(null, "refresh", "configShopifyDraftInvalidResponse");
       attempt.value = { overrides: { ...overrides }, previewToken: final.previewToken };
     }
     await props.createDraft(attempt.value.overrides, attempt.value.previewToken);
@@ -57,7 +66,7 @@ async function submit(): Promise<void> {
     attempt.value = null; emit("created");
   } catch (failure) {
     if (current !== revision) return;
-    if (failure instanceof ShopifyUiError && failure.code === ShopifyErrorCode.PREVIEW_STALE) attempt.value = null;
+    clearStaleAttempt(failure);
     error.value = shopifyUiErrorMessage(failure, props.t, "shopifyDraftCreateError"); recovery.value = shopifyUiErrorRecovery(failure);
   } finally { if (current === revision) creating.value = false; }
 }

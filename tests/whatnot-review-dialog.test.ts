@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { WhatnotReviewDialog } from "../src/components/windows/whatnot/WhatnotReviewDialog.ts";
-import type { WhatnotImportReviewRow } from "../src/types/app.ts";
+import type { Sale, WhatnotManualDuplicateCandidate, WhatnotReviewImportAction, WhatnotImportReviewRow } from "../src/types/app.ts";
 
-function reviewRow(overrides: Record<string, any>): WhatnotImportReviewRow {
-  return overrides as unknown as WhatnotImportReviewRow;
+function reviewRow(overrides: Partial<WhatnotImportReviewRow>): WhatnotImportReviewRow {
+  return {
+    rowId: "", externalSaleId: "", externalOrderId: "", externalOrderItemId: "",
+    externalAccountId: "", title: "", quantity: 0, price: 0, buyerShipping: 0,
+    date: "", orderStatus: "", action: "create", matchSource: "none",
+    requiresManualReview: false, selectedLotId: null, selectedSaleType: null,
+    selectedPacksCount: null, skipImport: false, ...overrides
+  };
 }
 
 test("whatnotReviewGroups groups rows without relying on a callable computed helper", () => {
   const context = {
     preferredLanguage: "en",
-    whatnotReviewRows: [
+    whatnotReviewRows: ([
       {
         rowId: "row-2",
         buyerName: "Alice",
@@ -38,7 +44,7 @@ test("whatnotReviewGroups groups rows without relying on a callable computed hel
         date: "2026-04-11",
         externalOrderId: "order-3"
       }
-    ]
+    ] satisfies Partial<WhatnotImportReviewRow>[]).map(reviewRow)
   };
 
   const groups = WhatnotReviewDialog.computed.whatnotReviewGroups.call(context);
@@ -56,7 +62,8 @@ test("whatnotReviewGroups groups rows without relying on a callable computed hel
 test("whatnotRowTargetLabel does not call a computed language value like a function", () => {
   const context = {
     preferredLanguage: "en",
-    whatnotSelectedImportAction: () => "skip",
+    whatnotSelectedImportAction: (): WhatnotReviewImportAction => "skip",
+    whatnotSplitGroupRowCount: () => 1,
     buildWhatnotClientManualDuplicateCandidates: () => []
   };
 
@@ -115,7 +122,7 @@ test("whatnotReviewIdentityBadge labels repeat-safe import states", () => {
 test("whatnotReviewDecisionSummary exposes repeat-safe counts for the review header", () => {
   const context = {
     preferredLanguage: "en",
-    whatnotReviewRows: [
+    whatnotReviewRows: ([
       {
         rowId: "new",
         externalSaleId: "ledger-1",
@@ -149,7 +156,7 @@ test("whatnotReviewDecisionSummary exposes repeat-safe counts for the review hea
         requiresManualReview: false,
         skipImport: false
       }
-    ]
+    ] satisfies Partial<WhatnotImportReviewRow>[]).map(reviewRow)
   };
 
   const summary = WhatnotReviewDialog.computed.whatnotReviewDecisionSummary.call(context);
@@ -165,7 +172,7 @@ test("whatnotReviewDecisionSummary exposes repeat-safe counts for the review hea
 test("whatnotReviewChangeDiffs resolves the mapped sale from the selected lot", () => {
   const context = {
     preferredLanguage: "en",
-    loadSalesForLotId: (lotId: number) => lotId === 7
+    loadSalesForLotId: (lotId: number): Sale[] => lotId === 7
       ? [{
           id: 9,
           type: "pack",
@@ -200,7 +207,7 @@ test("whatnotReviewChangeDiffs resolves the mapped sale from the selected lot", 
 });
 
 test("handleWhatnotImportActionSelection splits rows that share one manual candidate sale", () => {
-  const duplicateCandidate = {
+  const duplicateCandidate: WhatnotManualDuplicateCandidate = {
     saleId: "12",
     confidence: "high",
     reasonSummary: "Grouped local sale",
@@ -211,7 +218,7 @@ test("handleWhatnotImportActionSelection splits rows that share one manual candi
       packsCount: 3
     }
   };
-  const rows = [
+  const rows = ([
     {
       rowId: "row-1",
       selectedLotId: 7,
@@ -255,7 +262,7 @@ test("handleWhatnotImportActionSelection splits rows that share one manual candi
       listingTitle: "Other Box",
       title: "Other Box"
     }
-  ] as Array<Record<string, any>>;
+  ] satisfies Partial<WhatnotImportReviewRow>[]).map(reviewRow);
   const context = {
     preferredLanguage: "en",
     whatnotReviewRows: rows,
@@ -267,9 +274,9 @@ test("handleWhatnotImportActionSelection splits rows that share one manual candi
     applyWhatnotSelectionToManualCandidateRows: WhatnotReviewDialog.methods.applyWhatnotSelectionToManualCandidateRows
   };
 
-  assert.equal(WhatnotReviewDialog.methods.whatnotCanSplitGroup.call(context, reviewRow(rows[0]!)), true);
+  assert.equal(WhatnotReviewDialog.methods.whatnotCanSplitGroup.call(context, rows[0]!), true);
 
-  WhatnotReviewDialog.methods.handleWhatnotImportActionSelection.call(context, reviewRow(rows[0]!), "split_group");
+  WhatnotReviewDialog.methods.handleWhatnotImportActionSelection.call(context, rows[0]!, "split_group");
 
   assert.deepEqual(
     rows.slice(0, 3).map((row) => ({

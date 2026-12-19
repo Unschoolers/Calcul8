@@ -17,10 +17,19 @@ export type ProductDetailsServiceInput = {
 };
 function conflict(message: string): never { throw new HttpError(409, message, ShopifyErrorCode.BINDING_CHANGED); }
 
+async function assertNoPendingDetailsAttempt(input: ProductDetailsServiceInput, request: ProductDetailsMutation, binding: ShopifyListing): Promise<void> {
+  if ((await input.operations.list(input.scopeKey, request.lotId)).some(item => item.kind === "details" && !item.terminalConflict && item.shop === input.shop && item.generation === input.generation && item.productId === binding.productId && item.variantId === binding.variantId && Object.values(item.outcome).some(outcome => outcome !== "confirmed"))) conflict("Recover the previous Shopify operation before starting another");
+}
+
+function isFieldConfirmed(attempt: DetailsAttempt, field: "title" | "price"): boolean {
+  return attempt.outcome[field] === "confirmed";
+}
+
 /** Called under scope/lot leases. Persist uncertainty before every provider mutation. */
 export async function updateShopifyProductDetails(input: ProductDetailsServiceInput): Promise<ProductDetailsResult> {
-  const request = normalizeProductDetailsMutation(input.request);
-  if (!request) throw new HttpError(400, "Invalid Shopify title or price");
+  const normalizedRequest = normalizeProductDetailsMutation(input.request);
+  if (!normalizedRequest) throw new HttpError(400, "Invalid Shopify title or price");
+  const request = normalizedRequest;
   if (request.generation !== input.generation) throw new HttpError(409, "Shopify connection changed", ShopifyErrorCode.CONNECTION_CHANGED);
   let mapping: ShopifyListing | null = null;
   const guard = async () => {
@@ -36,7 +45,8 @@ export async function updateShopifyProductDetails(input: ProductDetailsServiceIn
   const fingerprint = createHash("sha256").update(JSON.stringify({ scopeKey: input.scopeKey, shop: input.shop, request, productId: binding.productId, variantId: binding.variantId, inventoryItemId: binding.inventoryItemId, locationId: binding.locationId })).digest("hex");
   const saved = await input.operations.get(input.scopeKey, request.lotId, request.operationId);
   if (saved && (saved.kind !== "details" || saved.fingerprint !== fingerprint)) conflict("Shopify operation input changed; resolve the original operation");
-  if (!saved && (await input.operations.list(input.scopeKey, request.lotId)).some(item => item.kind === "details" && !item.terminalConflict && item.shop === input.shop && item.generation === input.generation && item.productId === binding.productId && item.variantId === binding.variantId && Object.values(item.outcome).some(outcome => outcome !== "confirmed"))) conflict("Recover the previous Shopify operation before starting another");
+  if (!saved) await assertNoPendingDetailsAttempt(input, request, binding);
+
   let attempt: DetailsAttempt = saved as DetailsAttempt ?? { kind: "details", scopeKey: input.scopeKey, shop: input.shop, lotId: request.lotId, operationId: request.operationId, fingerprint, generation: input.generation, bindingVersion: request.expectedVersion,
     productId: binding.productId, variantId: binding.variantId, inventoryItemId: binding.inventoryItemId, locationId: binding.locationId, expected: request.expected, draft: request.draft, currency: request.currency, updatedAt: new Date().toISOString(),
     attemptedFields: [], outcome: { title: request.expected.title === request.draft.title ? "confirmed" : "pending", price: request.expected.price === request.draft.price ? "confirmed" : "pending" } };
@@ -73,12 +83,9 @@ export async function updateShopifyProductDetails(input: ProductDetailsServiceIn
   };
   await reconcile(observed);
   await persist();
-  for (const field of ["title", "price"] as const) {
-    if (attempt.outcome[field] === "confirmed") continue;
-    await guard();
-    attempt.outcome[field] = "unknown";
-    if (!attempt.attemptedFields!.includes(field)) attempt.attemptedFields!.push(field);
-    await persist();
+  await updatePendingFields();
+
+  async function updateShopifyField(field: "title" | "price"): Promise<void> {
     try {
       if (field === "title") await input.client.updateProductTitle(binding.productId, request.draft.title, guard);
       else await input.client.updateVariantPrice(binding.productId, binding.variantId, request.draft.price, guard);
@@ -87,17 +94,29 @@ export async function updateShopifyProductDetails(input: ProductDetailsServiceIn
       // A lost response can be a completed write; only matching readback resolves it.
       reportRecoverableError("shopify.details.write-unknown", error);
     }
-    await guard();
-    try { observed = await read(); } catch (error) {
-      if (error instanceof HttpError) throw error;
-      await guard(); observed = null;
-      // Keep the persisted unknown claim (or acknowledged success) until an explicit recovery read.
-      await persist(); break;
-    }
-    await reconcile(observed);
-    await persist();
-    if (attempt.outcome[field] !== "confirmed") break;
   }
+
+  async function updatePendingFields(): Promise<void> {
+    for (const field of ["title", "price"] as const) {
+      if (attempt.outcome[field] === "confirmed") continue;
+      await guard();
+      attempt.outcome[field] = "unknown";
+      if (!attempt.attemptedFields!.includes(field)) attempt.attemptedFields!.push(field);
+      await persist();
+      await updateShopifyField(field);
+      await guard();
+      try { observed = await read(); } catch (error) {
+        if (error instanceof HttpError) throw error;
+        await guard(); observed = null;
+        // Keep the persisted unknown claim (or acknowledged success) until an explicit recovery read.
+        await persist(); break;
+      }
+      await reconcile(observed);
+      await persist();
+      if (!isFieldConfirmed(attempt, field)) break;
+    }
+  }
+
   const fallback = omitFields(binding, ["price", "currency", "observedAt", "availableLocations", "productStatus"]);
   const resultListing: ShopifyListing = observed ? { ...fallback, productTitle: observed.title, variantTitle: observed.variantTitle, sku: observed.sku, price: normalizeShopifyMoney(observed.price, true) ?? undefined, currency, observedAt: new Date().toISOString(), availableLocations: observed.locations.map(({ id, name }) => ({ id, name })), ...(observed.productStatus ? { productStatus: observed.productStatus } : {}) } : fallback;
   return { listing: resultListing, bindingVersion: binding.version ?? null, shop: input.shop, generation: input.generation, outcome: { ...attempt.outcome } };

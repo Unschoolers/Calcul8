@@ -8,7 +8,7 @@ import {
   readRequestJsonOrThrow,
   requireRequestBodyRecord
 } from "../../lib/httpRequest";
-import type { WhatnotImportDecisionKind, WhatnotMappedSaleType, WhatnotReviewImportAction } from "../../types";
+import type { WhatnotImportDecisionKind, WhatnotReviewImportAction } from "../../types";
 import { WHATNOT_CONFIRMATION_SALE_TYPES } from "../../shared/whatnot-import-contracts.cjs";
 import {
   confirmWhatnotImportBatchForActor,
@@ -79,6 +79,30 @@ async function parseWhatnotConnectStartBody(request: HttpRequest): Promise<{
   };
 }
 
+function parseDecisionSaleType(decision: Record<string, unknown>): "pack" | "box" | "rtyh" | undefined {
+  const value = String(decision.saleType ?? "").trim();
+  if (decision.saleType != null && (!value || !WHATNOT_CONFIRMATION_SALE_TYPES.some((candidate) => candidate === value))) {
+    throw new HttpError(400, "Field 'saleType' must be pack, box, or rtyh.");
+  }
+  return value === "pack" || value === "box" || value === "rtyh" ? value : undefined;
+}
+
+function parseDecisionTargetKind(decision: Record<string, unknown>): WhatnotImportDecisionKind | undefined {
+  const value = String(decision.targetKind ?? "").trim();
+  if (decision.targetKind != null && (!value || value !== "new" && value !== "whatnot_mapping" && value !== "manual_candidate")) {
+    throw new HttpError(400, "Field 'targetKind' is invalid.");
+  }
+  return value === "new" || value === "whatnot_mapping" || value === "manual_candidate" ? value : undefined;
+}
+
+function parseDecisionAction(decision: Record<string, unknown>): WhatnotReviewImportAction | undefined {
+  const value = String(decision.selectedImportAction ?? "").trim();
+  if (decision.selectedImportAction != null && (!value || value !== "create" && value !== "update_existing" && value !== "split_group" && value !== "skip")) {
+    throw new HttpError(400, "Field 'selectedImportAction' is invalid.");
+  }
+  return value === "create" || value === "update_existing" || value === "split_group" || value === "skip" ? value : undefined;
+}
+
 function parseConfirmBody(rawBody: unknown): {
   batchId: string;
   workspaceId?: string;
@@ -114,33 +138,9 @@ function parseConfirmBody(rawBody: unknown): {
           throw new HttpError(400, `Field '${field}' must be a string.`);
         }
       }
-      const saleTypeRaw = String(decision.saleType ?? "").trim();
-      if (decision.saleType != null && (!saleTypeRaw || !WHATNOT_CONFIRMATION_SALE_TYPES.some((candidate) => candidate === saleTypeRaw))) {
-        throw new HttpError(400, "Field 'saleType' must be pack, box, or rtyh.");
-      }
-      const saleType: WhatnotMappedSaleType | undefined =
-        saleTypeRaw === "pack" || saleTypeRaw === "box" || saleTypeRaw === "rtyh"
-          ? saleTypeRaw
-          : undefined;
-      const targetKindRaw = String(decision.targetKind ?? "").trim();
-      if (decision.targetKind != null && (!targetKindRaw || targetKindRaw !== "new" && targetKindRaw !== "whatnot_mapping" && targetKindRaw !== "manual_candidate")) {
-        throw new HttpError(400, "Field 'targetKind' is invalid.");
-      }
-      const targetKind: WhatnotImportDecisionKind | undefined =
-        targetKindRaw === "new" || targetKindRaw === "whatnot_mapping" || targetKindRaw === "manual_candidate"
-          ? targetKindRaw
-          : undefined;
-      const selectedImportActionRaw = String(decision.selectedImportAction ?? "").trim();
-      if (decision.selectedImportAction != null && (!selectedImportActionRaw || selectedImportActionRaw !== "create" && selectedImportActionRaw !== "update_existing" && selectedImportActionRaw !== "split_group" && selectedImportActionRaw !== "skip")) {
-        throw new HttpError(400, "Field 'selectedImportAction' is invalid.");
-      }
-      const selectedImportAction: WhatnotReviewImportAction | undefined =
-        selectedImportActionRaw === "create"
-          || selectedImportActionRaw === "update_existing"
-          || selectedImportActionRaw === "split_group"
-          || selectedImportActionRaw === "skip"
-          ? selectedImportActionRaw
-          : undefined;
+      const saleType = parseDecisionSaleType(decision);
+      const targetKind = parseDecisionTargetKind(decision);
+      const selectedImportAction = parseDecisionAction(decision);
       return {
         rowId,
         lotId: decision.lotId == null ? undefined : String(decision.lotId).trim(),
@@ -159,6 +159,14 @@ function parseConfirmBody(rawBody: unknown): {
     workspaceId: parseOptionalWorkspaceId(body.workspaceId),
     decisions
   };
+}
+
+function optionalImportRowText(value: unknown): string | undefined {
+  return String(value ?? "").trim() || undefined;
+}
+
+function optionalImportRowNumber(value: unknown): number | undefined {
+  return value == null ? undefined : Number(value);
 }
 
 function parseImportRowsBody(rawBody: unknown): {
@@ -216,26 +224,26 @@ function parseImportRowsBody(rawBody: unknown): {
         throw new HttpError(400, "Each import row requires 'date'.");
       }
       return {
-        externalSaleId: String(row.externalSaleId ?? "").trim() || undefined,
+        externalSaleId: optionalImportRowText(row.externalSaleId),
         externalOrderId,
         externalOrderItemId,
-        externalAccountId: String(row.externalAccountId ?? row.sellerId ?? "").trim() || undefined,
+        externalAccountId: optionalImportRowText(row.externalAccountId ?? row.sellerId),
         title,
-        sku: String(row.sku ?? "").trim() || undefined,
-        productCategory: String(row.productCategory ?? "").trim() || undefined,
-        buyerName: String(row.buyerName ?? "").trim() || undefined,
-        quantity: row.quantity == null ? undefined : Number(row.quantity),
+        sku: optionalImportRowText(row.sku),
+        productCategory: optionalImportRowText(row.productCategory),
+        buyerName: optionalImportRowText(row.buyerName),
+        quantity: optionalImportRowNumber(row.quantity),
         price: Number(row.price),
-        originalItemPrice: row.originalItemPrice == null ? undefined : Number(row.originalItemPrice),
-        buyerShipping: row.buyerShipping == null ? undefined : Number(row.buyerShipping),
+        originalItemPrice: optionalImportRowNumber(row.originalItemPrice),
+        buyerShipping: optionalImportRowNumber(row.buyerShipping),
         date,
-        orderPlacedAt: String(row.orderPlacedAt ?? "").trim() || undefined,
-        orderPlacedAtRaw: String(row.orderPlacedAtRaw ?? "").trim() || undefined,
-        orderStatus: String(row.orderStatus ?? "").trim() || undefined,
-        listingId: String(row.listingId ?? "").trim() || undefined,
-        listingTitle: String(row.listingTitle ?? "").trim() || undefined,
-        productId: String(row.productId ?? "").trim() || undefined,
-        variantId: String(row.variantId ?? "").trim() || undefined
+        orderPlacedAt: optionalImportRowText(row.orderPlacedAt),
+        orderPlacedAtRaw: optionalImportRowText(row.orderPlacedAtRaw),
+        orderStatus: optionalImportRowText(row.orderStatus),
+        listingId: optionalImportRowText(row.listingId),
+        listingTitle: optionalImportRowText(row.listingTitle),
+        productId: optionalImportRowText(row.productId),
+        variantId: optionalImportRowText(row.variantId)
       };
     })
     : [];

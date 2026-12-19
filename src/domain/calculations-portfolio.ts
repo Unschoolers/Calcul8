@@ -108,14 +108,7 @@ export function calculatePortfolioSellThroughTimeline(params: {
       inventoryAddedByDate.set(startDate, (inventoryAddedByDate.get(startDate) ?? 0) + totalPacks);
     }
 
-    for (const sale of sales) {
-      const saleDate = toDateOnly(sale.date);
-      if (!saleDate) continue;
-      const consumption = calculateSaleConsumption(lot, sale);
-      const soldUnits = consumption.valid ? consumption.units : 0;
-      if (soldUnits <= 0) continue;
-      soldByDate.set(saleDate, (soldByDate.get(saleDate) ?? 0) + soldUnits);
-    }
+    accumulateSoldUnits(lot, sales, soldByDate);
   }
 
   const sortedDates = [...new Set([...inventoryAddedByDate.keys(), ...soldByDate.keys()])].sort();
@@ -140,4 +133,19 @@ export function calculatePortfolioSellThroughTimeline(params: {
   let firstMeaningfulIndex = timeline.findIndex((point) => point.soldUnits > 0 || point.percentage > 0);
   if (firstMeaningfulIndex < 0) firstMeaningfulIndex = 0;
   return timeline.slice(firstMeaningfulIndex);
+}
+
+function accumulateSoldUnits(
+  lot: Parameters<typeof calculatePortfolioSellThroughTimeline>[0]["lots"][number],
+  sales: Array<Pick<Sale, "date" | "type" | "quantity" | "packsCount">>,
+  soldByDate: Map<string, number>
+): void {
+  for (const sale of sales) {
+    const saleDate = toDateOnly(sale.date);
+    if (!saleDate) continue;
+    const consumption = calculateSaleConsumption(lot, sale);
+    const soldUnits = consumption.valid ? consumption.units : 0;
+    if (soldUnits <= 0) continue;
+    soldByDate.set(saleDate, (soldByDate.get(saleDate) ?? 0) + soldUnits);
+  }
 }

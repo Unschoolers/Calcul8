@@ -88,7 +88,7 @@ function translateWhatnotMessage(preferredLanguage: string, key: string, params?
   return translateAppMessage(preferredLanguage, key, params);
 }
 
-function getWhatnotPreferredLanguage(context: Record<string, unknown> | null | undefined): string {
+function getWhatnotPreferredLanguage(context: { preferredLanguage?: unknown } | null | undefined): string {
   return String(context?.preferredLanguage ?? "");
 }
 
@@ -161,7 +161,7 @@ function getSaleCustomerValue(sale: Sale): string {
 }
 
 function findWhatnotReviewTargetSale(
-  context: Record<string, unknown>,
+  context: { loadSalesForLotId?: (id: number) => Sale[] },
   row: WhatnotImportReviewRow
 ): Sale | null {
   const selectedLotId = Number(row.selectedLotId ?? row.suggestedLotId ?? 0);
@@ -254,6 +254,43 @@ function buildWhatnotCandidateFromSale(
   };
 }
 
+function matchWhatnotDuplicateSale(
+  sale: Sale,
+  group: { groupedDate: string; groupedQuantity: number; groupedTotal: number; groupedBuyer: string },
+  language: string
+): { candidate: WhatnotManualDuplicateCandidate; score: number } | null {
+  if (!sale || normalizeWhatnotGroupDate(sale.date) !== group.groupedDate) return null;
+  if (Math.max(0, Math.floor(Number(sale.quantity) || 0)) !== group.groupedQuantity) return null;
+  if (!moneyClose(getSaleEffectiveTotal(sale), group.groupedTotal)) return null;
+  let score = 60;
+  const reasons = [translateWhatnotMessage(language, "whatnotReviewExactMatchReason")];
+  const saleCustomer = normalizeWhatnotGroupValue(getSaleCustomerValue(sale));
+  if (group.groupedBuyer && saleCustomer && group.groupedBuyer === saleCustomer) {
+    score += 25;
+    reasons.push(translateWhatnotMessage(language, "whatnotReviewBuyerMatchesCustomerReason"));
+  } else if (group.groupedBuyer) {
+    reasons.push(translateWhatnotMessage(language, "whatnotReviewBuyerAvailableReason"));
+  }
+  return { candidate: buildWhatnotCandidateFromSale(sale, score, reasons), score };
+}
+
+type WhatnotReviewDialogContext = {
+  preferredLanguage: string;
+  whatnotReviewRows: WhatnotImportReviewRow[];
+  lotItems: LotOptionItem[];
+  loadSalesForLotId?: (id: number) => Sale[];
+  formatCurrency?: (amount: number) => string;
+  whatnotSelectedImportAction: (row: WhatnotImportReviewRow) => WhatnotReviewImportAction;
+  buildWhatnotClientManualDuplicateCandidates: (row: WhatnotImportReviewRow) => WhatnotManualDuplicateCandidate[];
+  buildWhatnotClientManualDuplicateCandidate: (row: WhatnotImportReviewRow) => WhatnotManualDuplicateCandidate | null;
+  syncWhatnotManualDuplicateCandidate: (row: WhatnotImportReviewRow) => void;
+  syncWhatnotCandidateTarget: (row: WhatnotImportReviewRow, candidate: WhatnotManualDuplicateCandidate) => void;
+  syncWhatnotManualDuplicateCandidatesForGroup: (row: WhatnotImportReviewRow) => void;
+  whatnotSplitGroupRowCount: (row: WhatnotImportReviewRow) => number;
+  applyWhatnotSelectionToSimilarRows: (row: WhatnotImportReviewRow, changes: WhatnotReviewSelectionChanges) => void;
+  applyWhatnotSelectionToManualCandidateRows: (row: WhatnotImportReviewRow, changes: WhatnotReviewSelectionChanges) => void;
+};
+
 export const WhatnotReviewDialog = {
   name: "WhatnotReviewDialog",
   components: {
@@ -266,13 +303,13 @@ export const WhatnotReviewDialog = {
     return useWhatnotDialogPorts();
   },
   computed: {
-    whatnotReviewGroups(this: any): Array<{
+    whatnotReviewGroups(this: Pick<WhatnotReviewDialogContext, "preferredLanguage" | "whatnotReviewRows">): Array<{
       key: string;
       buyerLabel: string;
       listingLabel: string;
       orderDateLabel: string;
       rows: WhatnotImportReviewRow[];
-      }> {
+    }> {
       const preferredLanguage = getWhatnotPreferredLanguage(this);
       const rows = Array.isArray(this.whatnotReviewRows) ? [...this.whatnotReviewRows] as WhatnotImportReviewRow[] : [];
       rows.sort((left, right) => {
@@ -321,7 +358,7 @@ export const WhatnotReviewDialog = {
       return groups;
     },
 
-    whatnotReviewDecisionSummary(this: any) {
+    whatnotReviewDecisionSummary(this: Pick<WhatnotReviewDialogContext, "whatnotReviewRows">) {
       return buildWhatnotReviewDecisionSummary(Array.isArray(this.whatnotReviewRows) ? this.whatnotReviewRows as WhatnotImportReviewRow[] : []);
     }
   },
@@ -330,15 +367,15 @@ export const WhatnotReviewDialog = {
       if (value == null) return undefined;
       return this.lotItems.find(item => item.value === Number(value));
     },
-    whatnotOrderStatusLabel(this: any, rawStatus: string): string {
+    whatnotOrderStatusLabel(this: WhatnotReviewDialogContext, rawStatus: string): string {
       return formatWhatnotOrderStatus(rawStatus, getWhatnotPreferredLanguage(this));
     },
 
-    whatnotImportActionLabel(this: any, action: WhatnotReviewImportAction | null | undefined): string {
+    whatnotImportActionLabel(this: WhatnotReviewDialogContext, action: WhatnotReviewImportAction | null | undefined): string {
       return formatWhatnotReviewAction(action, getWhatnotPreferredLanguage(this));
     },
 
-    whatnotImportActionHint(this: any, action: WhatnotReviewImportAction | null | undefined): string {
+    whatnotImportActionHint(this: WhatnotReviewDialogContext, action: WhatnotReviewImportAction | null | undefined): string {
       return formatWhatnotReviewActionHint(action, getWhatnotPreferredLanguage(this));
     },
 
@@ -349,19 +386,19 @@ export const WhatnotReviewDialog = {
       return "success";
     },
 
-    whatnotSelectedImportAction(this: any, row: WhatnotImportReviewRow): WhatnotReviewImportAction {
+    whatnotSelectedImportAction(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): WhatnotReviewImportAction {
       return resolveWhatnotSelectedImportAction(row);
     },
 
-    whatnotSelectedImportActionLabel(this: any, row: WhatnotImportReviewRow): string {
+    whatnotSelectedImportActionLabel(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): string {
       return formatWhatnotReviewAction(this.whatnotSelectedImportAction(row), getWhatnotPreferredLanguage(this));
     },
 
-    whatnotSelectedImportActionHint(this: any, row: WhatnotImportReviewRow): string {
+    whatnotSelectedImportActionHint(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): string {
       return formatWhatnotReviewActionHint(this.whatnotSelectedImportAction(row), getWhatnotPreferredLanguage(this));
     },
 
-    buildWhatnotClientManualDuplicateCandidates(this: any, row: WhatnotImportReviewRow): WhatnotManualDuplicateCandidate[] {
+    buildWhatnotClientManualDuplicateCandidates(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): WhatnotManualDuplicateCandidate[] {
       const selectedLotId = Number(row.selectedLotId ?? row.suggestedLotId ?? 0);
       if (!Number.isFinite(selectedLotId) || selectedLotId <= 0) {
         return row.manualDuplicateCandidate ? [row.manualDuplicateCandidate] : [];
@@ -389,24 +426,8 @@ export const WhatnotReviewDialog = {
       const matches: Array<{ candidate: WhatnotManualDuplicateCandidate; score: number }> = [];
 
       for (const sale of sales) {
-        if (!sale) continue;
-        if (normalizeWhatnotGroupDate(sale.date) !== groupedDate) continue;
-        if (Math.max(0, Math.floor(Number(sale.quantity) || 0)) !== groupedQuantity) continue;
-        if (!moneyClose(getSaleEffectiveTotal(sale), groupedTotal)) continue;
-
-        let score = 60;
-        const reasons = [translateWhatnotMessage(getWhatnotPreferredLanguage(this), "whatnotReviewExactMatchReason")];
-        const saleCustomer = normalizeWhatnotGroupValue(getSaleCustomerValue(sale));
-        if (groupedBuyer && saleCustomer && groupedBuyer === saleCustomer) {
-          score += 25;
-          reasons.push(translateWhatnotMessage(getWhatnotPreferredLanguage(this), "whatnotReviewBuyerMatchesCustomerReason"));
-        } else if (groupedBuyer) {
-          reasons.push(translateWhatnotMessage(getWhatnotPreferredLanguage(this), "whatnotReviewBuyerAvailableReason"));
-        }
-        matches.push({
-          candidate: buildWhatnotCandidateFromSale(sale, score, reasons),
-          score
-        });
+        const match = matchWhatnotDuplicateSale(sale, { groupedDate, groupedQuantity, groupedTotal, groupedBuyer }, getWhatnotPreferredLanguage(this));
+        if (match) matches.push(match);
       }
 
       matches.sort((left, right) => {
@@ -416,33 +437,25 @@ export const WhatnotReviewDialog = {
       return matches.map((entry) => entry.candidate);
     },
 
-    buildWhatnotClientManualDuplicateCandidate(this: any, row: WhatnotImportReviewRow): WhatnotManualDuplicateCandidate | null {
+    buildWhatnotClientManualDuplicateCandidate(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): WhatnotManualDuplicateCandidate | null {
       return this.buildWhatnotClientManualDuplicateCandidates(row)[0] ?? null;
     },
 
-    whatnotManualDuplicateCandidateOptions(this: any, row: WhatnotImportReviewRow): Array<{ title: string; value: string }> {
+    whatnotManualDuplicateCandidateOptions(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): Array<{ title: string; value: string }> {
       return this.buildWhatnotClientManualDuplicateCandidates(row).map((candidate: WhatnotManualDuplicateCandidate) => ({
         title: `${candidate.saleId} • ${formatWhatnotCandidateTarget(candidate)} • ${formatWhatnotCandidateSummary(candidate, getWhatnotPreferredLanguage(this))}`,
         value: candidate.saleId
       }));
     },
 
-    syncWhatnotManualDuplicateCandidate(this: any, row: WhatnotImportReviewRow): void {
+    syncWhatnotManualDuplicateCandidate(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): void {
       if (row.existingSaleId) return;
 
       const candidate = this.buildWhatnotClientManualDuplicateCandidate(row);
       row.manualDuplicateCandidate = candidate;
 
       if (candidate) {
-        if (row.targetKind == null || row.targetKind === "new" || row.targetKind === "manual_candidate") {
-          row.targetKind = this.whatnotSelectedImportAction(row) === "update_existing" ? "manual_candidate" : row.targetKind ?? "new";
-          const candidateOptions = this.buildWhatnotClientManualDuplicateCandidates(row);
-          const requestedSaleId = String(row.targetSaleId ?? "").trim();
-          const hasRequestedSaleId = candidateOptions.some((entry: WhatnotManualDuplicateCandidate) => entry.saleId === requestedSaleId);
-          row.targetSaleId = this.whatnotSelectedImportAction(row) === "update_existing"
-            ? (hasRequestedSaleId ? requestedSaleId : candidate.saleId)
-            : row.targetSaleId ?? null;
-        }
+        this.syncWhatnotCandidateTarget(row, candidate);
         return;
       }
 
@@ -452,7 +465,19 @@ export const WhatnotReviewDialog = {
       }
     },
 
-    syncWhatnotManualDuplicateCandidatesForGroup(this: any, row: WhatnotImportReviewRow): void {
+    syncWhatnotCandidateTarget(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow, candidate: WhatnotManualDuplicateCandidate): void {
+      if (row.targetKind == null || row.targetKind === "new" || row.targetKind === "manual_candidate") {
+        row.targetKind = this.whatnotSelectedImportAction(row) === "update_existing" ? "manual_candidate" : row.targetKind ?? "new";
+        const candidateOptions = this.buildWhatnotClientManualDuplicateCandidates(row);
+        const requestedSaleId = String(row.targetSaleId ?? "").trim();
+        const hasRequestedSaleId = candidateOptions.some((entry: WhatnotManualDuplicateCandidate) => entry.saleId === requestedSaleId);
+        row.targetSaleId = this.whatnotSelectedImportAction(row) === "update_existing"
+          ? (hasRequestedSaleId ? requestedSaleId : candidate.saleId)
+          : row.targetSaleId ?? null;
+      }
+    },
+
+    syncWhatnotManualDuplicateCandidatesForGroup(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): void {
       const groupKey = getWhatnotRowGroupKey(row);
       const selectedLotId = Number(row.selectedLotId ?? row.suggestedLotId ?? 0);
       for (const candidate of this.whatnotReviewRows as WhatnotImportReviewRow[]) {
@@ -463,12 +488,12 @@ export const WhatnotReviewDialog = {
       }
     },
 
-    whatnotCanUpdateRow(this: any, row: WhatnotImportReviewRow): boolean {
+    whatnotCanUpdateRow(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): boolean {
       const candidates = this.buildWhatnotClientManualDuplicateCandidates(row);
       return Boolean(candidates.length > 0 || row.existingSaleId || row.targetSaleId);
     },
 
-    whatnotSplitGroupRowCount(this: any, row: WhatnotImportReviewRow): number {
+    whatnotSplitGroupRowCount(this: Pick<WhatnotReviewDialogContext, "whatnotReviewRows">, row: WhatnotImportReviewRow): number {
       const targetSaleId = getWhatnotManualCandidateSaleId(row);
       const selectedLotId = getWhatnotSelectedLotId(row);
       if (!targetSaleId || !selectedLotId) return 1;
@@ -481,11 +506,11 @@ export const WhatnotReviewDialog = {
       )).length;
     },
 
-    whatnotCanSplitGroup(this: any, row: WhatnotImportReviewRow): boolean {
+    whatnotCanSplitGroup(this: Pick<WhatnotReviewDialogContext, "whatnotSplitGroupRowCount">, row: WhatnotImportReviewRow): boolean {
       return this.whatnotSplitGroupRowCount(row) > 1;
     },
 
-    whatnotRowTargetLabel(this: any, row: WhatnotImportReviewRow): string {
+    whatnotRowTargetLabel(this: Pick<WhatnotReviewDialogContext, "preferredLanguage" | "whatnotSelectedImportAction" | "whatnotSplitGroupRowCount" | "buildWhatnotClientManualDuplicateCandidates">, row: WhatnotImportReviewRow): string {
       const selectedImportAction = this.whatnotSelectedImportAction(row);
       if (selectedImportAction === "skip") return translateWhatnotMessage(getWhatnotPreferredLanguage(this), "whatnotReviewSelectedActionSkipLabel");
       if (selectedImportAction === "split_group") return translateWhatnotMessage(getWhatnotPreferredLanguage(this), "whatnotReviewSplitGroupTargetLabel", { count: this.whatnotSplitGroupRowCount(row) });
@@ -504,11 +529,11 @@ export const WhatnotReviewDialog = {
       return translateWhatnotMessage(getWhatnotPreferredLanguage(this), "whatnotReviewUpdateRequestedLabel");
     },
 
-    whatnotAutomaticActionLabel(this: any, row: WhatnotImportReviewRow): string {
+    whatnotAutomaticActionLabel(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): string {
       return formatWhatnotAutomaticAction(row.action, getWhatnotPreferredLanguage(this));
     },
 
-    whatnotReviewIdentityBadge(this: any, row: WhatnotImportReviewRow): { color: string; label: string } {
+    whatnotReviewIdentityBadge(this: Pick<WhatnotReviewDialogContext, "preferredLanguage">, row: WhatnotImportReviewRow): { color: string; label: string } {
       const preferredLanguage = getWhatnotPreferredLanguage(this);
       if (!hasStableWhatnotReviewIdentity(row)) {
         return {
@@ -538,19 +563,19 @@ export const WhatnotReviewDialog = {
       };
     },
 
-    whatnotReviewChangeDiffs(this: any, row: WhatnotImportReviewRow): WhatnotReviewChangeDiff[] {
+    whatnotReviewChangeDiffs(this: Pick<WhatnotReviewDialogContext, "loadSalesForLotId">, row: WhatnotImportReviewRow): WhatnotReviewChangeDiff[] {
       if (resolveWhatnotSelectedImportAction(row) !== "update_existing") return [];
       return buildWhatnotReviewChangeDiffs(row, findWhatnotReviewTargetSale(this, row));
     },
 
-    whatnotReviewChangeDiffLabel(this: any, diff: WhatnotReviewChangeDiff): string {
+    whatnotReviewChangeDiffLabel(this: WhatnotReviewDialogContext, diff: WhatnotReviewChangeDiff): string {
       const preferredLanguage = getWhatnotPreferredLanguage(this);
       if (diff.field === "date") return translateWhatnotMessage(preferredLanguage, "whatnotReviewChangeDateLabel");
       if (diff.field === "buyerShipping") return translateWhatnotMessage(preferredLanguage, "whatnotReviewChangeBuyerShippingLabel");
       return translateWhatnotMessage(preferredLanguage, "whatnotReviewChangeSaleTotalLabel");
     },
 
-    whatnotReviewChangeDiffValue(this: any, diff: WhatnotReviewChangeDiff, value: string | number): string {
+    whatnotReviewChangeDiffValue(this: WhatnotReviewDialogContext, diff: WhatnotReviewChangeDiff, value: string | number): string {
       if (typeof value !== "number") return value;
       if (diff.field === "saleTotal" || diff.field === "buyerShipping") {
         const formatter = typeof this.formatCurrency === "function" ? this.formatCurrency : (amount: number) => amount.toFixed(2);
@@ -563,11 +588,11 @@ export const WhatnotReviewDialog = {
       return `${candidate.saleId} • ${formatWhatnotCandidateTarget(candidate)}`;
     },
 
-    whatnotManualDuplicateCandidateSummary(this: any, candidate: WhatnotManualDuplicateCandidate): string {
+    whatnotManualDuplicateCandidateSummary(this: WhatnotReviewDialogContext, candidate: WhatnotManualDuplicateCandidate): string {
       return formatWhatnotCandidateSummary(candidate, getWhatnotPreferredLanguage(this));
     },
 
-    handleWhatnotTargetSaleSelection(this: any, row: WhatnotImportReviewRow, value: string | null): void {
+    handleWhatnotTargetSaleSelection(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow, value: string | null): void {
       const selectedSaleId = String(value ?? "").trim();
       row.targetSaleId = selectedSaleId || null;
       if (!selectedSaleId) {
@@ -587,16 +612,16 @@ export const WhatnotReviewDialog = {
       }
     },
 
-    whatnotSimilarRowCount(this: any, row: WhatnotImportReviewRow): number {
+    whatnotSimilarRowCount(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): number {
       const groupKey = getWhatnotRowGroupKey(row);
       if (!groupKey) return 1;
       return this.whatnotReviewRows.filter((candidate: WhatnotImportReviewRow) => getWhatnotRowGroupKey(candidate) === groupKey).length;
     },
 
     applyWhatnotSelectionToSimilarRows(
-      this: any,
+      this: Pick<WhatnotReviewDialogContext, "whatnotReviewRows">,
       row: WhatnotImportReviewRow,
-        changes: WhatnotReviewSelectionChanges
+      changes: WhatnotReviewSelectionChanges
     ): void {
       const groupKey = getWhatnotRowGroupKey(row);
       if (!groupKey) return;
@@ -608,7 +633,7 @@ export const WhatnotReviewDialog = {
     },
 
     applyWhatnotSelectionToManualCandidateRows(
-      this: any,
+      this: Pick<WhatnotReviewDialogContext, "whatnotReviewRows">,
       row: WhatnotImportReviewRow,
       changes: WhatnotReviewSelectionChanges
     ): void {
@@ -623,7 +648,7 @@ export const WhatnotReviewDialog = {
       }
     },
 
-    handleWhatnotLotSelection(this: any, row: WhatnotImportReviewRow, value: number | null): void {
+    handleWhatnotLotSelection(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow, value: number | null): void {
       row.selectedLotId = value;
       const selectedLot = this.lotItems.find((lot: { value: number; lotType?: string }) => lot.value === value);
       if (isSinglesLot(selectedLot)) {
@@ -638,7 +663,7 @@ export const WhatnotReviewDialog = {
       this.syncWhatnotManualDuplicateCandidatesForGroup(row);
     },
 
-    handleWhatnotSaleTypeSelection(this: any, row: WhatnotImportReviewRow, value: WhatnotMappedSaleType | null): void {
+    handleWhatnotSaleTypeSelection(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow, value: WhatnotMappedSaleType | null): void {
       row.selectedSaleType = value;
       this.applyWhatnotSelectionToSimilarRows(row, {
         selectedSaleType: row.selectedSaleType
@@ -646,14 +671,14 @@ export const WhatnotReviewDialog = {
       this.syncWhatnotManualDuplicateCandidatesForGroup(row);
     },
 
-    handleWhatnotPacksCountChange(this: any, row: WhatnotImportReviewRow, value: unknown): void {
+    handleWhatnotPacksCountChange(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow, value: unknown): void {
       row.selectedPacksCount = value == null ? null : Math.max(1, Math.floor(Number(value) || 0)) || null;
       this.applyWhatnotSelectionToSimilarRows(row, {
         selectedPacksCount: row.selectedPacksCount
       });
     },
 
-    handleWhatnotImportActionSelection(this: any, row: WhatnotImportReviewRow, value: WhatnotReviewImportAction | null): void {
+    handleWhatnotImportActionSelection(this: Pick<WhatnotReviewDialogContext, "buildWhatnotClientManualDuplicateCandidates" | "buildWhatnotClientManualDuplicateCandidate" | "applyWhatnotSelectionToSimilarRows" | "applyWhatnotSelectionToManualCandidateRows" | "syncWhatnotManualDuplicateCandidatesForGroup">, row: WhatnotImportReviewRow, value: WhatnotReviewImportAction | null): void {
       const selectedImportAction = value ?? "create";
       row.selectedImportAction = selectedImportAction;
       row.skipImport = selectedImportAction === "skip";

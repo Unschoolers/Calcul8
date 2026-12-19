@@ -9,8 +9,7 @@ import {
 import type {
   ApiConfig,
   WhatnotConfirmationPlanOperationDocument,
-  WhatnotImportRowDocument,
-  WhatnotMappedSaleType
+  WhatnotImportRowDocument
 } from "../../types";
 import { buildManualConfirmGroupKey } from "./importGrouping";
 import { allocateImportedSaleId, buildMutationId } from "./saleBuilders";
@@ -82,7 +81,89 @@ export async function buildWhatnotConfirmationPlan(
   const existingPlanByKey = new Map((input.existingPlan ?? []).map((operation) => [operation.operationKey, operation]));
   const operations: WhatnotConfirmationRuntimeOperation[] = [];
 
-  for (const operationRows of buildLogicalRowGroups(input.rows, input.decisionsByRowId)) {
+  const recoverNewSaleId = async (row: WhatnotImportRowDocument, lot: LotSnapshot, mutationId: string): Promise<number> => {
+    const recoveredSale = input.recoveryAttempt
+      ? await findSaleDocumentForWhatnotRecovery(config, {
+        scopeKey: input.scopeKey, mutationId, externalAccountId: row.externalAccountId,
+        externalOrderId: row.externalOrderId, externalOrderItemId: row.externalOrderItemId,
+        allowExternalIdentityMatch: true
+      }) : null;
+    if (!recoveredSale) return allocateImportedSaleId(config, input.scopeKey, lot.id, nextSaleIdByLotId);
+    if (normalizeId(recoveredSale.lotId) !== normalizeId(lot.id)) {
+      throw new HttpError(409, "A recovered Whatnot sale belongs to a different lot.", "RECOVERY_CONFLICT");
+    }
+    return Math.max(1, Math.floor(Number(recoveredSale.saleId) || 0));
+  };
+
+  function assertLegacyRecovery(
+    recovered: Awaited<ReturnType<typeof findSaleDocumentForWhatnotRecovery>>,
+    mapping: Awaited<ReturnType<typeof getWhatnotSaleImportMappingByExternalSaleKeyHash>>,
+    updateMode: WhatnotConfirmationPlanOperationDocument["updateMode"],
+    lot: LotSnapshot,
+    saleId: number
+  ): void {
+    if (input.legacyAdoption && updateMode !== "new" && !recovered && mapping?.importBatchId !== input.batchId) {
+      throw new HttpError(409, "This legacy Whatnot update cannot prove whether its sale write completed.", "RECOVERY_CONFLICT");
+    }
+    if (recovered && (normalizeId(recovered.lotId) !== normalizeId(lot.id) || normalizeId(recovered.saleId) !== String(saleId))) {
+      throw new HttpError(409, "A recovered Whatnot update has a different planned identity.", "RECOVERY_CONFLICT");
+    }
+  }
+
+  const resolveSaleTarget = async ({ row, operationRows, lot, splitGroup, targetKind, targetSaleId, mutationId, externalSaleKeyHashes }: {
+    row: WhatnotImportRowDocument;
+    operationRows: WhatnotImportRowDocument[];
+    lot: LotSnapshot;
+    splitGroup: boolean;
+    targetKind: string;
+    targetSaleId: string;
+    mutationId: string;
+    externalSaleKeyHashes: string[];
+  }) => {
+    const existingMapping = operationRows.length === 1
+      ? await getWhatnotSaleImportMappingByExternalSaleKeyHash(config, input.scopeKey, externalSaleKeyHashes[0]!)
+      : null;
+    let saleId: number;
+    let updateMode: WhatnotConfirmationPlanOperationDocument["updateMode"] = "new";
+    if ((splitGroup && existingMapping) || (targetKind === "whatnot_mapping" && targetSaleId) || existingMapping) {
+      saleId = Math.max(1, Math.floor(Number(targetSaleId || existingMapping?.saleId) || 0));
+      updateMode = "mapped";
+    } else if (targetKind === "manual_candidate") {
+      saleId = Math.max(1, Math.floor(Number(targetSaleId) || 0));
+      updateMode = "manual";
+    } else {
+      saleId = await recoverNewSaleId(row, lot, mutationId);
+    }
+    if (!saleId) throw new HttpError(400, `Target sale is invalid for row ${row.rowId}.`);
+    const legacyRecoveredSale = input.recoveryAttempt && updateMode !== "new"
+      ? await findSaleDocumentForWhatnotRecovery(config, {
+        scopeKey: input.scopeKey,
+        mutationId,
+        externalAccountId: row.externalAccountId,
+        externalOrderId: row.externalOrderId,
+        externalOrderItemId: row.externalOrderItemId,
+        allowExternalIdentityMatch: true
+      })
+      : null;
+    assertLegacyRecovery(legacyRecoveredSale, existingMapping, updateMode, lot, saleId);
+    const expectedSale = updateMode === "new"
+      ? null
+      : await getSaleDocument(config, input.scopeKey, lot.id, String(saleId));
+
+    return { saleId, updateMode, legacyRecoveredSale, expectedSale };
+  };
+
+  function targetDetails(row: WhatnotImportRowDocument, decision: ReviewDecisionInput, lot: LotSnapshot) {
+    const splitGroup = decision.selectedImportAction === "split_group";
+    return {
+      splitGroup,
+      targetKind: splitGroup ? "new" : (decision.targetKind ?? row.targetKind ?? "new"),
+      targetSaleId: normalizeId(decision.targetSaleId ?? row.targetSaleId),
+      targetSaleType: lot.lotType === "singles" ? "pack" as const : (decision.saleType ?? row.suggestedSaleType ?? "pack")
+    };
+  }
+
+  const buildOperation = async (operationRows: WhatnotImportRowDocument[]): Promise<WhatnotConfirmationRuntimeOperation> => {
     const row = operationRows[0]!;
     const decision = input.decisionsByRowId.get(row.rowId) ?? null;
     const rowIds = operationRows.map((candidate) => candidate.rowId).sort();
@@ -102,16 +183,13 @@ export async function buildWhatnotConfirmationPlan(
         externalSaleKeyHashes: [],
         rememberedMatchKeyHashes: []
       };
-      operations.push({ plan, rows: operationRows, decision, lot: null });
-      continue;
+      return { plan, rows: operationRows, decision, lot: null };
     }
 
     const lotId = parseLotIdNumber(decision.lotId ?? row.suggestedLotId);
     const lot = input.lots.find((candidate) => Number(candidate.id) === lotId) ?? null;
     if (!lot || !lotId) throw new HttpError(400, `Lot is required for row ${row.rowId}.`);
-    const splitGroup = decision.selectedImportAction === "split_group";
-    const targetKind = splitGroup ? "new" : (decision.targetKind ?? row.targetKind ?? "new");
-    const targetSaleId = normalizeId(decision.targetSaleId ?? row.targetSaleId);
+    const { splitGroup, targetKind, targetSaleId, targetSaleType } = targetDetails(row, decision, lot);
     const externalSaleKeyHashes = operationRows.map((candidate) => hashWhatnotExternalSaleKey(
       candidate.externalAccountId,
       candidate.externalOrderId,
@@ -120,81 +198,14 @@ export async function buildWhatnotConfirmationPlan(
     const rememberedMatchKeyHashes = [...new Set(operationRows.flatMap((candidate) =>
       buildWhatnotRememberedMatchKeys(candidate).map(hashWhatnotMatchKey)
     ))].sort();
-    const targetSaleType: WhatnotMappedSaleType = lot.lotType === "singles"
-      ? "pack"
-      : (decision.saleType ?? row.suggestedSaleType ?? "pack");
 
     if (storedPlan) {
-      operations.push({ plan: storedPlan, rows: operationRows, decision, lot });
-      continue;
+      return { plan: storedPlan, rows: operationRows, decision, lot };
     }
 
-    const existingMapping = operationRows.length === 1
-      ? await getWhatnotSaleImportMappingByExternalSaleKeyHash(config, input.scopeKey, externalSaleKeyHashes[0]!)
-      : null;
-    let saleId: number;
-    let updateMode: WhatnotConfirmationPlanOperationDocument["updateMode"] = "new";
-    if ((splitGroup && existingMapping) || (targetKind === "whatnot_mapping" && targetSaleId) || existingMapping) {
-      saleId = Math.max(1, Math.floor(Number(targetSaleId || existingMapping?.saleId) || 0));
-      updateMode = "mapped";
-    } else if (targetKind === "manual_candidate") {
-      saleId = Math.max(1, Math.floor(Number(targetSaleId) || 0));
-      updateMode = "manual";
-    } else {
-      const recoveredSale = input.recoveryAttempt
-        ? await findSaleDocumentForWhatnotRecovery(config, {
-          scopeKey: input.scopeKey,
-          mutationId,
-          externalAccountId: row.externalAccountId,
-          externalOrderId: row.externalOrderId,
-          externalOrderItemId: row.externalOrderItemId,
-          allowExternalIdentityMatch: true
-        })
-        : null;
-      if (recoveredSale) {
-        if (normalizeId(recoveredSale.lotId) !== normalizeId(lot.id)) {
-          throw new HttpError(409, "A recovered Whatnot sale belongs to a different lot.", "RECOVERY_CONFLICT");
-        }
-        saleId = Math.max(1, Math.floor(Number(recoveredSale.saleId) || 0));
-      } else {
-        saleId = await allocateImportedSaleId(config, input.scopeKey, lot.id, nextSaleIdByLotId);
-      }
-    }
-    if (!saleId) throw new HttpError(400, `Target sale is invalid for row ${row.rowId}.`);
-    const legacyRecoveredSale = input.recoveryAttempt && updateMode !== "new"
-      ? await findSaleDocumentForWhatnotRecovery(config, {
-        scopeKey: input.scopeKey,
-        mutationId,
-        externalAccountId: row.externalAccountId,
-        externalOrderId: row.externalOrderId,
-        externalOrderItemId: row.externalOrderItemId,
-        allowExternalIdentityMatch: true
-      })
-      : null;
-    if (
-      input.legacyAdoption
-      && updateMode !== "new"
-      && !legacyRecoveredSale
-      && existingMapping?.importBatchId !== input.batchId
-    ) {
-      throw new HttpError(
-        409,
-        "This legacy Whatnot update cannot prove whether its sale write completed.",
-        "RECOVERY_CONFLICT"
-      );
-    }
-    if (
-      legacyRecoveredSale
-      && (
-        normalizeId(legacyRecoveredSale.lotId) !== normalizeId(lot.id)
-        || normalizeId(legacyRecoveredSale.saleId) !== String(saleId)
-      )
-    ) {
-      throw new HttpError(409, "A recovered Whatnot update has a different planned identity.", "RECOVERY_CONFLICT");
-    }
-    const expectedSale = updateMode === "new"
-      ? null
-      : await getSaleDocument(config, input.scopeKey, lot.id, String(saleId));
+    const { saleId, updateMode, legacyRecoveredSale, expectedSale } = await resolveSaleTarget({
+      row, operationRows, lot, splitGroup, targetKind, targetSaleId, mutationId, externalSaleKeyHashes
+    });
 
     const plan: WhatnotConfirmationPlanOperationDocument = {
       operationKey,
@@ -213,7 +224,10 @@ export async function buildWhatnotConfirmationPlan(
       externalSaleKeyHashes,
       rememberedMatchKeyHashes
     };
-    operations.push({ plan, rows: operationRows, decision, lot });
+    return { plan, rows: operationRows, decision, lot };
+  };
+  for (const operationRows of buildLogicalRowGroups(input.rows, input.decisionsByRowId)) {
+    operations.push(await buildOperation(operationRows));
   }
 
   if (input.existingPlan && operations.length !== input.existingPlan.length) {

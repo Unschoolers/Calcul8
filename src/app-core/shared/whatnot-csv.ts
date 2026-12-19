@@ -135,6 +135,24 @@ function parseCsvRows(raw: string): string[][] {
     row = [];
   };
 
+  const consumeUnquotedCharacter = (current: string, index: number): number => {
+    switch (current) {
+      case ",":
+        finishCell();
+        break;
+      case "\r":
+        if (raw[index + 1] === "\n") index += 1;
+        finishRow();
+        break;
+      case "\n":
+        finishRow();
+        break;
+      default:
+        cell += current;
+    }
+    return index;
+  };
+
   for (let index = 0; index < raw.length; index += 1) {
     const current = raw[index];
     if (current === '"') {
@@ -150,20 +168,7 @@ function parseCsvRows(raw: string): string[][] {
       cell += current;
       continue;
     }
-    switch (current) {
-      case ",":
-        finishCell();
-        break;
-      case "\r":
-        if (raw[index + 1] === "\n") index += 1;
-        finishRow();
-        break;
-      case "\n":
-        finishRow();
-        break;
-      default:
-        cell += current;
-    }
+    index = consumeUnquotedCharacter(current, index);
   }
   if (cell.length > 0 || row.length > 0) finishRow();
   return rows;

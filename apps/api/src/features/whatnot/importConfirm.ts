@@ -44,6 +44,28 @@ function restoreConfirmationDecisions(
   }));
 }
 
+function validateConfirmationClaim(
+  claim: Awaited<ReturnType<typeof claimPendingWhatnotImportBatch>>
+): asserts claim is Extract<Awaited<ReturnType<typeof claimPendingWhatnotImportBatch>>, { status: "claimed" | "already_completed" }> {
+  if (claim.status === "not_found") {
+    throw new HttpError(404, "Whatnot review batch was not found.");
+  }
+  if (claim.status === "idempotency_mismatch") {
+    throw new HttpError(
+      409,
+      "Whatnot confirmation decisions changed after processing began. Restart review.",
+      "IDEMPOTENCY_MISMATCH"
+    );
+  }
+  if (claim.status !== "claimed" && claim.status !== "already_completed") {
+    throw new HttpError(
+      409,
+      "Whatnot review batch is already being confirmed. Refresh and try again.",
+      "OPERATION_IN_PROGRESS"
+    );
+  }
+}
+
 export async function confirmWhatnotImportBatchForActor(
   config: ApiConfig,
   actorUserId: string,
@@ -73,31 +95,14 @@ export async function confirmWhatnotImportBatchForActor(
       leaseExpiresAt: new Date(Date.parse(claimedAt) + WHATNOT_CONFIRMATION_LEASE_MS).toISOString()
     }
   );
-  if (claim.status === "not_found") {
-    throw new HttpError(404, "Whatnot review batch was not found.");
-  }
-  if (claim.status === "already_completed" && claim.batch) {
+  validateConfirmationClaim(claim);
+  if (claim.status === "already_completed") {
     return {
       importedCount: claim.batch.importedCount,
       updatedCount: claim.batch.updatedCount,
       skippedCount: claim.batch.skippedCount
     };
   }
-  if (claim.status === "idempotency_mismatch") {
-    throw new HttpError(
-      409,
-      "Whatnot confirmation decisions changed after processing began. Restart review.",
-      "IDEMPOTENCY_MISMATCH"
-    );
-  }
-  if (claim.status !== "claimed" || !claim.batch) {
-    throw new HttpError(
-      409,
-      "Whatnot review batch is already being confirmed. Refresh and try again.",
-      "OPERATION_IN_PROGRESS"
-    );
-  }
-
   let batch = claim.batch;
   const claimedAttemptId = batch.confirmationAttempt?.attemptId ?? attemptId;
   let writeStarted = false;

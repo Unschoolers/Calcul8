@@ -64,6 +64,27 @@ function resolveSourceSyncConfig(config: ApiConfig): {
   };
 }
 
+function buildImportedSnapshot(
+  sourceSnapshot: NonNullable<Awaited<ReturnType<typeof getEffectiveSyncSnapshotFromExternalSource>>>,
+  targetScopeKey: string,
+  nextVersion: number,
+  updatedAt: string
+) {
+  return {
+    id: syncSnapshotId(targetScopeKey),
+    userId: targetScopeKey,
+    lots: sourceSnapshot.lots,
+    salesByLot: sourceSnapshot.salesByLot,
+    systemPricingDefaults: sourceSnapshot.systemPricingDefaults ?? null,
+    wheelConfigs: Array.isArray(sourceSnapshot.wheelConfigs) ? sourceSnapshot.wheelConfigs : [],
+    activeWheelConfigId: typeof sourceSnapshot.activeWheelConfigId === "number"
+      ? sourceSnapshot.activeWheelConfigId
+      : null,
+    version: nextVersion,
+    updatedAt
+  };
+}
+
 export async function syncImportUser(
   request: HttpRequest,
   context: InvocationContext
@@ -104,19 +125,7 @@ export async function syncImportUser(
     const actorVersion = Number.isFinite(actorSnapshot?.version) ? Math.floor(actorSnapshot!.version) : 0;
     const nextVersion = Math.max(sourceVersion + 1, actorVersion + 1);
     const updatedAt = new Date().toISOString();
-    const importedSnapshot = {
-      id: syncSnapshotId(targetScopeKey),
-      userId: targetScopeKey,
-      lots: sourceSnapshot.lots,
-      salesByLot: sourceSnapshot.salesByLot,
-      systemPricingDefaults: sourceSnapshot.systemPricingDefaults ?? null,
-      wheelConfigs: Array.isArray(sourceSnapshot.wheelConfigs) ? sourceSnapshot.wheelConfigs : [],
-      activeWheelConfigId: typeof sourceSnapshot.activeWheelConfigId === "number"
-        ? sourceSnapshot.activeWheelConfigId
-        : null,
-      version: nextVersion,
-      updatedAt
-    };
+    const importedSnapshot = buildImportedSnapshot(sourceSnapshot, targetScopeKey, nextVersion, updatedAt);
 
     const writeResult = await upsertSyncSnapshotIncremental(config, {
       userId: targetScopeKey,

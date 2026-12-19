@@ -172,20 +172,30 @@ async function submitMutation(
     return "saved";
   } catch (error) {
     if (scopeKey(activeScope(app)) !== expectedScopeKey) return "error";
-    if (error instanceof SalesLiveApiError && error.status === 409) {
-      app.buyerProfileSaveStates[key] = "conflict";
-      deps.writeOutbox(scope, app.buyerProfilePendingMutations);
-      return "conflict";
-    }
-    if (error instanceof SalesLiveApiError && (error.status === 0 || error.status === 401)) {
-      app.buyerProfileSaveStates[key] = "pending";
-      deps.writeOutbox(scope, app.buyerProfilePendingMutations);
-      return "pending";
-    }
-    app.buyerProfileSaveStates[key] = "error";
-    deps.writeOutbox(scope, app.buyerProfilePendingMutations);
-    return "error";
+    return handleMutationError(app, scope, key, deps, error);
   }
+}
+
+function handleMutationError(
+  app: BuyerProfileStoreApp,
+  scope: AppStorageScope,
+  key: string,
+  deps: BuyerProfileStoreDependencies,
+  error: unknown
+): "conflict" | "pending" | "error" {
+  if (error instanceof SalesLiveApiError && error.status === 409) {
+    app.buyerProfileSaveStates[key] = "conflict";
+    deps.writeOutbox(scope, app.buyerProfilePendingMutations);
+    return "conflict";
+  }
+  if (error instanceof SalesLiveApiError && (error.status === 0 || error.status === 401)) {
+    app.buyerProfileSaveStates[key] = "pending";
+    deps.writeOutbox(scope, app.buyerProfilePendingMutations);
+    return "pending";
+  }
+  app.buyerProfileSaveStates[key] = "error";
+  deps.writeOutbox(scope, app.buyerProfilePendingMutations);
+  return "error";
 }
 
 export async function saveBuyerProfileForApp(

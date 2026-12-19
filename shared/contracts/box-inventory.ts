@@ -40,18 +40,22 @@ function calculateSaleConsumption(lot: SaleConsumptionLot, sale: SaleConsumption
     return { units, sealedBoxes: sale.quantity, openedPacks: 0, valid: true };
   }
   if (lot.lotType === "singles") {
-    let units = sale.quantity;
-    if (Array.isArray(sale.singlesItems) && sale.singlesItems.length > 0) {
-      units = 0;
-      for (const item of sale.singlesItems) {
-        if (!Number.isSafeInteger(item.quantity) || item.quantity < 0) return invalidConsumption("invalid_sale");
-        units += item.quantity;
-        if (!Number.isSafeInteger(units)) return invalidConsumption("invalid_sale");
-      }
-    }
-    return { units, sealedBoxes: 0, openedPacks: 0, valid: true };
+    return calculateSinglesConsumption(sale);
   }
   return { units: sale.packsCount, sealedBoxes: 0, openedPacks: sale.packsCount, valid: true };
+}
+
+function calculateSinglesConsumption(sale: SaleConsumptionInput): SaleConsumption {
+  let units = sale.quantity;
+  if (Array.isArray(sale.singlesItems) && sale.singlesItems.length > 0) {
+    units = 0;
+    for (const item of sale.singlesItems) {
+      if (!Number.isSafeInteger(item.quantity) || item.quantity < 0) return invalidConsumption("invalid_sale");
+      units += item.quantity;
+      if (!Number.isSafeInteger(units)) return invalidConsumption("invalid_sale");
+    }
+  }
+  return { units, sealedBoxes: 0, openedPacks: 0, valid: true };
 }
 
 function calculateSealedBoxInventory(lot: BoxLot, sales: readonly InventorySale[]): SealedBoxInventory {
@@ -93,13 +97,17 @@ function deriveBoxOpeningEvents(lot: BoxLot, sales: readonly (InventorySale & { 
       const boxesOpened = Math.ceil((needed - loose) / lot.packsPerBox);
       sealed -= boxesOpened;
       loose += boxesOpened * lot.packsPerBox;
-      events.push({ saleId: sale.id ?? null, boxesOpened,
-        openedAt: sale.createdAt || sale.date || null,
-        precision: sale.createdAt ? "instant" : sale.date ? "date" : "unknown" });
+      events.push(createBoxOpeningEvent(sale, boxesOpened));
     }
     loose -= needed;
     if (sealed < 0) return { valid: false, events: [], error: "oversold" };
   }
   return { valid: true, events };
 }
+function createBoxOpeningEvent(sale: { id?: number; date?: string; createdAt?: string }, boxesOpened: number): BoxOpeningEvent {
+  return { saleId: sale.id ?? null, boxesOpened,
+    openedAt: sale.createdAt || sale.date || null,
+    precision: sale.createdAt ? "instant" : sale.date ? "date" : "unknown" };
+}
+
 export { calculateSaleConsumption, calculateSealedBoxInventory, deriveBoxOpeningEvents };

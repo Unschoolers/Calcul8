@@ -111,18 +111,7 @@ export async function loadWorkspaceMembers(
       return false;
     }
 
-    if (!response.ok) {
-      try {
-        app.notify(await parseApiErrorMessage(
-          response,
-          translateAppMessage(app.preferredLanguage, "workspaceMembersLoadFailedNotice")
-        ), "error");
-      } catch (error) {
-        if (isApiRequestAborted(error)) return false;
-        throw error;
-      }
-      return false;
-    }
+    if (!response.ok) return await handleMembersError(app, response);
 
     let body: unknown = null;
     try {
@@ -187,4 +176,17 @@ export function formatRelativeLastSeen(lastSeenAt: string | undefined, preferred
 
   const elapsedDays = Math.round(elapsedHours / 24);
   return translateAppMessage(preferredLanguage, "workspacePresenceDaysAgo", { count: elapsedDays });
+}
+
+async function handleMembersError(app: WorkspaceMembershipContext, response: Response): Promise<false> {
+  try {
+    app.notify(await parseApiErrorMessage(
+      response,
+      translateAppMessage(app.preferredLanguage, "workspaceMembersLoadFailedNotice")
+    ), "error");
+  } catch (error) {
+    if (isApiRequestAborted(error)) return false;
+    throw error;
+  }
+  return false;
 }

@@ -233,6 +233,60 @@ export function resolveApiBaseUrl(): string {
   return "";
 }
 
+function prepareRequestHeaders(init: RequestInit): Headers {
+  const headers = new Headers(init.headers ?? {});
+  const csrfToken = getStoredCsrfToken();
+  if (isUnsafeMethod(init.method) && csrfToken && !headers.has("x-csrf-token")) {
+    headers.set("x-csrf-token", csrfToken);
+  }
+  return headers;
+}
+
+function recordResponseCsrfToken(response: Response): void {
+  const token = (response.headers.get("x-csrf-token") || "").trim();
+  if (token) setStoredCsrfToken(token);
+}
+
+function calculateRetryDelay(attempt: number, base: number, max: number, retryAfter: number | null = null): number {
+  const exponentialDelayMs = base * Math.pow(2, attempt - 1);
+  const jitterMs = Math.round(Math.random() * 200);
+  return Math.min(max, retryAfter ?? exponentialDelayMs + jitterMs);
+}
+
+function normalizeAttemptError(error: unknown, signal: AbortSignal | undefined, timedOut: boolean): unknown {
+  if (signal?.aborted || (isApiRequestAborted(error) && !timedOut)) throw createAbortError();
+  return timedOut ? new DOMException("The request timed out.", "TimeoutError") : error;
+}
+
+function createRequestAttempt(callerSignal: AbortSignal | undefined, timeoutMs: number) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const forwardAbort = (): void => controller.abort();
+  const removeRequestAbortListener = (): void => callerSignal?.removeEventListener("abort", forwardAbort);
+  callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+  return {
+    controller,
+    removeRequestAbortListener,
+    hasTimedOut: () => timedOut,
+    cleanup(keepCallerListener: boolean) {
+      globalThis.clearTimeout(timeoutId);
+      if (!keepCallerListener) removeRequestAbortListener();
+    }
+  };
+}
+
+function shouldStopRetryingResponse(response: Response, attempt: number, permittedAttempts: number): boolean {
+  return !isRetryableStatus(response.status) || attempt >= permittedAttempts;
+}
+
+function shouldStopRetryingFailure(failure: unknown, attempt: number, permittedAttempts: number): boolean {
+  return !isRetryableError(failure) || attempt >= permittedAttempts;
+}
+
 export async function fetchWithRetry(
   input: string,
   init: RequestInit,
@@ -254,78 +308,59 @@ export async function fetchWithRetry(
     throwIfRequestIsStale(isRequestCurrent);
     attempt += 1;
 
-    const requestHeaders = new Headers(init.headers ?? {});
-    const csrfToken = getStoredCsrfToken();
-    if (isUnsafeMethod(init.method) && csrfToken && !requestHeaders.has("x-csrf-token")) {
-      requestHeaders.set("x-csrf-token", csrfToken);
-    }
-    const controller = new AbortController();
-    let timedOut = false;
-    const timeoutId = globalThis.setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
-    const forwardAbort = (): void => controller.abort();
-    const removeRequestAbortListener = (): void => callerSignal?.removeEventListener("abort", forwardAbort);
+    const requestHeaders = prepareRequestHeaders(init);
+    const requestAttempt = createRequestAttempt(callerSignal, timeoutMs);
     let keepCallerListener = false;
-    callerSignal?.addEventListener("abort", forwardAbort, { once: true });
 
     try {
       const response = await fetch(input, {
         ...init,
         headers: requestHeaders,
         credentials: init.credentials ?? "include",
-        signal: controller.signal
+        signal: requestAttempt.controller.signal
       });
       throwIfAborted(callerSignal);
       if (isRequestCurrent && !isRequestCurrent()) {
         await response.body?.cancel().catch(() => undefined);
         throw createAbortError();
       }
-      if (timedOut) throw new DOMException("The request timed out.", "TimeoutError");
-      const responseCsrfToken = (response.headers.get("x-csrf-token") || "").trim();
-      if (responseCsrfToken) {
-        setStoredCsrfToken(responseCsrfToken);
-      }
+      if (requestAttempt.hasTimedOut()) throw new DOMException("The request timed out.", "TimeoutError");
+      recordResponseCsrfToken(response);
 
-      if (!isRetryableStatus(response.status) || attempt >= permittedAttempts) {
-        const linkedResponse = linkResponseBodyToCaller(response, callerSignal, controller, removeRequestAbortListener);
+      if (shouldStopRetryingResponse(response, attempt, permittedAttempts)) {
+        const linkedResponse = linkResponseBodyToCaller(response, callerSignal, requestAttempt.controller, requestAttempt.removeRequestAbortListener);
         keepCallerListener = linkedResponse.keepCallerListener;
         return linkedResponse.response;
       }
 
       const retryAfterMs = parseRetryAfterMs(response.headers);
-      const exponentialDelayMs = baseDelayMs * Math.pow(2, attempt - 1);
-      const jitterMs = Math.round(Math.random() * 200);
-      const delayMs = Math.min(maxRetryDelayMs, retryAfterMs ?? exponentialDelayMs + jitterMs);
+      const delayMs = calculateRetryDelay(attempt, baseDelayMs, maxRetryDelayMs, retryAfterMs);
       await response.body?.cancel().catch(() => undefined);
       await sleep(delayMs, callerSignal);
     } catch (error) {
-      if (callerSignal?.aborted || (isApiRequestAborted(error) && !timedOut)) throw createAbortError();
-      const failure = timedOut ? new DOMException("The request timed out.", "TimeoutError") : error;
-      if (!isRetryableError(failure) || attempt >= permittedAttempts) {
+      const failure = normalizeAttemptError(error, callerSignal, requestAttempt.hasTimedOut());
+      if (shouldStopRetryingFailure(failure, attempt, permittedAttempts)) {
         throw failure;
       }
-      const exponentialDelayMs = baseDelayMs * Math.pow(2, attempt - 1);
-      const jitterMs = Math.round(Math.random() * 200);
-      await sleep(Math.min(maxRetryDelayMs, exponentialDelayMs + jitterMs), callerSignal);
+      await sleep(calculateRetryDelay(attempt, baseDelayMs, maxRetryDelayMs), callerSignal);
     } finally {
-      globalThis.clearTimeout(timeoutId);
-      if (!keepCallerListener) removeRequestAbortListener();
+      requestAttempt.cleanup(keepCallerListener);
     }
   }
 }
+
+type AuthenticatedApiOptions = {
+  expireAuthOn401?: boolean;
+  retryUnsafeMethods?: boolean;
+  bootstrapAuthOn401?: (signal?: AbortSignal) => Promise<boolean>;
+  isRequestCurrent?: () => boolean;
+};
 
 export async function fetchAuthenticatedApiResponse(
   app: AuthEntitlementSessionContext,
   path: string,
   init: RequestInit,
-  options: {
-    expireAuthOn401?: boolean;
-    retryUnsafeMethods?: boolean;
-    bootstrapAuthOn401?: (signal?: AbortSignal) => Promise<boolean>;
-    isRequestCurrent?: () => boolean;
-  } = {}
+  options: AuthenticatedApiOptions = {}
 ): Promise<Response> {
   const baseUrl = resolveApiBaseUrl();
   if (!baseUrl) {
@@ -340,39 +375,38 @@ export async function fetchAuthenticatedApiResponse(
 
   const response = await fetchWithRetry(requestUrl, buildRequestInit(), options);
 
-  if (response.status === 401 && (options.expireAuthOn401 !== false || options.bootstrapAuthOn401)) {
-    throwIfRequestIsStale(options.isRequestCurrent);
-    let refreshed = await waitForCallerOrShared(refreshAuthSessionSingleFlight(baseUrl), init.signal ?? undefined);
-    throwIfRequestIsStale(options.isRequestCurrent);
-    if (!refreshed && options.bootstrapAuthOn401) {
-      throwIfRequestIsStale(options.isRequestCurrent);
-      refreshed = await waitForCallerOrShared(options.bootstrapAuthOn401(init.signal ?? undefined), init.signal ?? undefined);
-      throwIfRequestIsStale(options.isRequestCurrent);
-    }
-    if (refreshed) {
-      // A 401 is an explicit auth denial. Replay it once after recovery even
-      // for mutations; ambiguous failures still require an explicit policy.
-      await response.body?.cancel().catch(() => undefined);
-      throwIfRequestIsStale(options.isRequestCurrent);
-      const retryResponse = await fetchWithRetry(requestUrl, buildRequestInit(), options);
-      throwIfRequestIsStale(options.isRequestCurrent);
-      if (retryResponse.status !== 401) {
-        return retryResponse;
-      }
-      if (options.expireAuthOn401 !== false) {
-        throwIfRequestIsStale(options.isRequestCurrent);
-        handleExpiredAuth(app);
-      }
-      return retryResponse;
-    }
-
-    if (options.expireAuthOn401 !== false) {
-      throwIfRequestIsStale(options.isRequestCurrent);
-      handleExpiredAuth(app);
-    }
+  if (response.status !== 401 || (options.expireAuthOn401 === false && !options.bootstrapAuthOn401)) {
+    return response;
   }
 
-  return response;
+  throwIfRequestIsStale(options.isRequestCurrent);
+  const signal = init.signal ?? undefined;
+  let refreshed = await waitForCallerOrShared(refreshAuthSessionSingleFlight(baseUrl), signal);
+  throwIfRequestIsStale(options.isRequestCurrent);
+  if (!refreshed && options.bootstrapAuthOn401) {
+    throwIfRequestIsStale(options.isRequestCurrent);
+    refreshed = await waitForCallerOrShared(options.bootstrapAuthOn401(signal), signal);
+    throwIfRequestIsStale(options.isRequestCurrent);
+  }
+  if (!refreshed) {
+    expireAuthIfRequested(app, options);
+    return response;
+  }
+
+  // A 401 is an explicit auth denial. Replay once after recovery even for
+  // mutations; ambiguous failures still require an explicit policy.
+  await response.body?.cancel().catch(() => undefined);
+  throwIfRequestIsStale(options.isRequestCurrent);
+  const retryResponse = await fetchWithRetry(requestUrl, buildRequestInit(), options);
+  throwIfRequestIsStale(options.isRequestCurrent);
+  if (retryResponse.status === 401) expireAuthIfRequested(app, options);
+  return retryResponse;
+}
+
+function expireAuthIfRequested(app: AuthEntitlementSessionContext, options: AuthenticatedApiOptions): void {
+  if (options.expireAuthOn401 === false) return;
+  throwIfRequestIsStale(options.isRequestCurrent);
+  handleExpiredAuth(app);
 }
 
 function refreshAuthSessionSingleFlight(baseUrl: string): Promise<boolean> {

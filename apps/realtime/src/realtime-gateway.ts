@@ -80,14 +80,7 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions = {}): Rea
         const body = await readJsonBody(request, { maxBytes: maxJsonBodyBytes });
         const publishPayload = parsePublishRequestBody(body);
 
-        let delivered = 0;
-        for (const room of publishPayload.rooms) {
-          delivered += roomStore.broadcastToRoom({
-            room,
-            eventType: publishPayload.eventType,
-            data: publishPayload.data
-          });
-        }
+        const delivered = broadcastPublish(publishPayload);
 
         writeJson(response, 200, {
           ok: true,
@@ -116,20 +109,26 @@ export function createRealtimeGateway(options: RealtimeGatewayOptions = {}): Rea
 
       writeJson(response, 404, { error: "Not found." });
     } catch (error) {
-      if (error instanceof JsonBodyError) {
-        writeJson(response, error.statusCode, { error: error.message });
-        return;
-      }
-
-      if (error instanceof PayloadValidationError) {
-        writeJson(response, error.statusCode, { error: error.message });
-        return;
-      }
-
-      const message = error instanceof Error ? error.message : "Unexpected error.";
-      writeJson(response, 500, { error: message });
+      writeRequestError(response, error);
     }
   });
+
+  function writeRequestError(response: Parameters<typeof writeJson>[0], error: unknown): void {
+    if (error instanceof JsonBodyError || error instanceof PayloadValidationError) {
+      writeJson(response, error.statusCode, { error: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : "Unexpected error.";
+    writeJson(response, 500, { error: message });
+  }
+
+  function broadcastPublish(payload: ReturnType<typeof parsePublishRequestBody>): number {
+    let delivered = 0;
+    for (const room of payload.rooms) {
+      delivered += roomStore.broadcastToRoom({ room, eventType: payload.eventType, data: payload.data });
+    }
+    return delivered;
+  }
 
   const websocketServer = new WebSocketServer({
     noServer: true,

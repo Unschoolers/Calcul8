@@ -81,36 +81,44 @@ export function validateWhatnotReviewRowsForImport(
   app: Pick<WhatnotReviewContext, "whatnotReviewRows" | "notify">
 ): boolean {
   for (const row of app.whatnotReviewRows) {
-    const selectedImportAction = resolveWhatnotSelectedImportAction(row);
-    const shouldSkip = row.skipImport || selectedImportAction === "skip";
-    if (shouldSkip) continue;
-
-    if (!hasStableWhatnotReviewIdentity(row)) {
-      app.notify(`Whatnot row ${getWhatnotReviewRowLabel(row)} is missing a stable import id. Skip it or upload the weekly Whatnot order report.`, "warning");
-      return false;
-    }
-    if (!row.selectedLotId) {
-      app.notify(`Choose a lot for ${reviewSaleLabel(row)}.`, "warning");
-      return false;
-    }
-    const selectedSaleType = row.selectedSaleType ?? row.suggestedSaleType;
-    if (!selectedSaleType) {
-      app.notify(`Choose a sale type for ${reviewSaleLabel(row)}.`, "warning");
-      return false;
-    }
-    if (selectedSaleType === "rtyh" && (!row.selectedPacksCount || row.selectedPacksCount <= 0)) {
-      app.notify(`Enter sold items for RTYH row ${reviewSaleLabel(row)}.`, "warning");
-      return false;
-    }
-    if (selectedImportAction === "update_existing") {
-      const targetSaleId = reviewTargetSaleId(row);
-      if (!targetSaleId) {
-        app.notify(`Choose a matching sale to update for ${reviewSaleLabel(row)}.`, "warning");
-        return false;
-      }
-    }
+    if (!validateWhatnotReviewRow(app, row)) return false;
   }
 
+  return true;
+}
+
+function validateWhatnotReviewRow(
+  app: Pick<WhatnotReviewContext, "notify">,
+  row: WhatnotImportReviewRow
+): boolean {
+  const selectedImportAction = resolveWhatnotSelectedImportAction(row);
+  const shouldSkip = row.skipImport || selectedImportAction === "skip";
+  if (shouldSkip) return true;
+
+  if (!hasStableWhatnotReviewIdentity(row)) {
+    app.notify(`Whatnot row ${getWhatnotReviewRowLabel(row)} is missing a stable import id. Skip it or upload the weekly Whatnot order report.`, "warning");
+    return false;
+  }
+  if (!row.selectedLotId) {
+    app.notify(`Choose a lot for ${reviewSaleLabel(row)}.`, "warning");
+    return false;
+  }
+  const selectedSaleType = row.selectedSaleType ?? row.suggestedSaleType;
+  if (!selectedSaleType) {
+    app.notify(`Choose a sale type for ${reviewSaleLabel(row)}.`, "warning");
+    return false;
+  }
+  if (selectedSaleType === "rtyh" && (!row.selectedPacksCount || row.selectedPacksCount <= 0)) {
+    app.notify(`Enter sold items for RTYH row ${reviewSaleLabel(row)}.`, "warning");
+    return false;
+  }
+  if (selectedImportAction === "update_existing") {
+    const targetSaleId = reviewTargetSaleId(row);
+    if (!targetSaleId) {
+      app.notify(`Choose a matching sale to update for ${reviewSaleLabel(row)}.`, "warning");
+      return false;
+    }
+  }
   return true;
 }
 
@@ -130,42 +138,46 @@ export function buildWhatnotReviewDecisionSummary(rows: WhatnotImportReviewRow[]
   };
 
   for (const row of rows) {
-    summary.totalCount += 1;
-    const selectedImportAction = resolveWhatnotSelectedImportAction(row);
-    const shouldSkip = row.skipImport || selectedImportAction === "skip";
-    const hasStableIdentity = hasStableWhatnotReviewIdentity(row);
-    const isBlocked = !hasStableIdentity && !shouldSkip;
-
-    if (!hasStableIdentity) {
-      summary.missingIdentityCount += 1;
-    }
-    if (isBlocked) {
-      summary.blockedCount += 1;
-    }
-    if (row.action === "skip" && hasMappedWhatnotSale(row)) {
-      summary.alreadyImportedCount += 1;
-    }
-    if (row.action === "update" && hasMappedWhatnotSale(row)) {
-      summary.changedCount += 1;
-    }
-
-    if (shouldSkip) {
-      summary.skipCount += 1;
-    } else if (!isBlocked && selectedImportAction === "split_group") {
-      summary.splitCount += 1;
-    } else if (!isBlocked && selectedImportAction === "update_existing") {
-      summary.updateCount += 1;
-    } else if (!isBlocked) {
-      summary.createCount += 1;
-    }
-
-    if (row.requiresManualReview && !shouldSkip && !isBlocked && selectedImportAction !== "split_group") {
-      summary.manualReviewCount += 1;
-    }
+    addReviewRowToSummary(summary, row);
   }
 
   summary.readyCount = summary.createCount + summary.splitCount + summary.updateCount;
   return summary;
+}
+
+function addReviewRowToSummary(summary: WhatnotReviewDecisionSummary, row: WhatnotImportReviewRow): void {
+  summary.totalCount += 1;
+  const selectedImportAction = resolveWhatnotSelectedImportAction(row);
+  const shouldSkip = row.skipImport || selectedImportAction === "skip";
+  const hasStableIdentity = hasStableWhatnotReviewIdentity(row);
+  const isBlocked = !hasStableIdentity && !shouldSkip;
+
+  if (!hasStableIdentity) {
+    summary.missingIdentityCount += 1;
+  }
+  if (isBlocked) {
+    summary.blockedCount += 1;
+  }
+  if (row.action === "skip" && hasMappedWhatnotSale(row)) {
+    summary.alreadyImportedCount += 1;
+  }
+  if (row.action === "update" && hasMappedWhatnotSale(row)) {
+    summary.changedCount += 1;
+  }
+
+  if (shouldSkip) {
+    summary.skipCount += 1;
+  } else if (!isBlocked && selectedImportAction === "split_group") {
+    summary.splitCount += 1;
+  } else if (!isBlocked && selectedImportAction === "update_existing") {
+    summary.updateCount += 1;
+  } else if (!isBlocked) {
+    summary.createCount += 1;
+  }
+
+  if (row.requiresManualReview && !shouldSkip && !isBlocked && selectedImportAction !== "split_group") {
+    summary.manualReviewCount += 1;
+  }
 }
 
 export function buildWhatnotReviewDecisions(rows: WhatnotImportReviewRow[]): WhatnotReviewDecision[] {

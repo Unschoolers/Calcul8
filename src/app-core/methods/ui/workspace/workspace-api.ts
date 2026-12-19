@@ -54,24 +54,8 @@ export async function fetchWorkspaceJson(
     return { ok: false, handled: true };
   }
 
-  if (response.status === 401) {
-    if (init.signal?.aborted) return { ok: false, handled: true };
-    if (bootstrapUnavailable) return { ok: false, handled: true };
-    handleExpiredAuth(app);
-    app.notify(translateAppMessage(app.preferredLanguage, "workspaceSignInExpiredNotice"), "warning");
-    return { ok: false, handled: true };
-  }
-
   if (!response.ok) {
-    let message: string;
-    try {
-      message = await parseWorkspaceApiError(response, fallbackMessage, options.errorMessagesByCode);
-    } catch (error) {
-      if (isApiRequestAborted(error)) return { ok: false, handled: true };
-      throw error;
-    }
-    app.notify(message, "error");
-    return { ok: false, handled: true };
+    return await handleWorkspaceErrorResponse(app, response, init, { fallbackMessage, errorMessagesByCode: options.errorMessagesByCode, bootstrapUnavailable });
   }
 
   try {
@@ -80,6 +64,30 @@ export async function fetchWorkspaceJson(
     if (isApiRequestAborted(error)) return { ok: false, handled: true };
     throw error;
   }
+}
+
+async function handleWorkspaceErrorResponse(
+  app: WorkspaceApiContext,
+  response: Response,
+  init: RequestInit,
+  options: { fallbackMessage: string; errorMessagesByCode?: Readonly<Record<string, string>>; bootstrapUnavailable: boolean }
+): Promise<{ ok: false; handled: true }> {
+  if (response.status === 401) {
+    if (init.signal?.aborted || options.bootstrapUnavailable) return { ok: false, handled: true };
+    handleExpiredAuth(app);
+    app.notify(translateAppMessage(app.preferredLanguage, "workspaceSignInExpiredNotice"), "warning");
+    return { ok: false, handled: true };
+  }
+
+  let message: string;
+  try {
+    message = await parseWorkspaceApiError(response, options.fallbackMessage, options.errorMessagesByCode);
+  } catch (error) {
+    if (isApiRequestAborted(error)) return { ok: false, handled: true };
+    throw error;
+  }
+  app.notify(message, "error");
+  return { ok: false, handled: true };
 }
 
 async function parseWorkspaceJsonResponse(response: Response): Promise<{ ok: true; response: Response; body: unknown }> {

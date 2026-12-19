@@ -4,7 +4,7 @@ import type {
     SinglesSaleLine,
     WheelConfig
 } from "../../types/app.ts";
-import type { SalesMethodImplementation } from "../context/commerce.ts";
+import type { SalesMethodContext, SalesMethodImplementation } from "../context/commerce.ts";
 import type { PersistenceOutcome } from "../shared/persistence-outcomes.ts";
 import { getScopedWheelConfigsStorageKey } from "../storageKeys.ts";
 import { captureWorkspaceScopeGuard, getActiveStorageScope } from "../workspace-scope.ts";
@@ -54,23 +54,49 @@ import {
   markStorageWriteFailure
 } from "../storage-health.ts";
 
+function salesConflictMessageKey(outcome: Extract<PersistenceOutcome, { kind: "conflict" }>, action: "save" | "delete"): string {
+  if (action === "save") {
+    if (outcome.cacheFailure !== undefined) return "salesNoticeSaveConflictCacheFailed";
+    return outcome.latestState === "loaded" ? "salesNoticeSaveConflictLoaded" : "salesNoticeSaveConflictLoadFailed";
+  }
+  if (outcome.cacheFailure !== undefined) return "salesNoticeDeleteConflictCacheFailed";
+  return outcome.latestState === "loaded" ? "salesNoticeDeleteConflictLoaded" : "salesNoticeDeleteConflictLoadFailed";
+}
+
+async function saveWheelSaleAuthoritatively(context: SalesMethodContext, lotId: number, sale: Sale, isCurrentScope: () => boolean): Promise<boolean> {
+  let savedSale: Sale;
+  try {
+    savedSale = await saveAuthoritativeSale(context, lotId, sale, 0);
+  } catch (error) {
+    if (!isCurrentScope()) return false;
+    // A previous write may have succeeded while its response was lost.
+    const latest = await fetchAuthoritativeSales(context, lotId).catch(() => null);
+    if (!isCurrentScope()) return false;
+    const existing = latest?.find(entry => entry.id === sale.id && entry.mutationId === `wheel-sale:${sale.id}`);
+    if (!existing) throw error;
+    savedSale = existing;
+  }
+  if (!isCurrentScope()) return false;
+  const sales = upsertById(
+    context.currentLotId === lotId ? context.sales : context.loadSalesForLotId(lotId), savedSale
+  );
+  replaceRootLotSales(context, lotId, sales);
+  try {
+    cacheAuthoritativeSales(context, lotId, sales);
+  } catch {
+    // The authoritative write succeeded; a cache failure must not cause another sale.
+    context.notify(translateAppMessage(context.preferredLanguage, "salesNoticeWheelCloudCacheFailed"), "warning");
+  }
+  return true;
+}
+
 function notifySalesPersistenceOutcome(
   context: { preferredLanguage?: string; notify(message: string, color?: string): void },
   outcome: PersistenceOutcome,
   action: "save" | "delete"
 ): void {
   if (outcome.kind === "conflict") {
-    const key = action === "save"
-      ? outcome.cacheFailure !== undefined
-        ? "salesNoticeSaveConflictCacheFailed"
-        : outcome.latestState === "loaded"
-          ? "salesNoticeSaveConflictLoaded"
-          : "salesNoticeSaveConflictLoadFailed"
-      : outcome.cacheFailure !== undefined
-        ? "salesNoticeDeleteConflictCacheFailed"
-        : outcome.latestState === "loaded"
-          ? "salesNoticeDeleteConflictLoaded"
-          : "salesNoticeDeleteConflictLoadFailed";
+    const key = salesConflictMessageKey(outcome, action);
     context.notify(translateAppMessage(context.preferredLanguage, key), "warning");
     return;
   }
@@ -267,29 +293,7 @@ export const salesMethods = {
     const isCurrentScope = captureWorkspaceScopeGuard(this);
     try {
       if (canUseAuthoritativeSalesLiveApi()) {
-        let savedSale: Sale;
-        try {
-          savedSale = await saveAuthoritativeSale(this, lotId, sale, 0);
-        } catch (error) {
-          if (!isCurrentScope()) return false;
-          // A previous write may have succeeded while its response was lost.
-          const latest = await fetchAuthoritativeSales(this, lotId).catch(() => null);
-          if (!isCurrentScope()) return false;
-          const existing = latest?.find(entry => entry.id === sale.id && entry.mutationId === `wheel-sale:${sale.id}`);
-          if (!existing) throw error;
-          savedSale = existing;
-        }
-        if (!isCurrentScope()) return false;
-        const sales = upsertById(
-          this.currentLotId === lotId ? this.sales : this.loadSalesForLotId(lotId), savedSale
-        );
-        replaceRootLotSales(this, lotId, sales);
-        try {
-          cacheAuthoritativeSales(this, lotId, sales);
-        } catch {
-          // The authoritative write succeeded; a cache failure must not cause another sale.
-          this.notify(translateAppMessage(this.preferredLanguage, "salesNoticeWheelCloudCacheFailed"), "warning");
-        }
+        if (!await saveWheelSaleAuthoritatively(this, lotId, sale, isCurrentScope)) return false;
       } else {
         const sales = upsertById(
           this.currentLotId === lotId ? this.sales : this.loadSalesForLotId(lotId), sale

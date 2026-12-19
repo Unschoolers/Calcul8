@@ -137,6 +137,16 @@ function shouldTouchSession(session: SessionDocument, nowMs: number, config: Api
   return nowMs - lastSeenAtMs >= minElapsedMs;
 }
 
+async function deleteInvalidSession(request: HttpRequest, config: ApiConfig, sessionId: string): Promise<void> {
+  const deleteSessionFn = getCosmosFn<DeleteSessionFn>("deleteSession");
+  try {
+    if (deleteSessionFn) await deleteSessionFn(config, sessionId);
+  } catch (error) {
+    reportRecoverableError("auth.session.delete-invalid", error);
+  }
+  clearSessionCookieOnResponse(request, config);
+}
+
 export async function resolveUserIdFromSession(request: HttpRequest, config: ApiConfig): Promise<string | null> {
   const sessionId = parseSessionIdFromCookie(request, config);
   const getSessionFn = getCosmosFn<GetSessionFn>("getSession");
@@ -158,29 +168,13 @@ export async function resolveUserIdFromSession(request: HttpRequest, config: Api
 
   const nowMs = Date.now();
   if (isSessionExpired(session, nowMs)) {
-    const deleteSessionFn = getCosmosFn<DeleteSessionFn>("deleteSession");
-    try {
-      if (deleteSessionFn) {
-        await deleteSessionFn(config, sessionId);
-      }
-    } catch (error) {
-      reportRecoverableError("auth.session.delete-invalid", error);
-    }
-    clearSessionCookieOnResponse(request, config);
+    await deleteInvalidSession(request, config, sessionId);
     return null;
   }
 
   const userId = sanitizeUserId(session.userId || "");
   if (!userId) {
-    const deleteSessionFn = getCosmosFn<DeleteSessionFn>("deleteSession");
-    try {
-      if (deleteSessionFn) {
-        await deleteSessionFn(config, sessionId);
-      }
-    } catch (error) {
-      reportRecoverableError("auth.session.delete-invalid", error);
-    }
-    clearSessionCookieOnResponse(request, config);
+    await deleteInvalidSession(request, config, sessionId);
     return null;
   }
 
@@ -288,6 +282,94 @@ export async function clearSessionCookie(request: HttpRequest, config: ApiConfig
   clearRefreshCookieOnResponse(request, config);
 }
 
+async function revokeRefreshCookieFamily(
+  config: ApiConfig,
+  refreshCookie: NonNullable<ReturnType<typeof parseRefreshTokenFromCookie>>,
+  verifiedUserId?: string | null
+): Promise<boolean> {
+  const getRefreshSessionFn = getCosmosFn<GetRefreshSessionFn>("getRefreshSession");
+  const revokeFamilyFn = getCosmosFn<RevokeRefreshSessionFamilyFn>("revokeRefreshSessionFamily");
+  if (!getRefreshSessionFn || !revokeFamilyFn) throw new Error("Refresh session revocation is not configured.");
+  const current = await getRefreshSessionFn(config, refreshCookie.refreshSessionId);
+  if (!current) return false;
+  const hash = hashRefreshTokenSecret(refreshCookie.secret);
+  const revoked = await revokeFamilyFn(config, {
+    refreshSessionId: current.id,
+    expectedTokenHashes: [hash],
+    ...(verifiedUserId ? { userId: sanitizeUserId(verifiedUserId) } : {})
+  });
+  if (!revoked) return false;
+  await deleteFamilySessionsAndClear(config, revoked,
+    getCosmosFn<DeleteSessionFn>("deleteSession"),
+    getCosmosFn<ClearRefreshSessionAssociationsFn>("clearRefreshSessionAssociations"),
+    getCosmosFn<ListSessionsForRefreshFamilyFn>("listSessionsForRefreshFamily"));
+  return true;
+}
+
+type AccessFamilyResolutionContext = {
+  config: ApiConfig;
+  sessionId: string;
+  verifiedUserId: string;
+  accessSession: SessionDocument;
+  findRefreshForSessionFn: FindRefreshSessionForSessionFn | null;
+  linkSessionFn: LinkSessionToRefreshFamilyFn | null;
+  getSessionFn: GetSessionFn;
+  deleteSessionIfUnchangedFn: DeleteSessionIfUnchangedFn;
+};
+
+async function resolveAccessSessionFamily(context: AccessFamilyResolutionContext): Promise<
+  { result: "family"; familyId: string } | { result: "mismatch" | "deleted" }
+> {
+  const { accessSession, findRefreshForSessionFn, linkSessionFn } = context;
+  let familyId = String(accessSession.refreshFamilyId || "").trim();
+  if (!familyId && (!findRefreshForSessionFn || !linkSessionFn)) {
+    throw new Error("Refresh family lookup is not configured.");
+  }
+  for (let attempt = 0; attempt < 3 && !familyId; attempt += 1) {
+    const legacyFamilyId = await linkLegacyFamily(context);
+    if (legacyFamilyId !== null) {
+      familyId = legacyFamilyId;
+      break;
+    }
+
+    const observed = await resolveObservedAccessSession(context);
+    if (observed.result === "retry") continue;
+    if (observed.result !== "family") return { result: observed.result };
+    familyId = observed.familyId;
+  }
+  if (!familyId) {
+    throw new Error("Session changed repeatedly while resolving its refresh family.");
+  }
+  return { result: "family", familyId };
+}
+
+async function resolveObservedAccessSession(context: AccessFamilyResolutionContext): Promise<
+  { result: "family"; familyId: string } | { result: "mismatch" | "deleted" | "retry" }
+> {
+  const { config, sessionId, verifiedUserId, getSessionFn, deleteSessionIfUnchangedFn } = context;
+  // A refresh may backfill this row; only delete the observed ETag.
+  const reread = await getSessionFn(config, sessionId);
+  if (!reread) return { result: "retry" };
+  if (sanitizeUserId(reread.userId || "") !== sanitizeUserId(verifiedUserId)) return { result: "mismatch" };
+  const familyId = String(reread.refreshFamilyId || "").trim();
+  if (familyId) return { result: "family", familyId };
+  const etag = String((reread as SessionDocument & { _etag?: unknown })._etag ?? "").trim();
+  if (!etag) throw new Error("Access session is missing an ETag.");
+  const deleteResult = await deleteSessionIfUnchangedFn(config, { sessionId, etag });
+  return { result: deleteResult === "deleted" ? "deleted" : "retry" };
+}
+
+async function linkLegacyFamily(context: AccessFamilyResolutionContext): Promise<string | null> {
+  const { config, sessionId, verifiedUserId, findRefreshForSessionFn, linkSessionFn } = context;
+  const legacyFamily = await findRefreshForSessionFn!(config, sessionId);
+  if (!legacyFamily) return null;
+  if (sanitizeUserId(legacyFamily.userId || "") !== sanitizeUserId(verifiedUserId)) {
+    throw new Error("Legacy refresh family belongs to another user.");
+  }
+  await linkSessionFn!(config, { sessionId, refreshFamilyId: legacyFamily.id, userId: sanitizeUserId(verifiedUserId) });
+  return legacyFamily.id;
+}
+
 export async function revokeSessionFromRequest(
   request: HttpRequest,
   config: ApiConfig,
@@ -295,7 +377,7 @@ export async function revokeSessionFromRequest(
 ): Promise<boolean> {
   const sessionId = parseSessionIdFromCookie(request, config);
   const refreshCookie = parseRefreshTokenFromCookie(request, config);
-  const getRefreshSessionFn = getCosmosFn<GetRefreshSessionFn>("getRefreshSession");
+
   const getSessionFn = getCosmosFn<GetSessionFn>("getSession");
   const linkSessionFn = getCosmosFn<LinkSessionToRefreshFamilyFn>("linkSessionToRefreshFamily");
   const findRefreshForSessionFn = getCosmosFn<FindRefreshSessionForSessionFn>("findRefreshSessionForSession");
@@ -309,24 +391,9 @@ export async function revokeSessionFromRequest(
     clearRefreshCookieOnResponse(request, config);
   };
 
-  if (refreshCookie && (!getRefreshSessionFn || !revokeFamilyFn)) {
-    throw new Error("Refresh session revocation is not configured.");
-  }
-  if (refreshCookie && getRefreshSessionFn && revokeFamilyFn) {
-    const current = await getRefreshSessionFn(config, refreshCookie.refreshSessionId);
-    if (current) {
-      const hash = hashRefreshTokenSecret(refreshCookie.secret);
-      const revoked = await revokeFamilyFn(config, {
-        refreshSessionId: current.id,
-        expectedTokenHashes: [hash],
-        ...(verifiedUserId ? { userId: sanitizeUserId(verifiedUserId) } : {})
-      });
-      if (revoked) {
-        await deleteFamilySessionsAndClear(config, revoked, deleteSessionFn, clearAssociationsFn, listFamilySessionsFn);
-        clearClientCookies();
-        return true;
-      }
-    }
+  if (refreshCookie && await revokeRefreshCookieFamily(config, refreshCookie, verifiedUserId)) {
+    clearClientCookies();
+    return true;
   }
 
   if (!sessionId || !verifiedUserId) {
@@ -341,42 +408,15 @@ export async function revokeSessionFromRequest(
     clearClientCookies();
     return false;
   }
-  let familyId = String(accessSession.refreshFamilyId || "").trim();
-  if (!familyId && (!findRefreshForSessionFn || !linkSessionFn)) {
-    throw new Error("Refresh family lookup is not configured.");
+  const familyResolution = await resolveAccessSessionFamily({
+    config, sessionId, verifiedUserId, accessSession, findRefreshForSessionFn, linkSessionFn,
+    getSessionFn, deleteSessionIfUnchangedFn
+  });
+  if (familyResolution.result !== "family") {
+    clearClientCookies();
+    return familyResolution.result === "deleted";
   }
-  for (let attempt = 0; attempt < 3 && !familyId; attempt += 1) {
-    const legacyFamily = await findRefreshForSessionFn!(config, sessionId);
-    if (legacyFamily) {
-      if (sanitizeUserId(legacyFamily.userId || "") !== sanitizeUserId(verifiedUserId)) {
-        throw new Error("Legacy refresh family belongs to another user.");
-      }
-      await linkSessionFn!(config, { sessionId, refreshFamilyId: legacyFamily.id, userId: sanitizeUserId(verifiedUserId) });
-      familyId = legacyFamily.id;
-      break;
-    }
-
-    // A refresh may backfill this row immediately after the query. Delete
-    // only this observed ETag; a concurrent backfill turns this into a retry.
-    const reread = await getSessionFn(config, sessionId);
-    if (!reread) continue;
-    if (sanitizeUserId(reread.userId || "") !== sanitizeUserId(verifiedUserId)) {
-      clearClientCookies();
-      return false;
-    }
-    familyId = String(reread.refreshFamilyId || "").trim();
-    if (familyId) break;
-    const etag = String((reread as SessionDocument & { _etag?: unknown })._etag ?? "").trim();
-    if (!etag) throw new Error("Access session is missing an ETag.");
-    const deleteResult = await deleteSessionIfUnchangedFn!(config, { sessionId, etag });
-    if (deleteResult === "deleted") {
-      clearClientCookies();
-      return true;
-    }
-  }
-  if (!familyId) {
-    throw new Error("Session changed repeatedly while resolving its refresh family.");
-  }
+  const familyId = familyResolution.familyId;
   const revokedFamily = await revokeFamilyFn(config, { refreshSessionId: familyId, userId: sanitizeUserId(verifiedUserId) });
   if (!revokedFamily) throw new Error("Failed to revoke server session.");
   await deleteFamilySessionsAndClear(config, revokedFamily, deleteSessionFn, clearAssociationsFn, listFamilySessionsFn);
@@ -411,6 +451,29 @@ async function deleteFamilySessionsAndClear(
   await clearAssociationsFn(config, family.id);
 }
 
+async function linkPreviousAccessSession(
+  config: ApiConfig,
+  refreshSession: RefreshSessionDocument,
+  refreshSessionId: string,
+  userId: string
+): Promise<void> {
+  const oldSessionId = String(refreshSession.sessionId || "").trim();
+  if (oldSessionId) {
+    const getSessionFn = getCosmosFn<GetSessionFn>("getSession");
+    if (!getSessionFn) throw new Error("Refresh family access-session lookup is not configured.");
+    const oldAccessSession = await getSessionFn(config, oldSessionId);
+    if (oldAccessSession) {
+      const linkSessionFn = getCosmosFn<LinkSessionToRefreshFamilyFn>("linkSessionToRefreshFamily");
+      if (!linkSessionFn) throw new Error("Refresh family linking is not configured.");
+      await linkSessionFn(config, {
+        sessionId: oldSessionId,
+        refreshFamilyId: refreshSessionId,
+        userId
+      });
+    }
+  }
+}
+
 export async function refreshSessionFromRequest(request: HttpRequest, config: ApiConfig): Promise<string> {
   const refreshCookie = parseRefreshTokenFromCookie(request, config);
   const getRefreshSessionFn = getCosmosFn<GetRefreshSessionFn>("getRefreshSession");
@@ -439,21 +502,7 @@ export async function refreshSessionFromRequest(request: HttpRequest, config: Ap
   }
 
   const userId = sanitizeUserId(refreshSession.userId);
-  const oldSessionId = String(refreshSession.sessionId || "").trim();
-  if (oldSessionId) {
-    const getSessionFn = getCosmosFn<GetSessionFn>("getSession");
-    if (!getSessionFn) throw new Error("Refresh family access-session lookup is not configured.");
-    const oldAccessSession = await getSessionFn(config, oldSessionId);
-    if (oldAccessSession) {
-      const linkSessionFn = getCosmosFn<LinkSessionToRefreshFamilyFn>("linkSessionToRefreshFamily");
-      if (!linkSessionFn) throw new Error("Refresh family linking is not configured.");
-      await linkSessionFn(config, {
-        sessionId: oldSessionId,
-        refreshFamilyId: refreshCookie.refreshSessionId,
-        userId
-      });
-    }
-  }
+  await linkPreviousAccessSession(config, refreshSession, refreshCookie.refreshSessionId, userId);
   const sessionId = await tryIssueSessionCookie(request, config, userId, {
     issueRefreshCookie: false,
     deferResponseAuth: true,

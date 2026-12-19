@@ -1,5 +1,5 @@
 import type { WhatnotCsvPreparedRowInput } from "../../../../types/app.ts";
-import type { WhatnotMethodImplementation } from "../../../context/whatnot.ts";
+import type { WhatnotMethodContext, WhatnotMethodImplementation } from "../../../context/whatnot.ts";
 import { translateAppMessage } from "../../../i18n/index.ts";
 import { normalizeWhatnotReviewRows } from "../../../shared/whatnot-csv.ts";
 import { buildWhatnotReviewDecisions, validateWhatnotReviewRowsForImport } from "./whatnot-review-decisions.ts";
@@ -30,6 +30,37 @@ function decodeFrozenDecisions(payload: string, fallback: FrozenDecision[]): Fro
 
 function importCount(value: unknown): number {
   return Math.max(0, Math.floor(Number(value) || 0));
+}
+
+function importResponseBody(body: unknown): Record<string, unknown> {
+  return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+}
+
+function findAwaitingLotIds(app: WhatnotMethodContext, lotIds: number[]): number[] {
+  return lotIds.filter((lotId) => {
+    const lot = (app.lots || []).find((entry) => entry.id === lotId);
+    return lot && isLotAwaitingReceipt(lot);
+  });
+}
+
+function preorderImportKey(app: WhatnotMethodContext, awaitingLotIds: number[]): string {
+  const sourceKey = JSON.stringify(awaitingLotIds
+    .map((lotId) => {
+      const lot = (app.lots || []).find((entry) => entry.id === lotId);
+      return [lotId, lot?.expectedReceiptDate ?? ""];
+    })
+    .sort((a, b) => Number(a[0]) - Number(b[0])));
+  const scope = resolveWorkspaceScopeContext(app);
+  return JSON.stringify([scope.scopeKey, app.googleAuthEpoch, app.whatnotReviewBatchId, sourceKey]);
+}
+
+function getConfirmedPreorderImports(app: object): Set<string> {
+  let keys = confirmedPreorderImports.get(app);
+  if (!keys) {
+    keys = new Set();
+    confirmedPreorderImports.set(app, keys);
+  }
+  return keys;
 }
 
 export const uiWhatnotMethods = {
@@ -307,31 +338,12 @@ export const uiWhatnotMethods = {
 
     this.isConfirmingWhatnotImport = true;
     try {
-      const awaitingLotIds = affectedLotIds.filter((lotId) => {
-        const lot = (this.lots || []).find((entry) => entry.id === lotId);
-        return lot && isLotAwaitingReceipt(lot);
-      });
+      const awaitingLotIds = findAwaitingLotIds(this, affectedLotIds);
       const scopeGuard = captureWorkspaceScopeGuard(this);
       let acceptedPreorderKey: string | null = null;
       if (awaitingLotIds.length > 0) {
-        const sourceKey = JSON.stringify(awaitingLotIds
-          .map((lotId) => {
-            const lot = (this.lots || []).find((entry) => entry.id === lotId);
-            return [lotId, lot?.expectedReceiptDate ?? ""];
-          })
-          .sort((a, b) => Number(a[0]) - Number(b[0])));
-        const scope = resolveWorkspaceScopeContext(this);
-        acceptedPreorderKey = JSON.stringify([
-          scope.scopeKey,
-          this.googleAuthEpoch,
-          this.whatnotReviewBatchId,
-          sourceKey
-        ]);
-        let confirmedKeys = confirmedPreorderImports.get(this);
-        if (!confirmedKeys) {
-          confirmedKeys = new Set();
-          confirmedPreorderImports.set(this, confirmedKeys);
-        }
+        acceptedPreorderKey = preorderImportKey(this, awaitingLotIds);
+        const confirmedKeys = getConfirmedPreorderImports(this);
         if (!confirmedKeys.has(acceptedPreorderKey)) {
           const accepted = await confirmAwaitingReceiptConsumption({
             askConfirmation: this.askConfirmation.bind(this),
@@ -376,9 +388,7 @@ export const uiWhatnotMethods = {
       );
       if (!result.ok) return;
 
-      const body = (result.body && typeof result.body === "object" && !Array.isArray(result.body))
-        ? result.body as Record<string, unknown>
-        : {};
+      const body = importResponseBody(result.body);
       const importedCount = importCount(body.importedCount);
       const updatedCount = importCount(body.updatedCount);
       const skippedCount = importCount(body.skippedCount);

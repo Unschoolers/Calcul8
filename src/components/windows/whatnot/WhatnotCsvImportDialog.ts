@@ -4,7 +4,7 @@ import AppErrorState from "../../ui/AppErrorState.vue";
 import AppMetricValue from "../../ui/AppMetricValue.vue";
 import AppDialogShell from "../../ui/AppDialogShell.vue";
 import AppFormLayout from "../../ui/AppFormLayout.vue";
-import type { WhatnotImportReviewRow } from "../../../types/app.ts";
+import type { WhatnotCsvPreparedRowInput, WhatnotImportReviewRow } from "../../../types/app.ts";
 import {
   buildWhatnotCsvImportDraft,
   buildWhatnotWeeklyReportPreflight,
@@ -81,6 +81,15 @@ const OPTIONAL_MAPPING_FIELDS = [
   { key: "whatnotCsvMapOrderStatus", label: "Status / transaction type" }
 ] as const;
 
+type WhatnotCsvDialogContext = import("../../../app-core/context/whatnot.ts").WhatnotCsvStateContext & {
+  whatnotCsvRequiredMappingsComplete: boolean;
+  whatnotCsvMappedFieldLabelsByColumn: Record<number, string[]>;
+  closeWhatnotCsvImportDialog: () => void;
+  prepareWhatnotCsvDraft: () => void;
+  prepareWhatnotCsvImport: (rows: WhatnotCsvPreparedRowInput[], sellerAccountId?: string) => Promise<boolean>;
+  notify: (message: string, type: "success" | "warning") => void;
+};
+
 export const WhatnotCsvImportDialog = {
   name: "WhatnotCsvImportDialog",
   components: {
@@ -94,7 +103,7 @@ export const WhatnotCsvImportDialog = {
     return useWhatnotDialogPorts();
   },
   computed: {
-    whatnotCsvColumnOptions(this: any): Array<{ title: string; value: number }> {
+    whatnotCsvColumnOptions(this: WhatnotCsvDialogContext): Array<{ title: string; value: number }> {
       const headers = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders : [];
       return headers.map((header: string, index: number) => ({
         title: String(header || `Column ${index + 1}`),
@@ -102,7 +111,7 @@ export const WhatnotCsvImportDialog = {
       }));
     },
 
-    whatnotCsvRequiredMappingsComplete(this: any): boolean {
+    whatnotCsvRequiredMappingsComplete(this: WhatnotCsvDialogContext): boolean {
       const headersLength = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders.length : 0;
       return isValidWhatnotCsvColumnIndex(this.whatnotCsvMapOrderId, headersLength)
         && isValidWhatnotCsvColumnIndex(this.whatnotCsvMapTitle, headersLength)
@@ -111,25 +120,25 @@ export const WhatnotCsvImportDialog = {
         && isValidWhatnotCsvColumnIndex(this.whatnotCsvMapDate, headersLength);
     },
 
-    whatnotCsvRequiredMappedCount(this: any): number {
+    whatnotCsvRequiredMappedCount(this: WhatnotCsvDialogContext): number {
       const headersLength = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders.length : 0;
       return REQUIRED_MAPPING_FIELDS.reduce((count, field) => (
         isValidWhatnotCsvColumnIndex(this[field.key], headersLength) ? count + 1 : count
       ), 0);
     },
 
-    whatnotCsvOptionalMappedCount(this: any): number {
+    whatnotCsvOptionalMappedCount(this: WhatnotCsvDialogContext): number {
       const headersLength = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders.length : 0;
       return OPTIONAL_MAPPING_FIELDS.reduce((count, field) => (
         isValidWhatnotCsvColumnIndex(this[field.key], headersLength) ? count + 1 : count
       ), 0);
     },
 
-    whatnotCsvPresetReady(this: any): boolean {
+    whatnotCsvPresetReady(this: WhatnotCsvDialogContext): boolean {
       return this.whatnotCsvRequiredMappingsComplete;
     },
 
-    whatnotCsvWeeklyPreflight(this: any): WhatnotWeeklyReportPreflight {
+    whatnotCsvWeeklyPreflight(this: Pick<WhatnotCsvDialogContext, "whatnotCsvHeaders" | "whatnotCsvRows">): WhatnotWeeklyReportPreflight {
       const headers = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders : [];
       const rows = Array.isArray(this.whatnotCsvRows) ? this.whatnotCsvRows : [];
       return buildWhatnotWeeklyReportPreflight({
@@ -139,7 +148,7 @@ export const WhatnotCsvImportDialog = {
       });
     },
 
-    whatnotCsvMappedFieldLabelsByColumn(this: any): Record<number, string[]> {
+    whatnotCsvMappedFieldLabelsByColumn(this: WhatnotCsvDialogContext): Record<number, string[]> {
       const headersLength = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders.length : 0;
       const labelsByColumn: Record<number, string[]> = {};
       for (const field of [...REQUIRED_MAPPING_FIELDS, ...OPTIONAL_MAPPING_FIELDS]) {
@@ -153,7 +162,7 @@ export const WhatnotCsvImportDialog = {
       return labelsByColumn;
     },
 
-    whatnotCsvDetectedDateHeader(this: any): string {
+    whatnotCsvDetectedDateHeader(this: WhatnotCsvDialogContext): string {
       const headers = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders : [];
       if (isValidWhatnotCsvColumnIndex(this.whatnotCsvMapOrderPlacedAt, headers.length)) {
         return String(headers[this.whatnotCsvMapOrderPlacedAt] || "Order placed at");
@@ -163,28 +172,28 @@ export const WhatnotCsvImportDialog = {
         : "Fallback date";
     },
 
-    whatnotCsvDetectedOrderPlacedAtHeader(this: any): string {
+    whatnotCsvDetectedOrderPlacedAtHeader(this: WhatnotCsvDialogContext): string {
       const headers = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders : [];
       return isValidWhatnotCsvColumnIndex(this.whatnotCsvMapOrderPlacedAt, headers.length)
         ? String(headers[this.whatnotCsvMapOrderPlacedAt] || "Order placed at")
         : "Order placed at";
     },
 
-    whatnotCsvDetectedPriceHeader(this: any): string {
+    whatnotCsvDetectedPriceHeader(this: WhatnotCsvDialogContext): string {
       const headers = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders : [];
       return isValidWhatnotCsvColumnIndex(this.whatnotCsvMapPrice, headers.length)
         ? String(headers[this.whatnotCsvMapPrice] || "Sale total")
         : "Sale total";
     },
 
-    whatnotCsvDetectedOriginalItemPriceHeader(this: any): string {
+    whatnotCsvDetectedOriginalItemPriceHeader(this: WhatnotCsvDialogContext): string {
       const headers = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders : [];
       return isValidWhatnotCsvColumnIndex(this.whatnotCsvMapOriginalItemPrice, headers.length)
         ? String(headers[this.whatnotCsvMapOriginalItemPrice] || "Original item price")
         : "Original item price";
     },
 
-    whatnotCsvPreviewColumns(this: any): Array<{ index: number; header: string; label: string }> {
+    whatnotCsvPreviewColumns(this: WhatnotCsvDialogContext): Array<{ index: number; header: string; label: string }> {
       const headers = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders : [];
       const columns: Array<{ index: number; header: string; label: string }> = [];
       const seen = new Set<number>();
@@ -210,7 +219,7 @@ export const WhatnotCsvImportDialog = {
       return columns;
     },
 
-    whatnotCsvParsedPreview(this: any): { readyCount: number; skippedCount: number } | null {
+    whatnotCsvParsedPreview(this: WhatnotCsvDialogContext): { readyCount: number; skippedCount: number } | null {
       const headersLength = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders.length : 0;
       if (!this.whatnotCsvRequiredMappingsComplete || headersLength <= 0) {
         return null;
@@ -249,20 +258,20 @@ export const WhatnotCsvImportDialog = {
     }
   },
   methods: {
-    closeWhatnotCsvDialog(this: any): void {
+    closeWhatnotCsvDialog(this: WhatnotCsvDialogContext): void {
       this.closeWhatnotCsvImportDialog();
     },
 
-    whatnotCsvMappedFieldLabel(this: any, columnIndex: number): string {
+    whatnotCsvMappedFieldLabel(this: WhatnotCsvDialogContext, columnIndex: number): string {
       return (this.whatnotCsvMappedFieldLabelsByColumn?.[columnIndex] || []).join(" • ");
     },
 
-    isWhatnotCsvColumnMapped(this: any, columnIndex: number): boolean {
+    isWhatnotCsvColumnMapped(this: WhatnotCsvDialogContext, columnIndex: number): boolean {
       return Array.isArray(this.whatnotCsvMappedFieldLabelsByColumn?.[columnIndex])
         && this.whatnotCsvMappedFieldLabelsByColumn[columnIndex].length > 0;
     },
 
-    async loadWhatnotCsvFile(this: any, files: File | File[] | FileList | null | undefined): Promise<void> {
+    async loadWhatnotCsvFile(this: WhatnotCsvDialogContext, files: File | File[] | FileList | null | undefined): Promise<void> {
       const file = files instanceof File
         ? files
         : Array.isArray(files)
@@ -274,7 +283,7 @@ export const WhatnotCsvImportDialog = {
       this.notify(`Loaded ${file.name} into the CSV box.`, "success");
     },
 
-    prepareWhatnotCsvDraft(this: any): void {
+    prepareWhatnotCsvDraft(this: WhatnotCsvDialogContext): void {
       const draft = buildWhatnotCsvImportDraft(String(this.whatnotCsvRawInput || ""));
       if (!draft) {
         this.whatnotCsvHeaders = [];
@@ -312,7 +321,7 @@ export const WhatnotCsvImportDialog = {
       }
     },
 
-    async confirmWhatnotCsvImport(this: any): Promise<void> {
+    async confirmWhatnotCsvImport(this: WhatnotCsvDialogContext): Promise<void> {
       const headersLength = Array.isArray(this.whatnotCsvHeaders) ? this.whatnotCsvHeaders.length : 0;
       if (!this.whatnotCsvRequiredMappingsComplete || headersLength <= 0) {
         this.notify("Map Order ID, Title, Quantity, Price, and Date before importing.", "warning");

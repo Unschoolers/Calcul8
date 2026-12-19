@@ -1,3 +1,4 @@
+import type { CaughtError } from "../shared/recoverable-error.ts";
 import type { Sale } from "../../types/app.ts";
 import { toRaw } from "vue";
 import type { PersistenceOutcome } from "../shared/persistence-outcomes.ts";
@@ -102,6 +103,50 @@ function captureSaleDraftGuard(context: SalesPersistenceContext): () => boolean 
       : context.editingSale !== null && toRaw(context.editingSale) === originatingEditingSale);
 }
 
+async function recoverSaleConflict(
+  context: SalesPersistenceContext, lotId: number,
+  deps: Pick<SaveAuthoritativeSaleDeps, "fetchSales" | "cacheSales">,
+  isCurrentScope: () => boolean
+): Promise<PersistenceOutcome> {
+  const latestSales = await deps.fetchSales(context, lotId).catch(() => null);
+  if (!isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
+  if (latestSales) {
+    replaceRootLotSales(context, lotId, latestSales);
+    try {
+      deps.cacheSales(context, lotId, latestSales);
+      persistStoredLotSalesSyncMeta(context, lotId, buildLotSalesSyncMetaFromSales(latestSales));
+    } catch (error) {
+      return { kind: "conflict", latestState: "loaded", cacheFailure: error };
+    }
+  }
+  return { kind: "conflict", latestState: latestSales ? "loaded" : "unavailable" };
+}
+
+async function handleSaveSaleError(error: CaughtError, { context, lotId, deps, isCurrentScope, isOriginatingDraft }: {
+  context: SalesPersistenceContext; lotId: number; deps: SaveAuthoritativeSaleDeps;
+  isCurrentScope: () => boolean; isOriginatingDraft: () => boolean;
+}): Promise<PersistenceOutcome> {
+  if (!isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
+  if (error instanceof SalesLiveApiError && error.status === 409) {
+    const outcome = await recoverSaleConflict(context, lotId, deps, isCurrentScope);
+    if (outcome.kind !== "conflict" || "cacheFailure" in outcome) return outcome;
+    if (context.currentLotId === lotId) {
+      if (isOriginatingDraft()) context.cancelSale();
+      deps.refreshCharts(context);
+    }
+    return outcome;
+  }
+  if (error instanceof CachePersistenceError && context.currentLotId === lotId && isOriginatingDraft()) {
+    context.cancelSale();
+  }
+  return {
+    kind: "failure",
+    error,
+    stage: error instanceof CachePersistenceError ? "cache" : "cloud",
+    ...(error instanceof CachePersistenceError ? { cloudConfirmed: true as const } : {})
+  };
+}
+
 export function saveSaleAuthoritatively(
   context: SalesPersistenceContext,
   params: {
@@ -152,34 +197,7 @@ export function saveSaleAuthoritatively(
       }
       return { kind: "confirmed", persistence: "cloud", cache: "saved", cloud: "confirmed" };
     } catch (error) {
-      if (!isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
-      if (error instanceof SalesLiveApiError && error.status === 409) {
-        const latestSales = await deps.fetchSales(context, lotId).catch(() => null);
-        if (!isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
-        if (latestSales) {
-          replaceRootLotSales(context, lotId, latestSales);
-          try {
-            deps.cacheSales(context, lotId, latestSales);
-            persistStoredLotSalesSyncMeta(context, lotId, buildLotSalesSyncMetaFromSales(latestSales));
-          } catch (error) {
-            return { kind: "conflict", latestState: "loaded", cacheFailure: error };
-          }
-        }
-        if (context.currentLotId === lotId) {
-          if (isOriginatingDraft()) context.cancelSale();
-          deps.refreshCharts(context);
-        }
-        return { kind: "conflict", latestState: latestSales ? "loaded" : "unavailable" };
-      }
-      if (error instanceof CachePersistenceError && context.currentLotId === lotId && isOriginatingDraft()) {
-        context.cancelSale();
-      }
-      return {
-        kind: "failure",
-        error,
-        stage: error instanceof CachePersistenceError ? "cache" : "cloud",
-        ...(error instanceof CachePersistenceError ? { cloudConfirmed: true as const } : {})
-      };
+      return await handleSaveSaleError(error, { context, lotId, deps, isCurrentScope, isOriginatingDraft });
     } finally {
       mutationState.isSavingSale = false;
       mutationState.release();
@@ -266,6 +284,21 @@ export function saveSaleWithPersistence(
     editingSaleId: params.editingSaleId,
     baseVersion: params.baseVersion
   });
+}
+
+async function handleDeleteSaleError(error: CaughtError, context: SalesPersistenceContext, lotId: number, deps: DeleteAuthoritativeSaleDeps, isCurrentScope: () => boolean): Promise<PersistenceOutcome> {
+  if (!isCurrentScope()) {
+    return { kind: "skipped", reason: "stale-scope" };
+  }
+  if (error instanceof SalesLiveApiError && error.status === 409) {
+    return recoverSaleConflict(context, lotId, deps, isCurrentScope);
+  }
+  return {
+    kind: "failure",
+    error,
+    stage: error instanceof CachePersistenceError ? "cache" : "cloud",
+    ...(error instanceof CachePersistenceError ? { cloudConfirmed: true as const } : {})
+  };
 }
 
 export function deleteSaleWithPersistence(
@@ -370,35 +403,7 @@ export function deleteSaleWithPersistence(
           if (context.currentLotId === lotId) deps.refreshCharts(context);
           resolve({ kind: "confirmed", persistence: "cloud", cache: "saved", cloud: "confirmed" });
         } catch (error) {
-          if (!isCurrentScope()) {
-            resolve({ kind: "skipped", reason: "stale-scope" });
-            return;
-          }
-          if (error instanceof SalesLiveApiError && error.status === 409) {
-            const latestSales = await deps.fetchSales(context, lotId).catch(() => null);
-            if (!isCurrentScope()) {
-              resolve({ kind: "skipped", reason: "stale-scope" });
-              return;
-            }
-            if (latestSales) {
-              replaceRootLotSales(context, lotId, latestSales);
-              try {
-                deps.cacheSales(context, lotId, latestSales);
-                persistStoredLotSalesSyncMeta(context, lotId, buildLotSalesSyncMetaFromSales(latestSales));
-              } catch (cacheError) {
-                resolve({ kind: "conflict", latestState: "loaded", cacheFailure: cacheError });
-                return;
-              }
-            }
-            resolve({ kind: "conflict", latestState: latestSales ? "loaded" : "unavailable" });
-            return;
-          }
-          resolve({
-            kind: "failure",
-            error,
-            stage: error instanceof CachePersistenceError ? "cache" : "cloud",
-            ...(error instanceof CachePersistenceError ? { cloudConfirmed: true as const } : {})
-          });
+          resolve(await handleDeleteSaleError(error, context, lotId, deps, isCurrentScope));
         } finally {
           mutationState.deletingSaleIds.delete(saleId);
           mutationState.release();

@@ -18,8 +18,23 @@ function translatedImportLabel(
   return value && value !== key ? value : fallback;
 }
 
+type SinglesImportContext = {
+  t?: (key: string, params?: Record<string, string | number | null | undefined>) => string;
+  singlesCsvImportHeaders: string[];
+  singlesCsvMapItem: number | null;
+  singlesCsvMapQuantity: number | null;
+  singlesCsvMapCost: number | null;
+  singlesCsvMapCardNumber: number | null;
+  singlesCsvMapCondition: number | null;
+  singlesCsvMapLanguage: number | null;
+  singlesCsvMapMarketValue: number | null;
+  requiredCsvMappedCount: number;
+  csvMappedFieldLabelsByColumn: Record<number, string>;
+  csvMappedFieldLabel: (columnIndex: number) => string;
+};
+
 export const singlesImportComputed = {
-  csvColumnOptions(this: any): Array<{ title: string; value: number }> {
+  csvColumnOptions(this: SinglesImportContext): Array<{ title: string; value: number }> {
     const headers = Array.isArray(this.singlesCsvImportHeaders) ? this.singlesCsvImportHeaders : [];
     return headers.map((header: string, index: number) => ({
       title: String(header || translatedImportLabel(this, "singlesCsvColumnLabel", `Column ${index + 1}`, { count: index + 1 })),
@@ -27,7 +42,7 @@ export const singlesImportComputed = {
     }));
   },
 
-  requiredCsvMappedCount(this: any): number {
+  requiredCsvMappedCount(this: SinglesImportContext): number {
     const headersLength = Array.isArray(this.singlesCsvImportHeaders) ? this.singlesCsvImportHeaders.length : 0;
     let count = 0;
     if (isValidCsvColumnIndex(this.singlesCsvMapItem, headersLength)) count += 1;
@@ -35,7 +50,7 @@ export const singlesImportComputed = {
     return count;
   },
 
-  optionalCsvMappedCount(this: any): number {
+  optionalCsvMappedCount(this: SinglesImportContext): number {
     const headersLength = Array.isArray(this.singlesCsvImportHeaders) ? this.singlesCsvImportHeaders.length : 0;
     let count = 0;
     if (isValidCsvColumnIndex(this.singlesCsvMapCost, headersLength)) count += 1;
@@ -46,11 +61,11 @@ export const singlesImportComputed = {
     return count;
   },
 
-  requiredCsvMappingsComplete(this: any): boolean {
+  requiredCsvMappingsComplete(this: SinglesImportContext): boolean {
     return this.requiredCsvMappedCount >= 2;
   },
 
-  csvMappedFieldLabelsByColumn(this: any): Record<number, string> {
+  csvMappedFieldLabelsByColumn(this: SinglesImportContext): Record<number, string> {
     const headersLength = Array.isArray(this.singlesCsvImportHeaders) ? this.singlesCsvImportHeaders.length : 0;
     const labelsByColumn: Record<number, string[]> = {};
     const addLabel = (columnIndex: unknown, label: string): void => {
@@ -74,7 +89,7 @@ export const singlesImportComputed = {
     );
   },
 
-  singlesCsvPreviewColumns(this: any): SinglesCsvPreviewColumn[] {
+  singlesCsvPreviewColumns(this: SinglesImportContext): SinglesCsvPreviewColumn[] {
     const headers = Array.isArray(this.singlesCsvImportHeaders) ? this.singlesCsvImportHeaders : [];
     const labelsByColumn = this.csvMappedFieldLabelsByColumn as Record<number, string>;
     const mappedColumns: SinglesCsvPreviewColumn[] = headers
@@ -98,12 +113,12 @@ export const singlesImportComputed = {
 };
 
 export const singlesImportMethods = {
-  csvMappedFieldLabel(this: any, columnIndex: number): string {
+  csvMappedFieldLabel(this: SinglesImportContext, columnIndex: number): string {
     const labelsByColumn = this.csvMappedFieldLabelsByColumn as Record<number, string>;
     return String(labelsByColumn?.[columnIndex] || "");
   },
 
-  isCsvColumnMapped(this: any, columnIndex: number): boolean {
+  isCsvColumnMapped(this: SinglesImportContext, columnIndex: number): boolean {
     return this.csvMappedFieldLabel(columnIndex).length > 0;
   }
 };

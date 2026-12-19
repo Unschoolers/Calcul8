@@ -92,13 +92,27 @@ function saleRecordId(value: unknown): string {
   return normalizedSaleId(asRecord(value)?.id);
 }
 
+function isValidInventoryGuard(resource: InventoryGuardDocument | undefined, scopeKey: string, lotId: string): resource is InventoryGuardDocument {
+  return resource?.docType === "sales_inventory_guard" && resource.userId === scopeKey && resource.lotId === lotId
+    && Number.isSafeInteger(resource.version) && resource.version > 0 && !!readEtag(resource);
+}
+
+async function createInventoryGuard(container: Container, document: InventoryGuardDocument): Promise<InventoryGuardDocument | undefined> {
+  try {
+    const { resource } = await withCosmosRetry(() => container.items.create<InventoryGuardDocument>(document));
+    return resource;
+  } catch (error) {
+    if (!(isConflictError(error) || isPreconditionFailedError(error))) throw error;
+    return undefined;
+  }
+}
+
 async function ensureGuard(container: Container, scopeKey: string, lotId: string): Promise<InventoryGuardDocument> {
   const id = guardId(scopeKey, lotId);
   for (let attempt = 0; attempt < MAX_GUARD_ACQUIRE_ATTEMPTS; attempt += 1) {
     try {
       const { resource } = await withCosmosRetry(() => container.item(id, scopeKey).read<InventoryGuardDocument>());
-      if (resource?.docType === "sales_inventory_guard" && resource.userId === scopeKey && resource.lotId === lotId
-        && Number.isSafeInteger(resource.version) && resource.version > 0 && readEtag(resource)) return resource;
+      if (isValidInventoryGuard(resource, scopeKey, lotId)) return resource;
       if (resource) throw new Error("Invalid sales inventory guard document.");
     } catch (error) {
       if (!isNotFoundError(error)) throw error;
@@ -112,12 +126,8 @@ async function ensureGuard(container: Container, scopeKey: string, lotId: string
       version: 1,
       updatedAt: new Date().toISOString()
     };
-    try {
-      const { resource } = await withCosmosRetry(() => container.items.create<InventoryGuardDocument>(document));
-      if (resource) return resource;
-    } catch (error) {
-      if (!(isConflictError(error) || isPreconditionFailedError(error))) throw error;
-    }
+    const created = await createInventoryGuard(container, document);
+    if (created) return created;
   }
   throw new EntityVersionConflictError("Sale inventory changed during concurrent updates. Retry the sale.");
 }

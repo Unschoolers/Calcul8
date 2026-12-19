@@ -18,6 +18,68 @@ export type DraftCreationServiceInput = {
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function conflict(message: string): never { throw new HttpError(409, message, ShopifyErrorCode.BINDING_CHANGED); }
 
+async function prepareDraftAttempt(input: DraftCreationServiceInput, request: DraftCreateMutation, fingerprint: string): Promise<CreateAttempt> {
+  const unresolved = (await input.operations.list(input.scopeKey, request.lotId)).some(item => item.kind === "create" && item.shop === input.shop && item.generation === input.generation && item.bindingVersion === request.expectedVersion && item.status !== "mapped" && item.status !== "failed");
+  if (unresolved) conflict("Recover the previous creation attempt before starting another");
+  const built = await input.loadPreview();
+  if (built.preview.previewToken !== request.previewToken) throw new HttpError(409, "Shopify preview is stale; refresh it", ShopifyErrorCode.PREVIEW_STALE);
+  if (built.preview.title !== request.overrides.title || built.preview.price !== request.overrides.price) throw new HttpError(409, "Shopify preview input changed", ShopifyErrorCode.PREVIEW_STALE);
+  const location = built.preview.locations.find(item => item.id === request.overrides.locationId);
+  if (!location) throw new HttpError(400, "Choose an active inventory location", ShopifyErrorCode.LOCATION_REQUIRED);
+  const handle = `calcul8-created-${hash([input.scopeKey, input.shop, request.lotId, request.operationId, request.expectedVersion]).slice(0, 24)}`;
+  return { kind: "create", scopeKey: input.scopeKey, shop: input.shop, lotId: request.lotId, operationId: request.operationId, fingerprint, generation: input.generation, bindingVersion: request.expectedVersion, request,
+    handle, ownershipHash: hash([input.scopeKey, request.lotId, fingerprint]), status: "prepared", updatedAt: new Date().toISOString(),
+    payload: { ...(built.image ? { image: built.image } : {}), title: built.preview.title, price: built.preview.price, currency: built.preview.currency, sku: built.preview.sku, quantity: built.preview.quantity, locationId: location.id, locationName: location.name, variantTitle: "Booster box" } };
+}
+
+async function createOrRecoverDraft(
+  input: DraftCreationServiceInput,
+  getAttempt: () => CreateAttempt,
+  guard: () => Promise<void>,
+  persist: () => Promise<void>
+) {
+  let attempt = getAttempt();
+  await guard();
+  let recovered = await input.client.findOwnedDraft(attempt.handle, attempt.ownershipHash, attempt.payload.locationId, { variantTitle: attempt.payload.variantTitle });
+  const recordedIds = attempt.ids;
+  if (recordedIds && (!recovered || (["productId", "variantId", "inventoryItemId"] as const).some(key => recovered![key] !== recordedIds[key]))) conflict("Shopify creation recovery identity changed");
+  if (!recovered && (attempt.status === "unknown" || attempt.status === "created" || attempt.status === "mapped")) conflict("Shopify creation outcome is unknown; recover this attempt before retrying");
+  let ids = recovered ?? attempt.ids;
+  if (!ids) {
+    attempt.status = "unknown"; await persist();
+    attempt = getAttempt();
+    try { ids = await input.client.createLinkedDraft({ handle: attempt.handle, ownershipHash: attempt.ownershipHash, ...attempt.payload, beforeMutation: guard }); }
+    catch (error) {
+      recovered = await recoverFailedDraft(input, getAttempt, guard, persist, error);
+      ids = recovered;
+    }
+  }
+  return { ids, recovered };
+}
+
+async function recoverFailedDraft(
+  input: DraftCreationServiceInput,
+  getAttempt: () => CreateAttempt,
+  guard: () => Promise<void>,
+  persist: () => Promise<void>,
+  error: unknown
+): Promise<NonNullable<Awaited<ReturnType<ShopifyLinkedDraftClient["findOwnedDraft"]>>>> {
+  await guard();
+  const attempt = getAttempt();
+  let recovered: Awaited<ReturnType<ShopifyLinkedDraftClient["findOwnedDraft"]>> = null;
+  try {
+    recovered = await input.client.findOwnedDraft(attempt.handle, attempt.ownershipHash, attempt.payload.locationId, { variantTitle: attempt.payload.variantTitle });
+  } catch (recoveryError) {
+    reportRecoverableError("shopify.draft.recover-after-create", recoveryError);
+  }
+  if (recovered) return recovered;
+  if (error && typeof error === "object" && "definitive" in error && error.definitive === true) {
+    attempt.status = "failed"; await persist();
+    if ("imageUploadFailed" in error) throw new HttpError(502, error instanceof Error ? error.message : "Shopify image upload failed; retry creation");
+  }
+  conflict("Shopify creation outcome is unknown; recover the original attempt");
+}
+
 /** Final payload and provider identity are durable before creation; recovery never reseeds stock. */
 export async function createShopifyDraftAttempt(input: DraftCreationServiceInput): Promise<BindingResult> {
   const request = normalizeDraftCreateMutation(input.request);
@@ -39,17 +101,7 @@ export async function createShopifyDraftAttempt(input: DraftCreationServiceInput
   };
   await guard();
   if (!attempt) {
-    const unresolved = (await input.operations.list(input.scopeKey, request.lotId)).some(item => item.kind === "create" && item.shop === input.shop && item.generation === input.generation && item.bindingVersion === request.expectedVersion && item.status !== "mapped" && item.status !== "failed");
-    if (unresolved) conflict("Recover the previous creation attempt before starting another");
-    const built = await input.loadPreview();
-    if (built.preview.previewToken !== request.previewToken) throw new HttpError(409, "Shopify preview is stale; refresh it", ShopifyErrorCode.PREVIEW_STALE);
-    if (built.preview.title !== request.overrides.title || built.preview.price !== request.overrides.price) throw new HttpError(409, "Shopify preview input changed", ShopifyErrorCode.PREVIEW_STALE);
-    const location = built.preview.locations.find(item => item.id === request.overrides.locationId);
-    if (!location) throw new HttpError(400, "Choose an active inventory location", ShopifyErrorCode.LOCATION_REQUIRED);
-    const handle = `calcul8-created-${hash([input.scopeKey, input.shop, request.lotId, request.operationId, request.expectedVersion]).slice(0, 24)}`;
-    attempt = { kind: "create", scopeKey: input.scopeKey, shop: input.shop, lotId: request.lotId, operationId: request.operationId, fingerprint, generation: input.generation, bindingVersion: request.expectedVersion, request,
-      handle, ownershipHash: hash([input.scopeKey, request.lotId, fingerprint]), status: "prepared", updatedAt: new Date().toISOString(),
-      payload: { ...(built.image ? { image: built.image } : {}), title: built.preview.title, price: built.preview.price, currency: built.preview.currency, sku: built.preview.sku, quantity: built.preview.quantity, locationId: location.id, locationName: location.name, variantTitle: "Booster box" } };
+    attempt = await prepareDraftAttempt(input, request, fingerprint);
   }
   const persist = async () => { await guard(); attempt = await input.operations.put({ ...attempt!, updatedAt: new Date().toISOString() }) as CreateAttempt; };
   await persist();
@@ -58,30 +110,8 @@ export async function createShopifyDraftAttempt(input: DraftCreationServiceInput
     attempt.status = "mapped"; await persist();
     return { listing: completedMapping, bindingVersion: completedMapping.version ?? null, shop: input.shop, generation: input.generation };
   }
-  await guard();
-  let recovered = await input.client.findOwnedDraft(attempt.handle, attempt.ownershipHash, attempt.payload.locationId, { variantTitle: attempt.payload.variantTitle });
-  const recordedIds = attempt.ids;
-  if (recordedIds && (!recovered || (["productId", "variantId", "inventoryItemId"] as const).some(key => recovered![key] !== recordedIds[key]))) conflict("Shopify creation recovery identity changed");
-  if (!recovered && (attempt.status === "unknown" || attempt.status === "created" || attempt.status === "mapped")) conflict("Shopify creation outcome is unknown; recover this attempt before retrying");
-  let ids = recovered ?? attempt.ids;
-  if (!ids) {
-    attempt.status = "unknown"; await persist();
-    try { ids = await input.client.createLinkedDraft({ handle: attempt.handle, ownershipHash: attempt.ownershipHash, ...attempt.payload, beforeMutation: guard }); }
-    catch (error) {
-      await guard();
-      try { recovered = await input.client.findOwnedDraft(attempt.handle, attempt.ownershipHash, attempt.payload.locationId, { variantTitle: attempt.payload.variantTitle }); } catch (recoveryError) {
-        reportRecoverableError("shopify.draft.recover-after-create", recoveryError);
-      }
-      if (!recovered) {
-        if (error && typeof error === "object" && "definitive" in error && error.definitive === true) {
-          attempt.status = "failed"; await persist();
-          if ("imageUploadFailed" in error) throw new HttpError(502, error instanceof Error ? error.message : "Shopify image upload failed; retry creation");
-        }
-        conflict("Shopify creation outcome is unknown; recover the original attempt");
-      }
-      ids = recovered;
-    }
-  }
+  const { ids, recovered } = await createOrRecoverDraft(input, () => attempt!, guard, persist);
+  attempt = attempt!;
   attempt.ids = { productId: ids.productId, variantId: ids.variantId, inventoryItemId: ids.inventoryItemId };
   attempt.status = "created"; await persist();
   await guard();

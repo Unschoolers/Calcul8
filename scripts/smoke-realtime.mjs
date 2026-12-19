@@ -38,6 +38,21 @@ export function resolveRealtimeSmokeConfig(args = {}) {
     throw new Error("REALTIME_TOKEN_SECRET is required for realtime smoke subscribe checks.");
   }
 
+  const { timeoutMs, room, eventType, origin, socketUrl } = resolveSmokeOptions(argvConfig, env, baseUrl);
+
+  return {
+    baseUrl,
+    socketUrl,
+    internalApiKey,
+    tokenSecret,
+    room,
+    eventType,
+    timeoutMs,
+    ...(origin ? { origin } : {})
+  };
+}
+
+function resolveSmokeOptions(argvConfig, env, baseUrl) {
   const timeoutMs = parsePositiveInteger(
     argvConfig.timeoutMs
       ?? env.REALTIME_SMOKE_TIMEOUT_MS,
@@ -61,16 +76,7 @@ export function resolveRealtimeSmokeConfig(args = {}) {
       ?? deriveSocketUrl(baseUrl)
   );
 
-  return {
-    baseUrl,
-    socketUrl,
-    internalApiKey,
-    tokenSecret,
-    room,
-    eventType,
-    timeoutMs,
-    ...(origin ? { origin } : {})
-  };
+  return { timeoutMs, room, eventType, origin, socketUrl };
 }
 
 export function signRealtimeSmokeSubscribeToken(payload, secret) {

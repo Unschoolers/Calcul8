@@ -21,20 +21,23 @@ function calculateSaleConsumption(lot, sale) {
         return { units, sealedBoxes: sale.quantity, openedPacks: 0, valid: true };
     }
     if (lot.lotType === "singles") {
-        let units = sale.quantity;
-        if (Array.isArray(sale.singlesItems) && sale.singlesItems.length > 0) {
-            units = 0;
-            for (const item of sale.singlesItems) {
-                if (!Number.isSafeInteger(item.quantity) || item.quantity < 0)
-                    return invalidConsumption("invalid_sale");
-                units += item.quantity;
-                if (!Number.isSafeInteger(units))
-                    return invalidConsumption("invalid_sale");
-            }
-        }
-        return { units, sealedBoxes: 0, openedPacks: 0, valid: true };
+        return calculateSinglesConsumption(sale);
     }
     return { units: sale.packsCount, sealedBoxes: 0, openedPacks: sale.packsCount, valid: true };
+}
+function calculateSinglesConsumption(sale) {
+    let units = sale.quantity;
+    if (Array.isArray(sale.singlesItems) && sale.singlesItems.length > 0) {
+        units = 0;
+        for (const item of sale.singlesItems) {
+            if (!Number.isSafeInteger(item.quantity) || item.quantity < 0)
+                return invalidConsumption("invalid_sale");
+            units += item.quantity;
+            if (!Number.isSafeInteger(units))
+                return invalidConsumption("invalid_sale");
+        }
+    }
+    return { units, sealedBoxes: 0, openedPacks: 0, valid: true };
 }
 function calculateSealedBoxInventory(lot, sales) {
     const { boxesPurchased, packsPerBox } = lot;
@@ -59,7 +62,6 @@ function calculateSealedBoxInventory(lot, sales) {
     return { sealedBoxes, openedBoxes, loosePacks: openedBoxes * packsPerBox - packsConsumed, valid: true };
 }
 function deriveBoxOpeningEvents(lot, sales) {
-    var _a;
     const initial = calculateSealedBoxInventory(lot, sales);
     if (!initial.valid)
         return { valid: false, events: [], error: initial.error };
@@ -84,14 +86,18 @@ function deriveBoxOpeningEvents(lot, sales) {
             const boxesOpened = Math.ceil((needed - loose) / lot.packsPerBox);
             sealed -= boxesOpened;
             loose += boxesOpened * lot.packsPerBox;
-            events.push({ saleId: (_a = sale.id) !== null && _a !== void 0 ? _a : null, boxesOpened,
-                openedAt: sale.createdAt || sale.date || null,
-                precision: sale.createdAt ? "instant" : sale.date ? "date" : "unknown" });
+            events.push(createBoxOpeningEvent(sale, boxesOpened));
         }
         loose -= needed;
         if (sealed < 0)
             return { valid: false, events: [], error: "oversold" };
     }
     return { valid: true, events };
+}
+function createBoxOpeningEvent(sale, boxesOpened) {
+    var _a;
+    return { saleId: (_a = sale.id) !== null && _a !== void 0 ? _a : null, boxesOpened,
+        openedAt: sale.createdAt || sale.date || null,
+        precision: sale.createdAt ? "instant" : sale.date ? "date" : "unknown" };
 }
 export { calculateSaleConsumption, calculateSealedBoxInventory, deriveBoxOpeningEvents };

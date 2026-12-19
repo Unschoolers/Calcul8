@@ -230,21 +230,17 @@ export async function verifyPlayEntitlementRequest(
 
     return jsonResponse(request, config, 200, successPayload);
   } catch (error) {
-    if (error instanceof HttpError) {
-      if (error.status >= 500) {
-        context.error(`POST ${routeLabel} failed`, {
-          status: error.status,
-          message: error.message
-        });
-      } else {
-        context.warn(`POST ${routeLabel} rejected`, {
-          status: error.status,
-          message: error.message
-        });
-      }
-    } else {
-      context.error(`POST ${routeLabel} failed`, error);
-    }
+    logVerificationError(context, routeLabel, error);
     return errorResponse(request, config, error, "Failed to verify Google Play purchase.");
   }
+}
+
+function logVerificationError(context: InvocationContext, routeLabel: string, error: unknown): void {
+  if (!(error instanceof HttpError)) {
+    context.error(`POST ${routeLabel} failed`, error);
+    return;
+  }
+  const details = { status: error.status, message: error.message };
+  if (error.status >= 500) context.error(`POST ${routeLabel} failed`, details);
+  else context.warn(`POST ${routeLabel} rejected`, details);
 }

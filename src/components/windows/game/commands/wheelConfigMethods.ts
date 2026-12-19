@@ -114,6 +114,66 @@ function normalizeOptionalNumericId(value: unknown): number | null {
   return Math.floor(id);
 }
 
+function loadWheelConfigDraft(context: GameConfigContext, sanitizedConfig: WheelConfig | null): WheelConfig | null {
+  let draftConfig: WheelConfig | null = null;
+  if (sanitizedConfig) {
+    try {
+      const rawDraft = localStorage.getItem(getWheelDraftStorageKey(context, sanitizedConfig.id));
+      if (rawDraft) {
+        draftConfig = normalizeWheelConfig(JSON.parse(rawDraft) as WheelConfig, (context.lots || []) as Lot[]);
+      }
+    } catch {
+      draftConfig = null;
+    }
+  }
+  return draftConfig;
+}
+
+function applyBracketConfig(context: GameConfigContext, configs: WheelConfig[], sanitizedUpdated: WheelConfig, updatedId: number): void {
+  context._wheelSkipConfigReload = true;
+  context.wheelConfigs = [...configs];
+  removeStorage(getWheelDraftStorageKey(context, updatedId));
+  context.activeWheelConfigId = sanitizedUpdated.id;
+  context.persistLastWheelConfigSelection?.();
+  context.editingWheelConfig = cloneGameConfig(sanitizedUpdated);
+  context.appliedWheelConfigSnapshot = cloneGameConfig(sanitizedUpdated);
+  resetLoadedGame(context, true);
+  queueCloudConfigSyncPush(context);
+  context.showWheelConfigSaved?.();
+}
+
+function calculateCostAdjustment(
+  currentAdjustment: number, tiers: WheelTier[], previousTierCosts: Map<string, number>,
+  previousTierTotals: Record<string, number>
+): number {
+  let costAdjustment = (currentAdjustment as number) || 0;
+  for (const tier of tiers) {
+    const previousCost = previousTierCosts.get(tier.id);
+    if (previousCost == null || previousCost === tier.costPerTier) continue;
+    const priorSpins = previousTierTotals[tier.id] || 0;
+    if (priorSpins > 0) {
+      costAdjustment += priorSpins * (previousCost - tier.costPerTier);
+    }
+  }
+  return costAdjustment;
+}
+
+function compareWheelTiers(
+  oldSlots: WheelSlot[], oldCounts: number[], sanitizedUpdated: WheelConfig, previousConfig: WheelConfig | null | undefined
+) {
+  const oldTierIds = oldSlots.map((slot) => slot.tier);
+  const newTierIds = new Set(sanitizedUpdated.tiers.map((tier) => tier.id));
+  const hadTierShapeChange = oldTierIds.some((tierId) => !newTierIds.has(tierId))
+    || sanitizedUpdated.tiers.some((tier) => !oldTierIds.includes(tier.id));
+  const previousTierTotals = oldSlots.reduce<Record<string, number>>((acc, slot, index) => {
+    acc[slot.tier] = (acc[slot.tier] || 0) + (oldCounts[index] || 0);
+    return acc;
+  }, {});
+  const previousTierCosts = new Map((previousConfig?.tiers || []).map((tier) => [tier.id, tier.costPerTier]));
+
+  return { newTierIds, hadTierShapeChange, previousTierTotals, previousTierCosts };
+}
+
 export const wheelConfigMethods = {
   persistLastWheelConfigSelection(this: GameConfigContext): void {
     const activeId = normalizeStoredWheelConfigId(this.activeWheelConfigId);
@@ -175,17 +235,7 @@ export const wheelConfigMethods = {
       const nextConfigs = configs.map((entry) => entry.id === sanitizedConfig.id ? sanitizedConfig : entry);
       this.wheelConfigs = [...nextConfigs];
     }
-    let draftConfig: WheelConfig | null = null;
-    if (sanitizedConfig) {
-      try {
-        const rawDraft = localStorage.getItem(getWheelDraftStorageKey(this, sanitizedConfig.id));
-        if (rawDraft) {
-          draftConfig = normalizeWheelConfig(JSON.parse(rawDraft) as WheelConfig, (this.lots || []) as Lot[]);
-        }
-      } catch {
-        draftConfig = null;
-      }
-    }
+    const draftConfig = loadWheelConfigDraft(this, sanitizedConfig);
     this.editingWheelConfig = draftConfig
       ? cloneGameConfig(draftConfig)
       : (sanitizedConfig ? cloneGameConfig(sanitizedConfig) : null);
@@ -280,16 +330,7 @@ export const wheelConfigMethods = {
       }
       const applyController = getWheelController(this as Record<string, unknown>);
       if (sanitizedUpdated.gameType === "bracket") {
-        this._wheelSkipConfigReload = true;
-        this.wheelConfigs = [...configs];
-        removeStorage(getWheelDraftStorageKey(this, updated.id));
-        this.activeWheelConfigId = sanitizedUpdated.id;
-        this.persistLastWheelConfigSelection?.();
-        this.editingWheelConfig = cloneGameConfig(sanitizedUpdated);
-        this.appliedWheelConfigSnapshot = cloneGameConfig(sanitizedUpdated);
-        resetLoadedGame(this, true);
-        queueCloudConfigSyncPush(this);
-        this.showWheelConfigSaved?.();
+        applyBracketConfig(this, configs, sanitizedUpdated, updated.id);
         return;
       }
       const oldSlots = ((applyController.activeWheelSlots || []) as WheelSlot[]);
@@ -302,14 +343,8 @@ export const wheelConfigMethods = {
       const newSlots = buildSlotsFromConfig(sanitizedUpdated, {
         layoutSeed: sanitizedUpdated.gameType === "grid" ? applyController.wheelGridLayoutSeed : undefined
       });
-      const newTierIds = new Set(sanitizedUpdated.tiers.map((tier) => tier.id));
-      const hadTierShapeChange = oldTierIds.some((tierId) => !newTierIds.has(tierId))
-        || sanitizedUpdated.tiers.some((tier) => !oldTierIds.includes(tier.id));
-      const previousTierTotals = oldSlots.reduce<Record<string, number>>((acc, slot, index) => {
-        acc[slot.tier] = (acc[slot.tier] || 0) + (oldCounts[index] || 0);
-        return acc;
-      }, {});
-      const previousTierCosts = new Map((previousConfig?.tiers || []).map((tier) => [tier.id, tier.costPerTier]));
+      const { newTierIds, hadTierShapeChange, previousTierTotals, previousTierCosts } =
+        compareWheelTiers(oldSlots, oldCounts, sanitizedUpdated, previousConfig);
 
       this._wheelSkipConfigReload = true;
       this.wheelConfigs = [...configs];
@@ -338,16 +373,9 @@ export const wheelConfigMethods = {
         applyController.wheelChaseTallyHistory = [];
         applyController.wheelGridReveals = [];
       } else {
-        let costAdjustment = (applyController.wheelSessionCostAdjustment as number) || 0;
-        for (const tier of sanitizedUpdated.tiers) {
-          const previousCost = previousTierCosts.get(tier.id);
-          if (previousCost == null || previousCost === tier.costPerTier) continue;
-          const priorSpins = previousTierTotals[tier.id] || 0;
-          if (priorSpins > 0) {
-            costAdjustment += priorSpins * (previousCost - tier.costPerTier);
-          }
-        }
-        applyController.wheelSessionCostAdjustment = costAdjustment;
+        applyController.wheelSessionCostAdjustment = calculateCostAdjustment(
+          applyController.wheelSessionCostAdjustment, sanitizedUpdated.tiers, previousTierCosts, previousTierTotals
+        );
       }
       assignWheelPendingInventoryIssues(
         this,
