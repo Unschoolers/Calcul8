@@ -18,7 +18,7 @@ vi.mock("./serviceCore", () => ({ ensureFreshWhatnotConnection: vi.fn(async (_: 
 vi.mock("../../lib/cosmos/whatnotRepository", () => ({ getWhatnotConnection: vi.fn(async () => null), replaceWhatnotConnectionIfUnchanged: vi.fn(), getWhatnotTargetMappingByMatchKeyHash: vi.fn(async () => null) }));
 vi.mock("../shopify/reconcileService", () => ({ reconcileShopifyScope: vi.fn(async () => undefined) }));
 import { receiveLiveEvent, processLiveReceipt, resolveLiveLineForActor, reconcileLiveOrders } from "./liveService";
-const config = { whatnotWebhookSecret: "secret", whatnotLiveStartAt: "2026-12-01T00:00:00Z" } as ApiConfig;
+const config = { whatnotWebhookSecret: "secret", whatnotLiveStartAt: "2026-12-01T00:00:00Z", whatnotLiveAutoApplySellerIds: ["seller"] } as ApiConfig;
 const connection = { scopeKey: "scope", externalAccountId: "legacy", liveSellerId: "seller", scopes: ["read:orders"], status: "active" } as WhatnotConnectionDocument;
 const receipt = { scopeKey: "scope", sellerId: "seller", orderId: "order", eventId: "event", occurredAt: "2026-12-19T01:00:00Z", type: "orders.created" as const, state: "pending" as const, version: 0 };
 const item = { itemId: "item", productId: "product", variantId: "variant", sku: "sku", title: "Box", quantity: 2, totalCents: 1200, currency: "CAD" };
@@ -79,15 +79,107 @@ describe("Whatnot live sales orchestration", () => {
     await processLiveReceipt(config, receipt);
     expect(line).toBeNull();
   });
-  it("matches a unique explicit SKU; an ambiguous SKU remains pending", async () => {
+  it("requires an explicit live recipe even when a booster listing matches a bulk SKU", async () => {
     snapshots.getEffectiveSyncSnapshot.mockResolvedValue({ lots: [{id: 1, lotType: "bulk", externalSku: "sku"}] });
-    await processLiveReceipt(config, receipt);
-    expect(line?.status).toBe("applied");
-    expect(projection.buildLiveAllocations).toHaveBeenCalledWith(config, expect.anything(), [{ lotId: "1", kind: "box", quantity: 2 }], undefined);
-    line = null;
-    snapshots.getEffectiveSyncSnapshot.mockResolvedValue({lots: [{id:1,externalSku:"sku"}, {id:2,lotType:"singles",singlesPurchases:[{id:3,externalSku:"sku"}]}]});
+    rest.fetchLiveOrder.mockResolvedValue({...order, items: [{...item, title: "Booster pack"}]});
     await processLiveReceipt(config, receipt);
     expect(line?.status).toBe("pending");
+    expect(projection.buildLiveAllocations).not.toHaveBeenCalled();
+    expect(projection.projectLiveAllocations).not.toHaveBeenCalled();
+    await resolveLiveLineForActor(config, "actor", { sellerId: "seller", orderId: "order", itemId: "item", version: line!.version, selection: [{ lotId: "1", kind: "pack", quantity: 2 }], remember: true });
+    expect(repo.saveLiveRecipe).toHaveBeenCalledWith(config, "scope", "seller", "variant:variant", [{lotId:"1",kind:"pack",quantity:1}]);
+    repo.getLiveRecipe.mockResolvedValue([{lotId:"1",kind:"pack",quantity:1}]);
+    line = null;
+    await processLiveReceipt(config, receipt);
+    expect(line?.status).toBe("applied");
+    expect(projection.buildLiveAllocations).toHaveBeenLastCalledWith(config, expect.anything(), [{lotId:"1",kind:"pack",quantity:2}], undefined);
+  });
+  it("applies an explicitly remembered sealed box recipe but not a bare bulk SKU", async () => {
+    snapshots.getEffectiveSyncSnapshot.mockResolvedValue({lots: [{id:1,lotType:"bulk",externalSku:"sku"}]});
+    await processLiveReceipt(config, receipt);
+    expect(line?.status).toBe("pending");
+    await resolveLiveLineForActor(config, "actor", { sellerId: "seller", orderId: "order", itemId: "item", version: line!.version, selection: [{lotId:"1",kind:"box",quantity:2}], remember: true });
+    expect(repo.saveLiveRecipe).toHaveBeenCalledWith(config,"scope","seller","variant:variant",[{lotId:"1",kind:"box",quantity:1}]);
+    repo.getLiveRecipe.mockResolvedValue([{lotId:"1",kind:"box",quantity:1}]);
+    line = null;
+    await processLiveReceipt(config, receipt);
+    expect(line?.status).toBe("applied");
+    expect(projection.buildLiveAllocations).toHaveBeenLastCalledWith(config,expect.anything(),[{lotId:"1",kind:"box",quantity:2}],undefined);
+  });
+  it("still matches a unique singles SKU; an ambiguous SKU remains pending", async () => {
+    const singles = {id:2,lotType:"singles",singlesPurchases:[{id:3,externalSku:"sku"}]};
+    snapshots.getEffectiveSyncSnapshot.mockResolvedValue({lots: [singles]});
+    await processLiveReceipt(config, receipt);
+    expect(line?.status).toBe("applied");
+    expect(projection.buildLiveAllocations).toHaveBeenCalledWith(config, expect.anything(), [{lotId:"2",kind:"single",quantity:2,singlesPurchaseEntryId:3}], undefined);
+    line = null;
+    snapshots.getEffectiveSyncSnapshot.mockResolvedValue({lots: [{id:1,externalSku:"sku"}, singles]});
+    await processLiveReceipt(config, receipt);
+    expect(line?.status).toBe("pending");
+    expect(projection.buildLiveAllocations).toHaveBeenCalledTimes(1);
+  });
+  it.each([{allowlist: undefined}, {allowlist: []}, {allowlist: ["other-seller"]}, {allowlist: ["*"]}])("holds a remembered recipe for a seller not explicitly allowed: %j", async ({allowlist}) => {
+    const reviewConfig = {...config, whatnotLiveAutoApplySellerIds: allowlist};
+    repo.getLiveRecipe.mockResolvedValue([{lotId:"42",kind:"pack",quantity:3}]);
+    await processLiveReceipt(reviewConfig, receipt);
+    expect(line?.status).toBe("pending");
+    expect(projection.buildLiveAllocations).not.toHaveBeenCalled();
+    expect(projection.projectLiveAllocations).not.toHaveBeenCalled();
+    expect(repo.completeLiveReceipt).toHaveBeenCalledWith(reviewConfig, receipt);
+  });
+  it("requires manual confirmations in review-only mode even for a unique singles SKU", async () => {
+    const reviewConfig = {...config, whatnotLiveAutoApplySellerIds: ["other-seller"]};
+    snapshots.getEffectiveSyncSnapshot.mockResolvedValue({lots:[{id:2,lotType:"singles",singlesPurchases:[{id:3,externalSku:"sku"}]}]});
+    await processLiveReceipt(reviewConfig,receipt);
+    expect(line?.status).toBe("pending");
+    await resolveLiveLineForActor(reviewConfig,"actor",{sellerId:"seller",orderId:"order",itemId:"item",version:line!.version,selection:[{lotId:"2",kind:"single",quantity:2,singlesPurchaseEntryId:3}],remember:true});
+    expect(line?.status).toBe("applied");
+    expect(projection.projectLiveAllocations).toHaveBeenCalledTimes(1);
+    repo.getLiveRecipe.mockResolvedValue([{lotId:"2",kind:"single",quantity:1,singlesPurchaseEntryId:3}]);
+    line = null;
+    await processLiveReceipt(reviewConfig,receipt);
+    expect(line?.status).toBe("pending");
+    expect(projection.projectLiveAllocations).toHaveBeenCalledTimes(1);
+    // Explicitly enabling automation must not retroactively apply this held line.
+    await processLiveReceipt(config,receipt);
+    expect(line?.status).toBe("pending");
+    expect(projection.projectLiveAllocations).toHaveBeenCalledTimes(1);
+  });
+  it("holds previously pending lines after a seller is switched to review-only", async () => {
+    await processLiveReceipt(config, receipt);
+    expect(line?.status).toBe("pending");
+    const reviewConfig = {...config, whatnotLiveAutoApplySellerIds: []};
+    repo.getLiveRecipe.mockResolvedValue([{lotId:"42",kind:"pack",quantity:1}]);
+    await processLiveReceipt(reviewConfig,receipt);
+    expect(line?.requiresManualReview).toBe(true);
+    await processLiveReceipt(config,receipt);
+    expect(line?.status).toBe("pending");
+    expect(projection.projectLiveAllocations).not.toHaveBeenCalled();
+  });
+  it("allows a durable interrupted allocation to recover after switching to review-only", async () => {
+    repo.getLiveRecipe.mockResolvedValue([{lotId:"42",kind:"pack",quantity:1}]);
+    projection.projectLiveAllocations.mockRejectedValueOnce(new Error("Temporary failure"));
+    await expect(processLiveReceipt(config,receipt)).rejects.toThrow("Temporary failure");
+    expect(line?.status).toBe("applying");
+    const reviewConfig = {...config, whatnotLiveAutoApplySellerIds: []};
+    await processLiveReceipt(reviewConfig,receipt);
+    expect(line?.status).toBe("applied");
+    expect(projection.buildLiveAllocations).toHaveBeenCalledTimes(1);
+    expect(projection.projectLiveAllocations).toHaveBeenCalledTimes(2);
+  });
+  it("honors review-only mode in reconciliation and still handles cancellation", async () => {
+    const reviewConfig = {...config, whatnotLiveAutoApplySellerIds: []};
+    repo.listLiveConnections.mockResolvedValue([connection]);
+    rest.listRecentLiveOrders.mockResolvedValue([order]);
+    repo.getLiveRecipe.mockResolvedValue([{lotId:"42",kind:"pack",quantity:1}]);
+    await reconcileLiveOrders(reviewConfig,Date.parse("2026-12-19T02:00:00Z"));
+    expect(line?.status).toBe("pending");
+    expect(projection.projectLiveAllocations).not.toHaveBeenCalled();
+    await resolveLiveLineForActor(reviewConfig,"actor",{sellerId:"seller",orderId:"order",itemId:"item",version:line!.version,selection:[{lotId:"42",kind:"pack",quantity:2}],remember:false});
+    rest.classifyLiveOrderStatus.mockReturnValue("cancelled");
+    await processLiveReceipt(reviewConfig,receipt);
+    expect(line?.status).toBe("cancelled");
+    expect(projection.projectLiveAllocations).toHaveBeenLastCalledWith(reviewConfig,expect.objectContaining({status:"cancelled"}));
   });
   it("rolls back an interrupted allocation before a different selection can be made", async () => {
     await processLiveReceipt(config, receipt);

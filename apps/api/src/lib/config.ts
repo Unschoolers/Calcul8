@@ -76,6 +76,7 @@ export function getConfig(): ApiConfig {
     whatnotWebhookSecret: readEnv("WHATNOT_WEBHOOK_SECRET"),
     whatnotLiveStartAt: readEnv("WHATNOT_LIVE_START_AT"),
     whatnotLiveScopeKey: readEnv("WHATNOT_LIVE_SCOPE_KEY"),
+    whatnotLiveAutoApplySellerIds: parseCsv(readEnv("WHATNOT_LIVE_AUTO_APPLY_SELLER_IDS")),
     shopifyClientId: readEnv("SHOPIFY_CLIENT_ID"),
     shopifyClientSecret: readEnv("SHOPIFY_CLIENT_SECRET"),
     shopifyRedirectUri: readEnv("SHOPIFY_REDIRECT_URI"),

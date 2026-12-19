@@ -59,6 +59,7 @@ export interface ApiConfig {
   whatnotWebhookSecret?: string;
   whatnotLiveStartAt?: string;
   whatnotLiveScopeKey?: string;
+  whatnotLiveAutoApplySellerIds?: string[];
   shopifyClientId?: string;
   shopifyClientSecret?: string;
   shopifyRedirectUri?: string;

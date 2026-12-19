@@ -265,3 +265,13 @@ test("config throws when required Cosmos variables are missing", () => {
   );
 });
 
+
+
+test("Whatnot automatic processing requires a per-seller opt-in", () => {
+  withEnv({...requiredBaseEnv(), WHATNOT_LIVE_AUTO_APPLY_SELLER_IDS: undefined}, () => {
+    assert.deepEqual(getConfig().whatnotLiveAutoApplySellerIds, []);
+  });
+  withEnv({...requiredBaseEnv(), WHATNOT_LIVE_AUTO_APPLY_SELLER_IDS: " seller-a, seller-b ,, "}, () => {
+    assert.deepEqual(getConfig().whatnotLiveAutoApplySellerIds, ["seller-a", "seller-b"]);
+  });
+});
