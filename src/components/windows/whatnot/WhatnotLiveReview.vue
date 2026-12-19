@@ -43,8 +43,20 @@ async function sync(current: number): Promise<boolean> {
   if (outcome.kind === "failure" || outcome.kind === "conflict") loadError.value = app.t("whatnotLiveSyncError");
   return false;
 }
+function isReviewResponse(value: unknown): value is { enabled: boolean; lines: Line[]; revision?: string | null } {
+  if (!value || typeof value !== "object") return false;
+  const body = value as { enabled?: unknown; lines?: unknown; revision?: unknown };
+  return typeof body.enabled === "boolean" && Array.isArray(body.lines) && body.lines.every(isLine)
+    && (body.revision == null || typeof body.revision === "string");
+}
+function sameLine(left: Line, right: Line): boolean {
+  return left.sellerId === right.sellerId && left.orderId === right.orderId && left.itemId === right.itemId;
+}
+function canRefresh(): boolean {
+  return Boolean(app.googleProfileEmail && app.whatnotConnectionSummary?.connected && !document.hidden && !refreshInFlight);
+}
 async function refresh() {
-  if (!app.googleProfileEmail || !app.whatnotConnectionSummary?.connected || document.hidden || refreshInFlight) return;
+  if (!canRefresh()) return;
   refreshInFlight = true;
   const current = generation;
   const sequence = ++refreshSequence;
@@ -52,17 +64,18 @@ async function refresh() {
   try {
     const result = await fetchWhatnotJson(requestApp, "/integrations/whatnot/live/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(scopeBody()) }, "Failed to load live Whatnot sales.", { expireAuthOn401: false, retryUnsafeMethods: true });
     if (current !== generation || sequence !== refreshSequence || !result.ok) return;
-    const body = result.body as { enabled?: boolean; lines?: Line[]; revision?: string | null } | null;
-    if (typeof body?.enabled !== "boolean" || !Array.isArray(body.lines) || !body.lines.every(isLine) || (body.revision != null && typeof body.revision !== "string")) {
+    const body = result.body;
+    if (!isReviewResponse(body)) {
       loadError.value = app.t("whatnotLiveInvalidResponse");
       return;
     }
     loadError.value = "";
     enabled.value = body.enabled;
     lines.value = body.lines;
-    if (selected.value && !lines.value.some(line => line.sellerId === selected.value?.sellerId && line.orderId === selected.value?.orderId && line.itemId === selected.value?.itemId && line.version === selected.value?.version && line.status === "pending")) selected.value = null;
+    const selectedLine = selected.value;
+    if (selectedLine && !lines.value.some(line => sameLine(line, selectedLine) && line.version === selectedLine.version && line.status === "pending")) selected.value = null;
     const revision = body.revision ?? null;
-    if (body.enabled && (lastRevision === undefined || lastRevision !== revision)) {
+    if (body.enabled && lastRevision !== revision) {
       const synced = await sync(current);
       if (current === generation && synced) lastRevision = revision;
     }
@@ -86,28 +99,36 @@ function stock(allocation: Allocation): string {
   return inventory.valid ? app.t("whatnotLiveStockSummary", { boxes: inventory.sealedBoxes, packs: inventory.loosePacks }) : "";
 }
 function select(line: Line) { if (busy.value) return; selected.value = line; allocations.value = [{ ...blank(), quantity: line.quantity }]; resolutionError.value = ""; remember.value = false; customRevenue.value = false; }
+function buildResolutionRequest(line: Line, retryLine?: Line) {
+  const selection = retryLine ? [] : allocations.value.map(a => ({ lotId: String(a.lotId), kind: a.kind, quantity: Number(a.quantity), ...(a.kind === "single" ? { singlesPurchaseEntryId: Number(a.singlesPurchaseEntryId) } : {}) }));
+  return { ...scopeBody(), sellerId: line.sellerId, orderId: line.orderId, itemId: line.itemId, version: line.version, selection, ...(!retryLine && customRevenue.value ? { revenueCents: allocations.value.map(a => cents(a.revenue)) } : {}), remember: retryLine ? false : remember.value };
+}
+function applyResolutionResult(body: unknown, line: Line): boolean {
+  const responseLine = (body as { line?: unknown } | null)?.line;
+  if (!isLine(responseLine) || !sameLine(responseLine, line)) {
+    resolutionError.value = app.t("whatnotLiveInvalidResponse");
+    selected.value = null;
+    return false;
+  }
+  // Invalidate an older review response before displaying the mutation result.
+  refreshSequence++;
+  refreshInFlight = false;
+  lines.value = lines.value.map(item => sameLine(item, line) ? responseLine : item);
+  selected.value = null;
+  if (responseLine.status === "pending") resolutionError.value = responseLine.error || app.t("whatnotLiveResolvePending");
+  return true;
+}
 async function resolve(retryLine?: Line) {
   if ((!retryLine && (!selected.value || !valid.value)) || busy.value) return;
   const line = retryLine ?? selected.value!;
   const current = generation;
   busy.value = true;
   try {
-    const selection = retryLine ? [] : allocations.value.map(a => ({ lotId: String(a.lotId), kind: a.kind, quantity: Number(a.quantity), ...(a.kind === "single" ? { singlesPurchaseEntryId: Number(a.singlesPurchaseEntryId) } : {}) }));
-    const result = await fetchWhatnotJson(app, "/integrations/whatnot/live/resolve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...scopeBody(), sellerId: line.sellerId, orderId: line.orderId, itemId: line.itemId, version: line.version, selection, ...(!retryLine && customRevenue.value ? { revenueCents: allocations.value.map(a => cents(a.revenue)) } : {}), remember: retryLine ? false : remember.value }) }, "Failed to match live Whatnot sale.");
+    const requestBody = buildResolutionRequest(line, retryLine);
+    const result = await fetchWhatnotJson(app, "/integrations/whatnot/live/resolve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(requestBody) }, "Failed to match live Whatnot sale.");
     if (current !== generation) return;
     if (result.ok) {
-      const responseLine = (result.body as { line?: unknown } | null)?.line;
-      if (!isLine(responseLine) || responseLine.sellerId !== line.sellerId || responseLine.orderId !== line.orderId || responseLine.itemId !== line.itemId) {
-        resolutionError.value = app.t("whatnotLiveInvalidResponse");
-        selected.value = null;
-        return;
-      }
-      // Invalidate an older review response before displaying the mutation result.
-      refreshSequence++;
-      refreshInFlight = false;
-      lines.value = lines.value.map(item => item.sellerId === line.sellerId && item.orderId === line.orderId && item.itemId === line.itemId ? responseLine : item);
-      selected.value = null;
-      if (responseLine.status === "pending") resolutionError.value = responseLine.error || app.t("whatnotLiveResolvePending");
+      if (!applyResolutionResult(result.body, line)) return;
       await sync(current);
       if (current === generation) await refresh();
     } else await refresh();

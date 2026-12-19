@@ -504,6 +504,13 @@ test("runWheelAutoPreviewAnimation spins visually without recording preview proo
   assert.equal((vm.scheduleNextWheelAutospin as ReturnType<typeof vi.fn>).mock.calls.length, 1);
 });
 
+test("recordSpinResult saves an unbound result before yielding", async () => {
+  const vm = createSpinVm("live");
+  const pending = wheelSpinMethods.recordSpinResult.call(vm as never, 0);
+  assert.equal((vm.saveWheelSession as ReturnType<typeof vi.fn>).mock.calls.length, 1);
+  await pending;
+});
+
 test("recordSpinResult initializes pending inventory issues when older wheel state is missing the array", async () => {
   const state = createGameWindowState() as Record<string, unknown>;
   state.wheelMode = "live";

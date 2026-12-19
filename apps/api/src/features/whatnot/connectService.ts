@@ -87,6 +87,33 @@ export async function createWhatnotConnectUrlForActor(
   return buildWhatnotAuthorizeUrl(config, state);
 }
 
+async function handleWhatnotOAuthError(
+  config: ApiConfig,
+  input: { state?: string; error: string; errorDescription?: string }
+): Promise<{ redirectUrl: string }> {
+  let callbackScopeType: "user" | "workspace" = "user";
+  let callbackAppReturnUrl: string | undefined;
+  const pendingState = normalizeId(input.state);
+  if (pendingState) {
+    try {
+      const oauthState = await createOrConsumeValidOAuthState(config, pendingState);
+      callbackScopeType = oauthState.scopeType;
+      callbackAppReturnUrl = oauthState.appReturnUrl;
+    } catch (error) {
+      reportRecoverableError("whatnot.oauth.read-callback-state", error);
+    }
+  }
+  return {
+    redirectUrl: resolveWhatnotAppCallbackUrl(
+      config,
+      "error",
+      callbackScopeType,
+      input.errorDescription || input.error,
+      callbackAppReturnUrl
+    )
+  };
+}
+
 export async function handleWhatnotOAuthCallback(
   config: ApiConfig,
   input: {
@@ -97,27 +124,7 @@ export async function handleWhatnotOAuthCallback(
   }
 ): Promise<{ redirectUrl: string }> {
   if (input.error) {
-    let callbackScopeType: "user" | "workspace" = "user";
-    let callbackAppReturnUrl: string | undefined;
-    const pendingState = normalizeId(input.state);
-    if (pendingState) {
-      try {
-        const oauthState = await createOrConsumeValidOAuthState(config, pendingState);
-        callbackScopeType = oauthState.scopeType;
-        callbackAppReturnUrl = oauthState.appReturnUrl;
-      } catch (error) {
-        reportRecoverableError("whatnot.oauth.read-callback-state", error);
-      }
-    }
-    return {
-      redirectUrl: resolveWhatnotAppCallbackUrl(
-        config,
-        "error",
-        callbackScopeType,
-        input.errorDescription || input.error,
-        callbackAppReturnUrl
-      )
-    };
+    return await handleWhatnotOAuthError(config, { ...input, error: input.error });
   }
 
   const state = normalizeId(input.state);
@@ -147,19 +154,7 @@ export async function handleWhatnotOAuthCallback(
       reportRecoverableError("whatnot.oauth.live-identity", error);
     }
   }
-  let identity: { externalAccountId: string; externalDisplayName: string };
-  try {
-    identity = await fetchWhatnotSellerIdentity(config, tokens.accessToken);
-  } catch (error) {
-    if (!liveIdentity) throw error;
-    reportRecoverableError("whatnot.oauth.legacy-identity", error);
-    const previous = await getWhatnotConnection(config, oauthState.scopeKey);
-    identity = {
-      externalAccountId: previous?.liveSellerId === liveIdentity.sellerId && previous.externalAccountId
-        ? previous.externalAccountId : liveIdentity.sellerId,
-      externalDisplayName: liveIdentity.displayName
-    };
-  }
+  const identity = await resolveCallbackIdentity(config, oauthState.scopeKey, tokens.accessToken, liveIdentity);
   await upsertWhatnotConnection(config, {
     id: "",
     docType: "whatnot_connection",
@@ -193,6 +188,28 @@ export async function handleWhatnotOAuthCallback(
       oauthState.appReturnUrl
     )
   };
+}
+
+async function resolveCallbackIdentity(
+  config: ApiConfig,
+  scopeKey: string,
+  accessToken: string,
+  liveIdentity: { sellerId: string; displayName: string } | undefined
+): Promise<{ externalAccountId: string; externalDisplayName: string }> {
+  let identity: { externalAccountId: string; externalDisplayName: string };
+  try {
+    identity = await fetchWhatnotSellerIdentity(config, accessToken);
+  } catch (error) {
+    if (!liveIdentity) throw error;
+    reportRecoverableError("whatnot.oauth.legacy-identity", error);
+    const previous = await getWhatnotConnection(config, scopeKey);
+    identity = {
+      externalAccountId: previous?.liveSellerId === liveIdentity.sellerId && previous.externalAccountId
+        ? previous.externalAccountId : liveIdentity.sellerId,
+      externalDisplayName: liveIdentity.displayName
+    };
+  }
+  return identity;
 }
 
 export async function disconnectWhatnotForActor(

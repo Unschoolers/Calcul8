@@ -1,3 +1,4 @@
+import type { CaughtError } from "../shared/recoverable-error.ts";
 import type {
   LivePricingHydrationContext,
   QueuedLivePricingContext
@@ -149,6 +150,105 @@ export async function hydrateAuthoritativeLivePricingForLot(
   }
 }
 
+async function recoverLivePricingConflict(
+  context: QueuedLivePricingContext,
+  state: LivePricingQueueState,
+  snapshot: QueuedLivePricingSnapshot,
+  currentSnapshot: QueuedLivePricingSnapshot,
+  conflictRetried: boolean
+): Promise<{ kind: "retry"; snapshot: QueuedLivePricingSnapshot } | { kind: "review" | "stop" }> {
+  if (conflictRetried) {
+    context.notify(translateAppMessage(context.preferredLanguage, "liveNoticeConflictReview"), "warning");
+    return { kind: "review" };
+  }
+  if (!isSnapshotCurrent(context, currentSnapshot)) return { kind: "stop" };
+  const latest = await fetchAuthoritativeLivePricing(context, currentSnapshot.lotId, requestOptions(context, currentSnapshot)).catch(() => null);
+  if (!isSnapshotCurrent(context, currentSnapshot)) return { kind: "stop" };
+  if (!latest) {
+    context.notify(translateAppMessage(context.preferredLanguage, "liveNoticeConflictRetryUnavailable"), "warning");
+    return { kind: "stop" };
+  }
+  context.currentLivePricingVersion = latest.version;
+  context.livePricingHydrationStatus = "hydrated";
+  context.livePricingHydratedLotId = currentSnapshot.lotId;
+  const queued = state.queuedSnapshot;
+  if (queued && isSnapshotCurrent(context, queued)) {
+    state.queuedSnapshot = Object.assign({}, queued, { baseVersion: latest.version ?? 0 });
+  }
+  context.notify(translateAppMessage(context.preferredLanguage, "liveNoticeConflictRetrying"), "info");
+  return { kind: "retry", snapshot: { ...snapshot, baseVersion: latest.version ?? 0 } };
+}
+
+function applyQueuedLivePricingSave(
+  context: QueuedLivePricingContext, state: LivePricingQueueState,
+  currentSnapshot: QueuedLivePricingSnapshot,
+  saved: Awaited<ReturnType<typeof saveAuthoritativeLivePricing>>, notifySuccess: boolean
+): void {
+  context.currentLivePricingVersion = saved.version;
+  context.livePricingHydrationStatus = "hydrated";
+  context.livePricingHydratedLotId = currentSnapshot.lotId;
+  state.lastSavedHash = createLivePricingHash({
+    ...currentSnapshot,
+    liveSpotPrice: saved.liveSpotPrice,
+    liveBoxPriceSell: saved.liveBoxPriceSell,
+    livePackPrice: saved.livePackPrice,
+    baseVersion: saved.version ?? 0
+  });
+  const queuedAfterSave: QueuedLivePricingSnapshot | null = state.queuedSnapshot;
+  if (queuedAfterSave && isSnapshotCurrent(context, queuedAfterSave)) {
+    state.queuedSnapshot = Object.assign({}, queuedAfterSave, { baseVersion: saved.version ?? 0 });
+  }
+  markLivePricingPollingBaseline(context as object, {
+    liveSpotPrice: saved.liveSpotPrice,
+    liveBoxPriceSell: saved.liveBoxPriceSell,
+    livePackPrice: saved.livePackPrice,
+    currentLivePricingVersion: saved.version
+  });
+  if (notifySuccess) context.notify(translateAppMessage(context.preferredLanguage, "liveNoticePricesSaved"), "success");
+}
+
+async function handleLivePricingSaveError(error: CaughtError, context: QueuedLivePricingContext, state: LivePricingQueueState, snapshots: { snapshot: QueuedLivePricingSnapshot; currentSnapshot: QueuedLivePricingSnapshot; conflictRetried: boolean }): Promise<{ kind: "retry"; snapshot: QueuedLivePricingSnapshot } | { kind: "review" | "stop" }> {
+  const { snapshot, currentSnapshot, conflictRetried } = snapshots;
+  if (!isSnapshotCurrent(context, currentSnapshot)) return { kind: "stop" };
+  if (error instanceof SalesLiveApiError && error.status === 409) {
+    return recoverLivePricingConflict(context, state, snapshot, currentSnapshot, conflictRetried);
+  }
+  const message = error instanceof Error && error.message.trim()
+    ? error.message
+    : translateAppMessage(context.preferredLanguage, "liveNoticeSaveFailed");
+  context.notify(message, "error");
+  return { kind: "stop" };
+}
+
+async function saveQueuedLivePricing(context: QueuedLivePricingContext, state: LivePricingQueueState, snapshot: QueuedLivePricingSnapshot, notifySuccess: boolean): Promise<boolean> {
+  let currentSnapshot = snapshot;
+  let conflictRetried = false;
+  while (true) {
+    if (!isSnapshotCurrent(context, currentSnapshot)) return true;
+    let saved;
+    try {
+      saved = await saveAuthoritativeLivePricing(context, currentSnapshot.lotId, {
+        liveSpotPrice: currentSnapshot.liveSpotPrice,
+        liveBoxPriceSell: currentSnapshot.liveBoxPriceSell,
+        livePackPrice: currentSnapshot.livePackPrice,
+        currentLivePricingVersion: currentSnapshot.baseVersion
+      }, requestOptions(context, currentSnapshot));
+    } catch (error) {
+      const recovery = await handleLivePricingSaveError(error, context, state, { snapshot, currentSnapshot, conflictRetried });
+      if (recovery.kind === "retry") {
+        currentSnapshot = recovery.snapshot;
+        conflictRetried = true;
+        continue;
+      }
+      return recovery.kind !== "review";
+    }
+
+    if (!isSnapshotCurrent(context, currentSnapshot)) return true;
+    applyQueuedLivePricingSave(context, state, currentSnapshot, saved, notifySuccess);
+    return true;
+  }
+}
+
 async function flushQueuedLivePricingSave(context: QueuedLivePricingContext, notifySuccess = true): Promise<void> {
   const state = getLivePricingQueueState(context as object);
   if (state.inFlight || !state.queuedSnapshot) {
@@ -165,79 +265,9 @@ async function flushQueuedLivePricingSave(context: QueuedLivePricingContext, not
   state.inFlight = true;
   state.queuedSnapshot = null;
 
-  let currentSnapshot = snapshot;
-  let conflictRetried = false;
   let drainQueuedSnapshot = true;
   try {
-    while (true) {
-      if (!isSnapshotCurrent(context, currentSnapshot)) return;
-      let saved;
-      try {
-        saved = await saveAuthoritativeLivePricing(context, currentSnapshot.lotId, {
-          liveSpotPrice: currentSnapshot.liveSpotPrice,
-          liveBoxPriceSell: currentSnapshot.liveBoxPriceSell,
-          livePackPrice: currentSnapshot.livePackPrice,
-          currentLivePricingVersion: currentSnapshot.baseVersion
-        }, requestOptions(context, currentSnapshot));
-      } catch (error) {
-        if (!isSnapshotCurrent(context, currentSnapshot)) return;
-        if (error instanceof SalesLiveApiError && error.status === 409) {
-          if (conflictRetried) {
-            drainQueuedSnapshot = false;
-            context.notify(translateAppMessage(context.preferredLanguage, "liveNoticeConflictReview"), "warning");
-            return;
-          }
-          // Check ownership before dispatching recovery GET. The API also checks before each network/auth action.
-          if (!isSnapshotCurrent(context, currentSnapshot)) return;
-          const latest = await fetchAuthoritativeLivePricing(context, currentSnapshot.lotId, requestOptions(context, currentSnapshot)).catch(() => null);
-          if (!isSnapshotCurrent(context, currentSnapshot)) return;
-          if (!latest) {
-            context.notify(translateAppMessage(context.preferredLanguage, "liveNoticeConflictRetryUnavailable"), "warning");
-            return;
-          }
-          context.currentLivePricingVersion = latest.version;
-          context.livePricingHydrationStatus = "hydrated";
-          context.livePricingHydratedLotId = currentSnapshot.lotId;
-          const queuedAfterConflict: QueuedLivePricingSnapshot | null = state.queuedSnapshot;
-          if (queuedAfterConflict && isSnapshotCurrent(context, queuedAfterConflict)) {
-            state.queuedSnapshot = Object.assign({}, queuedAfterConflict, { baseVersion: latest.version ?? 0 });
-          }
-          currentSnapshot = { ...snapshot, baseVersion: latest.version ?? 0 };
-          conflictRetried = true;
-          context.notify(translateAppMessage(context.preferredLanguage, "liveNoticeConflictRetrying"), "info");
-          continue;
-        }
-        const message = error instanceof Error && error.message.trim()
-          ? error.message
-          : translateAppMessage(context.preferredLanguage, "liveNoticeSaveFailed");
-        context.notify(message, "error");
-        return;
-      }
-
-      if (!isSnapshotCurrent(context, currentSnapshot)) return;
-      context.currentLivePricingVersion = saved.version;
-      context.livePricingHydrationStatus = "hydrated";
-      context.livePricingHydratedLotId = currentSnapshot.lotId;
-      state.lastSavedHash = createLivePricingHash({
-        ...currentSnapshot,
-        liveSpotPrice: saved.liveSpotPrice,
-        liveBoxPriceSell: saved.liveBoxPriceSell,
-        livePackPrice: saved.livePackPrice,
-        baseVersion: saved.version ?? 0
-      });
-      const queuedAfterSave: QueuedLivePricingSnapshot | null = state.queuedSnapshot;
-      if (queuedAfterSave && isSnapshotCurrent(context, queuedAfterSave)) {
-        state.queuedSnapshot = Object.assign({}, queuedAfterSave, { baseVersion: saved.version ?? 0 });
-      }
-      markLivePricingPollingBaseline(context as object, {
-        liveSpotPrice: saved.liveSpotPrice,
-        liveBoxPriceSell: saved.liveBoxPriceSell,
-        livePackPrice: saved.livePackPrice,
-        currentLivePricingVersion: saved.version
-      });
-      if (notifySuccess) context.notify(translateAppMessage(context.preferredLanguage, "liveNoticePricesSaved"), "success");
-      return;
-    }
+    drainQueuedSnapshot = await saveQueuedLivePricing(context, state, snapshot, notifySuccess);
   } finally {
     state.inFlight = false;
     if (!drainQueuedSnapshot && state.timeoutId != null) {

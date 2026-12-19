@@ -89,6 +89,77 @@ function topBuyerSummary(sales: Sale[], lot: Pick<Lot, "lotType" | "packsPerBox"
   })[0] ?? null;
 }
 
+function appendSalesActivityKpis(
+  vm: Record<string, unknown>, kpis: AppKpiItem[],
+  { topBuyer, lastSale, lot, lotType, packsPerBox, soldItems, averageNet, itemLabel }: {
+    topBuyer: ReturnType<typeof topBuyerSummary>; lastSale: Sale | undefined;
+    lot: Pick<Lot, "lotType" | "packsPerBox">; lotType: string; packsPerBox: number;
+    soldItems: number; averageNet: number; itemLabel: string;
+  }
+): void {
+  kpis.push({
+    id: "top-buyer",
+    label: resolveSalesTranslation(vm, "salesKpiTopBuyerLabel", "Top buyer"),
+    value: topBuyer?.name || resolveSalesTranslation(vm, "salesKpiNoSalesValue", "None"),
+    meta: topBuyer
+      ? `${formatSalesKpiUnits(vm, topBuyer.units)} ${itemLabel} • $${formatSalesKpiCurrency(vm, topBuyer.gross)}`
+      : resolveSalesTranslation(vm, "salesKpiNoBuyerMeta", "No named buyer yet"),
+    icon: "mdi-account-star-outline",
+    tone: "neutral"
+  });
+
+  kpis.push({
+    id: "last-sale",
+    label: resolveSalesTranslation(vm, "salesKpiLastSaleLabel", "Last sale"),
+    value: lastSale ? formatSalesKpiDate(vm, lastSale.date) : resolveSalesTranslation(vm, "salesKpiNoSalesValue", "None"),
+    meta: lastSale
+      ? `${formatSalesKpiUnits(vm, saleUnits(lastSale, lot))} ${resolveSalesTranslation(vm, saleUnits(lastSale, lot) === 1 ? "salesKpiItemNetMeta" : "salesKpiItemsNetMeta", saleUnits(lastSale, lot) === 1 ? "item net" : "items net")} $${formatSalesKpiCurrency(vm, saleNetRevenue(lastSale))}`
+      : resolveSalesTranslation(vm, "salesKpiNoSalesMeta", "Record a sale to start tracking"),
+    icon: "mdi-calendar-clock",
+    tone: "neutral"
+  });
+
+  if (lotType !== "singles") appendBoxProgressKpi(vm, kpis, packsPerBox, soldItems);
+
+  if (lotType === "singles") {
+    kpis.push({
+      id: "avg-net",
+      label: resolveSalesTranslation(vm, "salesKpiAvgNetItemLabel", "Avg net/item"),
+      value: `$${formatSalesKpiCurrency(vm, averageNet)}`,
+      meta: resolveSalesTranslation(vm, "salesKpiAvgNetItemMeta", "Across sold items"),
+      icon: "mdi-cash-multiple",
+      tone: "neutral"
+    });
+  }
+
+}
+
+function appendBoxProgressKpi(vm: Record<string, unknown>, kpis: AppKpiItem[], packsPerBox: number, soldItems: number): void {
+  const currentBoxSold = packsPerBox > 0 ? soldItems % packsPerBox : 0;
+  const toNextBox = packsPerBox > 0 && currentBoxSold > 0 ? packsPerBox - currentBoxSold : 0;
+  kpis.push({
+    id: "box-progress",
+    label: resolveSalesTranslation(vm, "salesKpiNextBoxLabel", "Next full box"),
+    value: `${formatSalesKpiUnits(vm, toNextBox)} ${resolveSalesTranslation(vm, "salesKpiToNextBoxValue", "to next box")}`,
+    meta: packsPerBox > 0
+      ? `${formatSalesKpiUnits(vm, currentBoxSold)} / ${formatSalesKpiUnits(vm, packsPerBox)} ${resolveSalesTranslation(vm, "salesKpiCurrentBoxMeta", "current box")}`
+      : resolveSalesTranslation(vm, "salesKpiBoxUnavailableMeta", "Set packs per box"),
+    icon: "mdi-package-variant-closed",
+    tone: "neutral"
+  });
+}
+
+function linkedSinglesEntryLabel(entries: SinglesPurchaseEntry[], id: number): string {
+  const entry = entries.find((candidate) => Number(candidate.id) === id);
+  if (!entry) return "";
+  const item = String(entry.item || "").trim();
+  const cardNumber = String(entry.cardNumber || "").trim();
+  if (item && cardNumber) return `${item} #${cardNumber}`;
+  if (item) return item;
+  if (cardNumber) return `#${cardNumber}`;
+  return "";
+}
+
 function salesProgressPercent(vm: Record<string, unknown>): number {
   const lotType = String(vm.currentLotType || "bulk");
   if (lotType === "singles") {
@@ -310,53 +381,7 @@ export const SalesWindowDefinition = {
         tone: "neutral"
       });
 
-      kpis.push({
-        id: "top-buyer",
-        label: resolveSalesTranslation(this, "salesKpiTopBuyerLabel", "Top buyer"),
-        value: topBuyer?.name || resolveSalesTranslation(this, "salesKpiNoSalesValue", "None"),
-        meta: topBuyer
-          ? `${formatSalesKpiUnits(this, topBuyer.units)} ${itemLabel} • $${formatSalesKpiCurrency(this, topBuyer.gross)}`
-          : resolveSalesTranslation(this, "salesKpiNoBuyerMeta", "No named buyer yet"),
-        icon: "mdi-account-star-outline",
-        tone: "neutral"
-      });
-
-      kpis.push({
-        id: "last-sale",
-        label: resolveSalesTranslation(this, "salesKpiLastSaleLabel", "Last sale"),
-        value: lastSale ? formatSalesKpiDate(this, lastSale.date) : resolveSalesTranslation(this, "salesKpiNoSalesValue", "None"),
-        meta: lastSale
-          ? `${formatSalesKpiUnits(this, saleUnits(lastSale, lot))} ${resolveSalesTranslation(this, saleUnits(lastSale, lot) === 1 ? "salesKpiItemNetMeta" : "salesKpiItemsNetMeta", saleUnits(lastSale, lot) === 1 ? "item net" : "items net")} $${formatSalesKpiCurrency(this, saleNetRevenue(lastSale))}`
-          : resolveSalesTranslation(this, "salesKpiNoSalesMeta", "Record a sale to start tracking"),
-        icon: "mdi-calendar-clock",
-        tone: "neutral"
-      });
-
-      if (lotType !== "singles") {
-        const currentBoxSold = packsPerBox > 0 ? soldItems % packsPerBox : 0;
-        const toNextBox = packsPerBox > 0 && currentBoxSold > 0 ? packsPerBox - currentBoxSold : 0;
-        kpis.push({
-          id: "box-progress",
-          label: resolveSalesTranslation(this, "salesKpiNextBoxLabel", "Next full box"),
-          value: `${formatSalesKpiUnits(this, toNextBox)} ${resolveSalesTranslation(this, "salesKpiToNextBoxValue", "to next box")}`,
-          meta: packsPerBox > 0
-            ? `${formatSalesKpiUnits(this, currentBoxSold)} / ${formatSalesKpiUnits(this, packsPerBox)} ${resolveSalesTranslation(this, "salesKpiCurrentBoxMeta", "current box")}`
-            : resolveSalesTranslation(this, "salesKpiBoxUnavailableMeta", "Set packs per box"),
-          icon: "mdi-package-variant-closed",
-          tone: "neutral"
-        });
-      }
-
-      if (lotType === "singles") {
-        kpis.push({
-          id: "avg-net",
-          label: resolveSalesTranslation(this, "salesKpiAvgNetItemLabel", "Avg net/item"),
-          value: `$${formatSalesKpiCurrency(this, averageNet)}`,
-          meta: resolveSalesTranslation(this, "salesKpiAvgNetItemMeta", "Across sold items"),
-          icon: "mdi-cash-multiple",
-          tone: "neutral"
-        });
-      }
+      appendSalesActivityKpis(this, kpis, { topBuyer, lastSale, lot, lotType, packsPerBox, soldItems, averageNet, itemLabel });
 
       return kpis;
     },
@@ -462,40 +487,20 @@ export const SalesWindowDefinition = {
       const lotType = (this as Record<string, unknown>).currentLotType;
       if (lotType !== "singles") return "";
 
+      const entries = ((this as Record<string, unknown>).singlesPurchases || []) as SinglesPurchaseEntry[];
       if (Array.isArray(sale?.singlesItems) && sale.singlesItems.length > 0) {
-        const entries = ((this as Record<string, unknown>).singlesPurchases || []) as SinglesPurchaseEntry[];
-        const linkedEntryIds = sale.singlesItems
+        const uniqueIds = [...new Set(sale.singlesItems
           .map((line) => Number(line?.singlesPurchaseEntryId))
           .filter((value) => Number.isFinite(value) && value > 0)
-          .map((value) => Math.floor(value));
-        const uniqueIds = [...new Set(linkedEntryIds)];
+          .map((value) => Math.floor(value)))];
         if (uniqueIds.length !== 1) {
           return uniqueIds.length > 1 ? `${uniqueIds.length} ${resolveSalesTranslation(this as Record<string, unknown>, "salesItemsLabel", "items")}` : "";
         }
-        const entry = entries.find((candidate) => Number(candidate.id) === uniqueIds[0]);
-        if (!entry) return "";
-        const item = String(entry.item || "").trim();
-        const cardNumber = String(entry.cardNumber || "").trim();
-        if (item && cardNumber) return `${item} #${cardNumber}`;
-        if (item) return item;
-        if (cardNumber) return `#${cardNumber}`;
-        return "";
+        return linkedSinglesEntryLabel(entries, uniqueIds[0]);
       }
-
       const rawId = Number(sale?.singlesPurchaseEntryId);
       if (!Number.isFinite(rawId) || rawId <= 0) return "";
-
-      const entryId = Math.floor(rawId);
-      const entries = ((this as Record<string, unknown>).singlesPurchases || []) as SinglesPurchaseEntry[];
-      const entry = entries.find((candidate) => Number(candidate.id) === entryId);
-      if (!entry) return "";
-
-      const item = String(entry.item || "").trim();
-      const cardNumber = String(entry.cardNumber || "").trim();
-      if (item && cardNumber) return `${item} #${cardNumber}`;
-      if (item) return item;
-      if (cardNumber) return `#${cardNumber}`;
-      return "";
+      return linkedSinglesEntryLabel(entries, Math.floor(rawId));
     },
 
     saleListTitle(sale: Sale): string {

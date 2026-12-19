@@ -65,6 +65,25 @@ function saleMatchesPlannedExternalIdentity(
   return plannedHashes.some((hash) => hashes.has(hash));
 }
 
+function saleMatchesPlannedBase(
+  plannedSale: Awaited<ReturnType<typeof getSaleDocument>>,
+  plan: WhatnotConfirmationRuntimeOperation["plan"]
+): boolean {
+  return plannedSale
+    ? plannedSale.version === (plan.expectedSaleVersion ?? 0)
+      && normalizeId(plannedSale.mutationId) === normalizeId(plan.expectedSaleMutationId)
+    : (plan.expectedSaleVersion ?? 0) === 0;
+}
+
+function assertRtyhPacksCount(operation: WhatnotConfirmationRuntimeOperation): void {
+  const decision = operation.decision;
+  const targetSaleType = operation.plan.targetSaleType ?? "pack";
+  if (decision && operation.plan.updateMode !== "manual" && targetSaleType === "rtyh"
+    && (!Number.isFinite(Number(decision.packsCount)) || Number(decision.packsCount) <= 0)) {
+    throw new HttpError(400, `RTYH rows require packs sold for row ${operation.rows[0]!.rowId}.`);
+  }
+}
+
 export async function runWhatnotConfirmationPlan(
   config: ApiConfig,
   input: {
@@ -97,63 +116,42 @@ export async function runWhatnotConfirmationPlan(
     batch = renewed;
   };
 
-  for (const operation of input.operations) {
+  const recoverNewSale = async (
+    operation: WhatnotConfirmationRuntimeOperation,
+    lotId: string,
+    saleIdNumber: number,
+    plannedSale: Awaited<ReturnType<typeof getSaleDocument>>,
+    hasPersistedOperationMapping: boolean
+  ): Promise<boolean> => {
     const row = operation.rows[0]!;
-    const decision = operation.decision;
+    input.onPhase(operation.plan.operationKey, "sale_recovery");
+    const recoveredSale = await findSaleDocumentForWhatnotRecovery(config, {
+      scopeKey: input.scopeKey, mutationId: operation.plan.mutationId,
+      externalAccountId: row.externalAccountId, externalOrderId: row.externalOrderId,
+      externalOrderItemId: row.externalOrderItemId, allowExternalIdentityMatch: true
+    });
+    if (recoveredSale) {
+      if (normalizeId(recoveredSale.lotId) !== normalizeId(lotId) || normalizeId(recoveredSale.saleId) !== String(saleIdNumber)) {
+        throw new HttpError(409, "A recovered Whatnot sale belongs to a different planned identity.", "RECOVERY_CONFLICT");
+      }
+      return false;
+    }
+    if (plannedSale || hasPersistedOperationMapping) {
+      throw new HttpError(409, "The planned Whatnot sale changed or was removed before recovery completed.", "RECOVERY_CONFLICT");
+    }
+    return true;
+  };
+
+  const shouldWritePlannedSale = async (
+    operation: WhatnotConfirmationRuntimeOperation,
+    lotId: string,
+    saleIdNumber: number
+  ): Promise<boolean> => {
     const operationKey = operation.plan.operationKey;
-    const completedOperation = batch.confirmationProgress?.[operationKey];
-    if (completedOperation) {
-      if (completedOperation.outcome === "imported") importedCount += 1;
-      else if (completedOperation.outcome === "updated") updatedCount += 1;
-      else skippedCount += 1;
-      continue;
-    }
-
-    if (operation.plan.updateMode === "skip") {
-      await renewLease(operationKey, "checkpoint");
-      batch = await checkpointWhatnotImportOperation(config, {
-        scopeKey: input.scopeKey,
-        batchId: batch.batchId,
-        attemptId: input.attemptId,
-        operationKey,
-        outcome: "skipped",
-        completedAt: new Date().toISOString(),
-        leaseExpiresAt: new Date(Date.now() + input.leaseMs).toISOString()
-      });
-      skippedCount += 1;
-      continue;
-    }
-    if (!decision || !operation.lot || !operation.plan.saleId || !operation.plan.lotId) {
-      throw new HttpError(409, "Stored Whatnot confirmation plan is incomplete.", "RECOVERY_CONFLICT");
-    }
-
-    const lot = operation.lot;
-    const targetSaleType: WhatnotMappedSaleType = operation.plan.targetSaleType ?? "pack";
-    if (
-      operation.plan.updateMode !== "manual"
-      && targetSaleType === "rtyh"
-      && (!Number.isFinite(Number(decision.packsCount)) || Number(decision.packsCount) <= 0)
-    ) {
-      throw new HttpError(400, `RTYH rows require packs sold for row ${row.rowId}.`);
-    }
-
-    const saleIdNumber = Math.max(1, Math.floor(Number(operation.plan.saleId) || 0));
     const mutationId = operation.plan.mutationId;
     const updateMode = operation.plan.updateMode;
-    const salePayload = updateMode === "manual"
-      ? await buildMergedManualSalePayload(
-        config,
-        input.scopeKey,
-        operation.rows.length > 1 ? buildGroupedImportRow(operation.rows) : row,
-        decision,
-        lot,
-        saleIdNumber
-      )
-      : buildImportedSalePayload(row, decision, lot, saleIdNumber);
-    let shouldWriteSale = true;
-
     const isRecoveryAttempt = (batch.confirmationAttempt?.attemptNumber ?? 1) > 1;
-    const plannedSale = await getSaleDocument(config, input.scopeKey, lot.id, String(saleIdNumber));
+    const plannedSale = await getSaleDocument(config, input.scopeKey, lotId, String(saleIdNumber));
     const operationMappings = isRecoveryAttempt
       ? await Promise.all(operation.rows.map((candidate) => getWhatnotSaleImportMappingByExternalSaleKeyHash(
         config,
@@ -165,87 +163,38 @@ export async function runWhatnotConfirmationPlan(
       mapping?.importBatchId === batch.batchId && mapping.importOperationKey === operationKey
     );
 
-    if (isRecoveryAttempt && operation.plan.saleWriteProven) {
+    if (!isRecoveryAttempt) {
+      if (updateMode === "new" && plannedSale && plannedSale.mutationId !== mutationId) {
+        throw new HttpError(409, "The planned Whatnot sale ID is already in use.", "RECOVERY_CONFLICT");
+      }
+      return true;
+    }
+    if (operation.plan.saleWriteProven) {
       if (!saleMatchesPlannedExternalIdentity(plannedSale, operation.plan.externalSaleKeyHashes)) {
-        throw new HttpError(
-          409,
-          "The recovered Whatnot sale identity no longer matches the immutable plan.",
-          "RECOVERY_CONFLICT"
-        );
+        throw new HttpError(409, "The recovered Whatnot sale identity no longer matches the immutable plan.", "RECOVERY_CONFLICT");
       }
-      shouldWriteSale = false;
-    } else if (isRecoveryAttempt && plannedSale?.mutationId === mutationId) {
-      shouldWriteSale = false;
-    } else if (isRecoveryAttempt && updateMode !== "new" && hasPersistedOperationMapping) {
-      // A durable mapping proves the planned update completed. Do not replay
-      // the sale write over a later seller edit.
-      shouldWriteSale = false;
-    } else if (isRecoveryAttempt && updateMode !== "new") {
-      const saleStillAtPlannedBase = plannedSale
-        ? plannedSale.version === (operation.plan.expectedSaleVersion ?? 0)
-          && normalizeId(plannedSale.mutationId) === normalizeId(operation.plan.expectedSaleMutationId)
-        : (operation.plan.expectedSaleVersion ?? 0) === 0;
-      if (!saleStillAtPlannedBase) {
-        throw new HttpError(
-          409,
-          "The planned Whatnot target changed before the update could be recovered.",
-          "RECOVERY_CONFLICT"
-        );
-      }
-    } else if (isRecoveryAttempt) {
-      input.onPhase(operationKey, "sale_recovery");
-      const recoveredSale = await findSaleDocumentForWhatnotRecovery(config, {
-        scopeKey: input.scopeKey,
-        mutationId,
-        externalAccountId: row.externalAccountId,
-        externalOrderId: row.externalOrderId,
-        externalOrderItemId: row.externalOrderItemId,
-        allowExternalIdentityMatch: true
-      });
-      if (recoveredSale) {
-        if (
-          normalizeId(recoveredSale.lotId) !== normalizeId(lot.id)
-          || normalizeId(recoveredSale.saleId) !== String(saleIdNumber)
-        ) {
-          throw new HttpError(
-            409,
-            "A recovered Whatnot sale belongs to a different planned identity.",
-            "RECOVERY_CONFLICT"
-          );
-        }
-        shouldWriteSale = false;
-      } else if (plannedSale || hasPersistedOperationMapping) {
-        throw new HttpError(
-          409,
-          "The planned Whatnot sale changed or was removed before recovery completed.",
-          "RECOVERY_CONFLICT"
-        );
-      }
-    } else if (updateMode === "new" && plannedSale && plannedSale.mutationId !== mutationId) {
-      throw new HttpError(409, "The planned Whatnot sale ID is already in use.", "RECOVERY_CONFLICT");
+      return false;
     }
-
-    if (shouldWriteSale) {
-      await renewLease(operationKey, "sale");
-      try {
-        await upsertSaleDocument(config, {
-          scopeKey: input.scopeKey,
-          lotId: lot.id,
-          saleId: String(saleIdNumber),
-          sale: salePayload,
-          updatedBy: input.actorUserId,
-          mutationId,
-          baseVersion: operation.plan.expectedSaleVersion ?? 0,
-          trustedExternal: true
-        });
-      } catch (error) {
-        if (error instanceof EntityVersionConflictError) {
-          throw new HttpError(409, "The Whatnot target sale changed during import. Refresh and review it again.", "RECOVERY_CONFLICT");
-        }
-        throw error;
+    if (plannedSale?.mutationId === mutationId) return false;
+    // A durable mapping proves the write completed, so preserve any later seller edits.
+    if (updateMode !== "new" && hasPersistedOperationMapping) return false;
+    if (updateMode !== "new") {
+      if (!saleMatchesPlannedBase(plannedSale, operation.plan)) {
+        throw new HttpError(409, "The planned Whatnot target changed before the update could be recovered.", "RECOVERY_CONFLICT");
       }
+      return true;
     }
+    return recoverNewSale(operation, lotId, saleIdNumber, plannedSale, hasPersistedOperationMapping);
 
+  };
+
+  const writeOperationMappings = async (
+    operation: WhatnotConfirmationRuntimeOperation,
+    lotId: string,
+    saleIdNumber: number,
+    targetSaleType: WhatnotMappedSaleType
+  ): Promise<void> => {
+    const operationKey = operation.plan.operationKey;
     for (const mappingRow of operation.rows) {
       await renewLease(operationKey, "sale_mapping");
       await upsertWhatnotSaleImportMapping(config, {
@@ -261,7 +210,7 @@ export async function runWhatnotConfirmationPlan(
         externalSaleId: mappingRow.externalSaleId,
         externalOrderId: mappingRow.externalOrderId,
         externalOrderItemId: mappingRow.externalOrderItemId,
-        lotId: lot.id,
+        lotId: lotId,
         saleId: String(saleIdNumber),
         payloadFingerprint: mappingRow.payloadFingerprint,
         importBatchId: batch.batchId,
@@ -284,13 +233,91 @@ export async function runWhatnotConfirmationPlan(
           provider: "whatnot",
           externalAccountId: mappingRow.externalAccountId,
           matchKey,
-          lotId: lot.id,
+          lotId: lotId,
           saleType: targetSaleType,
           updatedAt: new Date().toISOString(),
           confirmedByUserId: input.actorUserId
         });
       }
     }
+
+  };
+
+  const countOutcome = (outcome: WhatnotConfirmationRuntimeOperation["plan"]["outcome"]): void => {
+    if (outcome === "imported") importedCount += 1;
+    else if (outcome === "updated") updatedCount += 1;
+    else skippedCount += 1;
+  };
+
+  const runOperation = async (operation: WhatnotConfirmationRuntimeOperation): Promise<void> => {
+    const row = operation.rows[0]!;
+    const decision = operation.decision;
+    const operationKey = operation.plan.operationKey;
+    const completedOperation = batch.confirmationProgress?.[operationKey];
+    if (completedOperation) {
+      countOutcome(completedOperation.outcome);
+      return;
+    }
+
+    if (operation.plan.updateMode === "skip") {
+      await renewLease(operationKey, "checkpoint");
+      batch = await checkpointWhatnotImportOperation(config, {
+        scopeKey: input.scopeKey,
+        batchId: batch.batchId,
+        attemptId: input.attemptId,
+        operationKey,
+        outcome: "skipped",
+        completedAt: new Date().toISOString(),
+        leaseExpiresAt: new Date(Date.now() + input.leaseMs).toISOString()
+      });
+      skippedCount += 1;
+      return;
+    }
+    if (!decision || !operation.lot || !operation.plan.saleId || !operation.plan.lotId) {
+      throw new HttpError(409, "Stored Whatnot confirmation plan is incomplete.", "RECOVERY_CONFLICT");
+    }
+
+    const lot = operation.lot;
+    const targetSaleType: WhatnotMappedSaleType = operation.plan.targetSaleType ?? "pack";
+    assertRtyhPacksCount(operation);
+
+    const saleIdNumber = Math.max(1, Math.floor(Number(operation.plan.saleId) || 0));
+    const mutationId = operation.plan.mutationId;
+    const updateMode = operation.plan.updateMode;
+    const salePayload = updateMode === "manual"
+      ? await buildMergedManualSalePayload(
+        config,
+        input.scopeKey,
+        operation.rows.length > 1 ? buildGroupedImportRow(operation.rows) : row,
+        decision,
+        lot,
+        saleIdNumber
+      )
+      : buildImportedSalePayload(row, decision, lot, saleIdNumber);
+    const shouldWriteSale = await shouldWritePlannedSale(operation, lot.id, saleIdNumber);
+
+    if (shouldWriteSale) {
+      await renewLease(operationKey, "sale");
+      try {
+        await upsertSaleDocument(config, {
+          scopeKey: input.scopeKey,
+          lotId: lot.id,
+          saleId: String(saleIdNumber),
+          sale: salePayload,
+          updatedBy: input.actorUserId,
+          mutationId,
+          baseVersion: operation.plan.expectedSaleVersion ?? 0,
+          trustedExternal: true
+        });
+      } catch (error) {
+        if (error instanceof EntityVersionConflictError) {
+          throw new HttpError(409, "The Whatnot target sale changed during import. Refresh and review it again.", "RECOVERY_CONFLICT");
+        }
+        throw error;
+      }
+    }
+
+    await writeOperationMappings(operation, lot.id, saleIdNumber, targetSaleType);
 
     await renewLease(operationKey, "checkpoint");
     batch = await checkpointWhatnotImportOperation(config, {
@@ -305,10 +332,9 @@ export async function runWhatnotConfirmationPlan(
       leaseExpiresAt: new Date(Date.now() + input.leaseMs).toISOString()
     });
 
-    if (operation.plan.outcome === "imported") importedCount += 1;
-    else if (operation.plan.outcome === "updated") updatedCount += 1;
-    else skippedCount += 1;
-  }
+    countOutcome(operation.plan.outcome);
+  };
+  for (const operation of input.operations) await runOperation(operation);
 
   return { batch, importedCount, updatedCount, skippedCount };
 }

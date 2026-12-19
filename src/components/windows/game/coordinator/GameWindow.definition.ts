@@ -85,6 +85,31 @@ type GameWindowOverlayThis = GameWindowThis & {
   syncGameStageOverlayState(): void;
 };
 
+function ensureWheelEditorSlots(controller: ReturnType<typeof getWheelController>, activeConfig: WheelConfig): boolean {
+  let repaired = false;
+  if (!Array.isArray(controller.activeWheelSlots) || controller.activeWheelSlots.length === 0) {
+    if (activeConfig.gameType === "grid" && !controller.wheelGridLayoutSeed) {
+      controller.wheelGridLayoutSeed = createWheelGridLayoutSeed();
+    }
+    controller.activeWheelSlots = buildSlotsFromConfig(activeConfig, {
+      layoutSeed: activeConfig.gameType === "grid" ? controller.wheelGridLayoutSeed : undefined
+    });
+    repaired = true;
+  }
+
+  if (!Array.isArray(controller.wheelPreviewSlots) || controller.wheelPreviewSlots.length === 0) {
+    if (activeConfig.gameType === "grid") {
+      controller.wheelPreviewGridLayoutSeed = controller.wheelPreviewGridLayoutSeed || controller.wheelGridLayoutSeed || createWheelGridLayoutSeed();
+      controller.wheelPreviewSlots = buildSlotsFromConfig(activeConfig, { layoutSeed: controller.wheelPreviewGridLayoutSeed });
+    } else {
+      controller.wheelPreviewSlots = [...controller.activeWheelSlots];
+    }
+    repaired = true;
+  }
+
+  return repaired;
+}
+
 export const gameWindowDefinition = {
   name: "GameWindow",
   data() {
@@ -387,25 +412,7 @@ export const gameWindowDefinition = {
         return;
       }
 
-      if (!Array.isArray(controller.activeWheelSlots) || controller.activeWheelSlots.length === 0) {
-        if (activeConfig.gameType === "grid" && !controller.wheelGridLayoutSeed) {
-          controller.wheelGridLayoutSeed = createWheelGridLayoutSeed();
-        }
-        controller.activeWheelSlots = buildSlotsFromConfig(activeConfig, {
-          layoutSeed: activeConfig.gameType === "grid" ? controller.wheelGridLayoutSeed : undefined
-        });
-        repaired = true;
-      }
-
-      if (!Array.isArray(controller.wheelPreviewSlots) || controller.wheelPreviewSlots.length === 0) {
-        if (activeConfig.gameType === "grid") {
-          controller.wheelPreviewGridLayoutSeed = controller.wheelPreviewGridLayoutSeed || controller.wheelGridLayoutSeed || createWheelGridLayoutSeed();
-          controller.wheelPreviewSlots = buildSlotsFromConfig(activeConfig, { layoutSeed: controller.wheelPreviewGridLayoutSeed });
-        } else {
-          controller.wheelPreviewSlots = [...controller.activeWheelSlots];
-        }
-        repaired = true;
-      }
+      repaired = ensureWheelEditorSlots(controller, activeConfig) || repaired;
 
       if (
         (!Array.isArray(this.wheelSpinCounts)

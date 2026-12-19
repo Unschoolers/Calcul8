@@ -1,10 +1,26 @@
 import { useLiveWindowPorts } from "./liveWindowPorts.ts";
 import type { ContextActionDockAction } from "../../shell/ContextActionDock.ts";
 
+type LiveWindowContext = {
+  currentLotType: string;
+  hasProAccess: boolean;
+  hasLotSelected: boolean;
+  effectiveLiveSinglesIds: unknown[];
+  t: (key: string) => string;
+  $refs?: Record<string, unknown>;
+  applyLivePricesToDefaults: () => void;
+  accessProFeature: (feature: string) => unknown;
+  resetLivePrices: () => void;
+  confirmClearLiveSingles: () => void;
+  getLiveSinglesPanelVm: () => Record<string, unknown> | null;
+  askConfirmation: (options: { title: string; text: string; color: string }, callback: () => void) => void;
+  clearLiveSinglesSelection: () => void;
+};
+
 export const liveWindowDefinition = {
   name: "LiveWindow",
   computed: {
-    liveContextPrimaryAction(this: any): ContextActionDockAction {
+    liveContextPrimaryAction(this: LiveWindowContext): ContextActionDockAction {
       if (this.currentLotType === "singles") {
         return {
           id: "calculator",
@@ -22,7 +38,7 @@ export const liveWindowDefinition = {
         disabled: !this.hasLotSelected
       };
     },
-    liveContextSecondaryActions(this: any): ContextActionDockAction[] {
+    liveContextSecondaryActions(this: LiveWindowContext): ContextActionDockAction[] {
       const actions: ContextActionDockAction[] = [];
       if (this.currentLotType !== "singles") {
         actions.push({
@@ -53,33 +69,33 @@ export const liveWindowDefinition = {
     }
   },
   methods: {
-    activateLiveContextAction(this: any, actionId: string): void {
+    activateLiveContextAction(this: LiveWindowContext, actionId: string): void {
       if (actionId === "save") this.applyLivePricesToDefaults();
       else if (actionId === "calculator") void this.accessProFeature("autoCalculate");
       else if (actionId === "reset") this.resetLivePrices();
       else if (actionId === "clear") this.confirmClearLiveSingles();
     },
-    getLiveSinglesPanelVm(this: any): Record<string, unknown> | null {
+    getLiveSinglesPanelVm(this: LiveWindowContext): Record<string, unknown> | null {
       const refs = this?.$refs as Record<string, unknown> | undefined;
       const panel = refs?.liveSinglesPanel;
       if (!panel || typeof panel !== "object") return null;
       return panel as Record<string, unknown>;
     },
-    applySinglesAutoPricing(this: any): void {
+    applySinglesAutoPricing(this: LiveWindowContext): void {
       const panel = this.getLiveSinglesPanelVm();
       const fn = panel?.panelApplySuggestedLiveSinglesPricing;
       if (typeof fn === "function") {
         (fn as () => void).call(panel);
       }
     },
-    resetSinglesPricing(this: any): void {
+    resetSinglesPricing(this: LiveWindowContext): void {
       const panel = this.getLiveSinglesPanelVm();
       const fn = panel?.panelResetLiveSinglesPricing;
       if (typeof fn === "function") {
         (fn as () => void).call(panel);
       }
     },
-    confirmClearLiveSingles(this: any): void {
+    confirmClearLiveSingles(this: LiveWindowContext): void {
       this.askConfirmation(
         {
           title: this.t("shellClearLiveSinglesConfirmTitle"),

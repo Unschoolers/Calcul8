@@ -117,6 +117,18 @@ export function getWheelCurrentProofState(vm: Record<string, unknown>): {
   };
 }
 
+function getMatchingProofDetails(
+  proofState: ReturnType<typeof getWheelCurrentProofState>,
+  latestHistory: WheelFairnessEntry | null
+): Pick<WheelFairnessEntry, "seed" | "clientSeed" | "verificationUrl" | "algorithm"> {
+  return {
+    seed: proofState.spinSeed || (latestHistory?.hash === proofState.spinHash ? latestHistory.seed : ""),
+    clientSeed: proofState.spinClientSeed || (latestHistory?.hash === proofState.spinHash ? latestHistory.clientSeed : undefined),
+    verificationUrl: proofState.spinVerificationUrl || (latestHistory?.hash === proofState.spinHash ? latestHistory.verificationUrl : undefined),
+    algorithm: proofState.spinAlgorithm || (latestHistory?.hash === proofState.spinHash ? latestHistory.algorithm : undefined),
+  };
+}
+
 export function getWheelLatestFairnessEntry(vm: Record<string, unknown>): WheelFairnessEntry | null {
   const source = resolveWheelSource(vm);
   const preferredLanguage = String(source.preferredLanguage ?? "");
@@ -137,10 +149,7 @@ export function getWheelLatestFairnessEntry(vm: Record<string, unknown>): WheelF
     label: currentLabel || latestHistory?.label || translateAppMessage(preferredLanguage, "wheelFairnessLatestSpinLabel"),
     color: proofState.lastResultColor || latestHistory?.color || "rgb(var(--v-theme-primary))",
     hash: proofState.spinHash,
-    seed: proofState.spinSeed || (latestHistory?.hash === proofState.spinHash ? latestHistory.seed : ""),
-    clientSeed: proofState.spinClientSeed || (latestHistory?.hash === proofState.spinHash ? latestHistory.clientSeed : undefined),
-    verificationUrl: proofState.spinVerificationUrl || (latestHistory?.hash === proofState.spinHash ? latestHistory.verificationUrl : undefined),
-    algorithm: proofState.spinAlgorithm || (latestHistory?.hash === proofState.spinHash ? latestHistory.algorithm : undefined),
+    ...getMatchingProofDetails(proofState, latestHistory),
     timestamp: latestHistory?.timestamp || Date.now()
   };
 }

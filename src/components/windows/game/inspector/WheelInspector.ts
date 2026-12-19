@@ -26,6 +26,81 @@ type WheelBuilderTierGroup = {
   tiers: Array<{ tier: WheelTier; index: number }>;
 };
 
+function ensureMultiLotGroup(
+  context: Record<string, unknown>, tier: WheelTier, lots: Lot[],
+  groups: Map<string, WheelBuilderTierGroup>, preferredLanguage: string
+): WheelBuilderTierGroup {
+  const ids = getWheelTierSourceLotIds(tier);
+  const key = `customer-choice:${ids.join(":")}`;
+  let group = groups.get(key);
+  if (!group) {
+    const remainingPacks = ids.reduce((sum, id) => sum + getRemainingPacksForWheelLot(context, id), 0);
+    const sourceLotNames = ids
+      .map((id) => lots.find((entry) => entry.id === id)?.name)
+      .filter((entry): entry is string => Boolean(entry));
+    group = {
+      key,
+      title: translateAppMessage(preferredLanguage, "wheelInspectorMultiLotTitle"),
+      detail: translateAppMessage(preferredLanguage, "wheelInspectorItemAvailabilityDetail", {
+        count: remainingPacks,
+        suffix: remainingPacks === 1 ? "" : "s"
+      }),
+      countLabel: "",
+      warning: remainingPacks <= 0,
+      sourceLotNames,
+      tiers: []
+    };
+    groups.set(key, group);
+  }
+  return group;
+}
+
+function ensureUnassignedGroup(
+  groups: Map<string, WheelBuilderTierGroup>, preferredLanguage: string
+): WheelBuilderTierGroup {
+  const key = "unassigned";
+  let group = groups.get(key);
+  if (!group) {
+    group = {
+      key,
+      title: translateAppMessage(preferredLanguage, "wheelInspectorNoSourceTitle"),
+      detail: translateAppMessage(preferredLanguage, "wheelInspectorAssignSourceDetail"),
+      countLabel: "",
+      warning: true,
+      tiers: []
+    };
+    groups.set(key, group);
+  }
+  return group;
+}
+
+function getLotGroupAvailability(
+  context: Record<string, unknown>, lot: Lot | undefined, preferredLanguage: string
+): { detail: string; warning: boolean } {
+  let detail = translateAppMessage(preferredLanguage, "wheelInspectorSourceMissingDetail");
+  let warning = lot == null;
+  if (lot) {
+    if (isSinglesLot(lot)) {
+      const remainingSingles = (lot.singlesPurchases || []).reduce((sum, entry) => (
+        sum + getAvailableSinglesQuantityForWheelTier(context, lot.id, entry.id)
+      ), 0);
+      detail = translateAppMessage(preferredLanguage, "wheelInspectorItemAvailabilityDetail", {
+        count: remainingSingles,
+        suffix: remainingSingles === 1 ? "" : "s"
+      });
+      warning = remainingSingles <= 0;
+    } else {
+      const remainingPacks = getRemainingPacksForWheelLot(context, lot.id);
+      detail = translateAppMessage(preferredLanguage, "wheelInspectorItemAvailabilityDetail", {
+        count: remainingPacks,
+        suffix: remainingPacks === 1 ? "" : "s"
+      });
+      warning = remainingPacks <= 0;
+    }
+  }
+  return { detail, warning };
+}
+
 export const WheelInspector = {
   name: "WheelInspector",
   components: {
@@ -87,73 +162,18 @@ export const WheelInspector = {
 
       const ensureGroup = (tier: WheelTier): WheelBuilderTierGroup => {
         if (isWheelTierMultiLot(tier)) {
-          const ids = getWheelTierSourceLotIds(tier);
-          const key = `customer-choice:${ids.join(":")}`;
-          let group = groups.get(key);
-          if (!group) {
-            const remainingPacks = ids.reduce((sum, id) => sum + getRemainingPacksForWheelLot(this, id), 0);
-            const sourceLotNames = ids
-              .map((id) => lots.find((entry) => entry.id === id)?.name)
-              .filter((entry): entry is string => Boolean(entry));
-            group = {
-              key,
-              title: translateAppMessage(preferredLanguage, "wheelInspectorMultiLotTitle"),
-              detail: translateAppMessage(preferredLanguage, "wheelInspectorItemAvailabilityDetail", {
-                count: remainingPacks,
-                suffix: remainingPacks === 1 ? "" : "s"
-              }),
-              countLabel: "",
-              warning: remainingPacks <= 0,
-              sourceLotNames,
-              tiers: []
-            };
-            groups.set(key, group);
-          }
-          return group;
+          return ensureMultiLotGroup(this, tier, lots, groups, preferredLanguage);
         }
 
         if (tier.boundLotId == null) {
-          const key = "unassigned";
-          let group = groups.get(key);
-          if (!group) {
-            group = {
-              key,
-              title: translateAppMessage(preferredLanguage, "wheelInspectorNoSourceTitle"),
-              detail: translateAppMessage(preferredLanguage, "wheelInspectorAssignSourceDetail"),
-              countLabel: "",
-              warning: true,
-              tiers: []
-            };
-            groups.set(key, group);
-          }
-          return group;
+          return ensureUnassignedGroup(groups, preferredLanguage);
         }
 
         const lot = lots.find((entry) => entry.id === tier.boundLotId);
         const key = `lot:${tier.boundLotId}`;
         let group = groups.get(key);
         if (!group) {
-          let detail = translateAppMessage(preferredLanguage, "wheelInspectorSourceMissingDetail");
-          let warning = lot == null;
-          if (lot) {
-            if (isSinglesLot(lot)) {
-              const remainingSingles = (lot.singlesPurchases || []).reduce((sum, entry) => (
-                sum + getAvailableSinglesQuantityForWheelTier(this, lot.id, entry.id)
-              ), 0);
-              detail = translateAppMessage(preferredLanguage, "wheelInspectorItemAvailabilityDetail", {
-                count: remainingSingles,
-                suffix: remainingSingles === 1 ? "" : "s"
-              });
-              warning = remainingSingles <= 0;
-            } else {
-              const remainingPacks = getRemainingPacksForWheelLot(this, lot.id);
-              detail = translateAppMessage(preferredLanguage, "wheelInspectorItemAvailabilityDetail", {
-                count: remainingPacks,
-                suffix: remainingPacks === 1 ? "" : "s"
-              });
-              warning = remainingPacks <= 0;
-            }
-          }
+          const { detail, warning } = getLotGroupAvailability(this, lot, preferredLanguage);
           group = {
             key,
             title: lot?.name || translateAppMessage(preferredLanguage, "wheelInspectorUnknownSourceTitle"),

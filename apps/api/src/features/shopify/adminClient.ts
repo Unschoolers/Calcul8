@@ -29,6 +29,43 @@ function buildVariantSearchQuery(input: string): string {
   }).join(" ");
 }
 
+type OwnedDraftProduct = { id: string; handle: string; metafield?: { value: string } | null; variants?: { nodes?: { id: string; title: string; inventoryItem?: { id: string; tracked: boolean; inventoryLevel?: { location?: { id: string; isActive: boolean } | null; quantities?: { name: string; quantity: number }[] } | null } }[] } | null };
+
+function validateOwnedDraft(product: OwnedDraftProduct, locationId: string, options?: { variantTitle: "Sealed box" | "Booster box" }) {
+  const variants = product.variants?.nodes ?? [];
+  if (variants.length !== 1 || variants[0]?.title !== (options?.variantTitle ?? "Sealed box") || !variants[0]?.inventoryItem?.tracked ||
+    !/^gid:\/\/shopify\/Product\/\d+$/.test(product.id) || !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(variants[0]?.id ?? "") ||
+    !/^gid:\/\/shopify\/InventoryItem\/\d+$/.test(variants[0]?.inventoryItem?.id ?? "")) throw new Error("Shopify draft does not match the sealed-box product");
+  const available = ownedDraftAvailability(variants[0]!, locationId);
+  return { productId: product.id, variantId: variants[0]!.id, inventoryItemId: variants[0]!.inventoryItem!.id, available };
+}
+
+function ownedDraftAvailability(variant: NonNullable<NonNullable<OwnedDraftProduct["variants"]>["nodes"]>[number], locationId: string): number {
+  const location = variant.inventoryItem!.inventoryLevel?.location;
+  if (location?.id !== locationId || !location.isActive) throw new Error("Shopify draft is not stocked at the selected active location");
+  const available = variant.inventoryItem!.inventoryLevel?.quantities?.find(quantity => quantity.name === "available")?.quantity;
+  if (!Number.isSafeInteger(available)) throw new Error("Shopify draft returned invalid available stock");
+  return available!;
+}
+
+type CreatedDraftProduct = { id: string; variants?: { nodes?: { id: string; title: string; inventoryItem?: { id: string; tracked: boolean } }[] } };
+
+function validateCreatedDraft(product: CreatedDraftProduct | undefined, variantTitle: string) {
+  const variant = product?.variants?.nodes;
+  if (!/^gid:\/\/shopify\/Product\/\d+$/.test(product?.id ?? "") || variant?.length !== 1 || variant[0]?.title !== variantTitle || !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(variant[0]?.id ?? "") || !variant[0]?.inventoryItem?.tracked || !/^gid:\/\/shopify\/InventoryItem\/\d+$/.test(variant[0]?.inventoryItem?.id ?? "")) throw new Error("Shopify did not create a single tracked sealed-box variant");
+  return { productId: product!.id, variantId: variant![0]!.id, inventoryItemId: variant![0]!.inventoryItem!.id };
+}
+
+function buildBoxVariant(input: Parameters<ShopifyListingClient["upsertBoxProduct"]>[0], locationId: string) {
+  return {
+    ...(input.variantId ? { id: input.variantId } : {}),
+    optionValues: [{ optionName: "Format", name: "Sealed box" }],
+    sku: input.sku, price: input.price, inventoryPolicy: "DENY",
+    inventoryItem: { tracked: true },
+    ...(!input.id ? { inventoryQuantities: [{ locationId, name: "available", quantity: 0 }] } : {})
+  };
+}
+
 export function createShopifyAdminClient(shop: string, getToken: () => Promise<string>, fetcher: Fetcher = fetch): ShopifyListingClient & ShopifyCatalogClient & ShopifyLinkedDraftClient & ShopifyProductDetailsClient {
   if (!isShopifyDomain(shop)) throw new Error("Invalid Shopify shop domain");
   const graphql = async <T>(query: string, variables: Record<string, unknown>, beforeMutation?: () => Promise<void>): Promise<T> => {
@@ -92,15 +129,7 @@ export function createShopifyAdminClient(shop: string, getToken: () => Promise<s
       if (data.product === null) return null;
       const product = data.product;
       if (product.handle !== handle || product.metafield?.value !== ownershipHash) throw new Error("Shopify draft handle belongs to another product");
-      const variants = product.variants?.nodes ?? [];
-      if (variants.length !== 1 || variants[0]?.title !== (options?.variantTitle ?? "Sealed box") || !variants[0]?.inventoryItem?.tracked ||
-        !/^gid:\/\/shopify\/Product\/\d+$/.test(product.id) || !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(variants[0]?.id ?? "") ||
-        !/^gid:\/\/shopify\/InventoryItem\/\d+$/.test(variants[0]?.inventoryItem?.id ?? "")) throw new Error("Shopify draft does not match the sealed-box product");
-      const location = variants[0]!.inventoryItem!.inventoryLevel?.location;
-      if (location?.id !== locationId || !location.isActive) throw new Error("Shopify draft is not stocked at the selected active location");
-      const available = variants[0]!.inventoryItem!.inventoryLevel?.quantities?.find(quantity => quantity.name === "available")?.quantity;
-      if (!Number.isSafeInteger(available)) throw new Error("Shopify draft returned invalid available stock");
-      return { productId: product.id, variantId: variants[0]!.id, inventoryItemId: variants[0]!.inventoryItem!.id, available: available! };
+      return validateOwnedDraft(product, locationId, options);
     },
     async createLinkedDraft(input) {
       const variantTitle = input.variantTitle ?? "Sealed box";
@@ -122,9 +151,7 @@ export function createShopifyAdminClient(shop: string, getToken: () => Promise<s
             productOptions: [{ name: "Format", position: 1, values: [{ name: variantTitle }] }], variants: [{ optionValues: [{ optionName: "Format", name: variantTitle }], sku: input.sku, price: input.price, inventoryPolicy: "DENY", inventoryItem: { tracked: true }, inventoryQuantities: [{ locationId: input.locationId, name: "available", quantity: input.quantity }] }] }
         }, input.beforeMutation);
       checkErrors(data.productSet);
-      const product = data.productSet?.product, variant = product?.variants?.nodes;
-      if (!/^gid:\/\/shopify\/Product\/\d+$/.test(product?.id ?? "") || variant?.length !== 1 || variant[0]?.title !== variantTitle || !/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(variant[0]?.id ?? "") || !variant[0]?.inventoryItem?.tracked || !/^gid:\/\/shopify\/InventoryItem\/\d+$/.test(variant[0]?.inventoryItem?.id ?? "")) throw new Error("Shopify did not create a single tracked sealed-box variant");
-      return { productId: product!.id, variantId: variant![0]!.id, inventoryItemId: variant![0]!.inventoryItem!.id };
+      return validateCreatedDraft(data.productSet?.product, variantTitle);
     },
     async searchVariants(query, after) {
       // Treat text as literal search terms, never as caller-supplied Shopify filter syntax.
@@ -175,13 +202,7 @@ export function createShopifyAdminClient(shop: string, getToken: () => Promise<s
         locationId = locations.locations?.nodes?.find((item) => item.isActive)?.id;
         if (!locationId) throw new Error("Shopify needs an active inventory location");
       }
-      const variant = {
-        ...(input.variantId ? { id: input.variantId } : {}),
-        optionValues: [{ optionName: "Format", name: "Sealed box" }],
-        sku: input.sku, price: input.price, inventoryPolicy: "DENY",
-        inventoryItem: { tracked: true },
-        ...(!input.id ? { inventoryQuantities: [{ locationId, name: "available", quantity: 0 }] } : {})
-      };
+      const variant = buildBoxVariant(input, locationId);
       const data = await graphql<{ productSet?: {
         product?: { id: string; variants?: { nodes?: { id: string; inventoryItem?: { id: string } }[] } };
         userErrors?: { message: string }[];

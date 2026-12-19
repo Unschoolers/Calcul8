@@ -26,25 +26,39 @@ export function createShopifyLotLeaseStore(config: ApiConfig): ShopifyLotLeaseSt
     try { await withCosmosRetry(() => itemFor(scopeKey, lotId).replace(next, { accessCondition: { type: "IfMatch", condition: current._etag! } })); return true; }
     catch (error) { if (isPreconditionFailedError(error)) return false; throw error; }
   };
+  const createLease = async (scopeKey: string, lotId: number, expiresAt: number): Promise<LeaseRequest | null> => {
+    const owner = randomUUID();
+    const document: LeaseDocument = { id: `shopify_reconcile_lease:${lotId}`, userId: scopeKey, docType: "shopify_reconcile_lease",
+      owner, fence: 1, requestedRevision: 1, expiresAt };
+    try {
+      await withCosmosRetry(() => entitlements.items.create(document));
+      return { kind: "acquired", lease: { owner, fence: 1, revision: 1 } };
+    } catch (error) {
+      if (isConflictError(error)) return null;
+      throw error;
+    }
+  };
+  const requestExistingLease = async (scopeKey: string, lotId: number, ttlMs: number, now: number, current: LeaseDocument): Promise<LeaseRequest | null> => {
+    if (current.docType !== "shopify_reconcile_lease" || current.userId !== scopeKey) throw new Error("Invalid Shopify reconciliation lease");
+    const busy = Boolean(current.owner) && current.expiresAt > now;
+    const owner = busy ? current.owner : randomUUID();
+    const fence = busy ? current.fence : current.fence + 1;
+    const revision = current.requestedRevision + 1;
+    if (!await replace(scopeKey, lotId, current, { ...current, owner, fence, requestedRevision: revision, expiresAt: busy ? current.expiresAt : now + ttlMs })) return null;
+    return busy ? { kind: "busy" } : { kind: "acquired", lease: { owner: owner!, fence, revision } };
+  };
   return {
     async request(scopeKey, lotId, ttlMs) {
       for (let attempt = 0; attempt < 8; attempt += 1) {
         const current = await read(scopeKey, lotId);
         const now = Date.now();
         if (!current) {
-          const owner = randomUUID();
-          const document: LeaseDocument = { id: `shopify_reconcile_lease:${lotId}`, userId: scopeKey, docType: "shopify_reconcile_lease",
-            owner, fence: 1, requestedRevision: 1, expiresAt: now + ttlMs };
-          try { await withCosmosRetry(() => entitlements.items.create(document)); return { kind: "acquired", lease: { owner, fence: 1, revision: 1 } }; }
-          catch (error) { if (isConflictError(error)) continue; throw error; }
+          const created = await createLease(scopeKey, lotId, now + ttlMs);
+          if (created) return created;
+          continue;
         }
-        if (current.docType !== "shopify_reconcile_lease" || current.userId !== scopeKey) throw new Error("Invalid Shopify reconciliation lease");
-        const busy = Boolean(current.owner) && current.expiresAt > now;
-        const owner = busy ? current.owner : randomUUID();
-        const fence = busy ? current.fence : current.fence + 1;
-        const revision = current.requestedRevision + 1;
-        if (!await replace(scopeKey, lotId, current, { ...current, owner, fence, requestedRevision: revision, expiresAt: busy ? current.expiresAt : now + ttlMs })) continue;
-        return busy ? { kind: "busy" } : { kind: "acquired", lease: { owner: owner!, fence, revision } };
+        const result = await requestExistingLease(scopeKey, lotId, ttlMs, now, current);
+        if (result) return result;
       }
       throw new Error("Shopify reconciliation lease contention; retry");
     },

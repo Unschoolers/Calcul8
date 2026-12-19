@@ -264,6 +264,29 @@ export async function linkSessionToRefreshFamily(
   throw new Error("Failed to link access session to refresh family after concurrent updates.");
 }
 
+function requireRefreshSessionEtag(session: RefreshSessionDocument): string {
+  const etag = readCosmosEtag(session);
+  if (!etag) throw new Error("Refresh session is missing an ETag.");
+  return etag;
+}
+
+function requireRevokedRefreshSession(session: RefreshSessionDocument | null): RefreshSessionDocument {
+  if (!session) throw new Error("Refresh session disappeared before association cleanup.");
+  if (!session.revokedAt) throw new Error("Cannot clear active refresh session associations.");
+  return session;
+}
+
+function matchesRefreshSessionRevocation(existing: RefreshSessionDocument, input: RevokeRefreshSessionFamilyInput): boolean {
+  if (input.userId && existing.userId !== input.userId) return false;
+  if (input.expectedTokenHashes?.length && !input.expectedTokenHashes.includes(existing.tokenHash) &&
+    !input.expectedTokenHashes.includes(String(existing.previousTokenHash || ""))) return false;
+  return true;
+}
+
+function isConcurrentSessionUpdate(error: unknown): boolean {
+  return isPreconditionFailedError(error) || isConflictError(error);
+}
+
 /** Conditionally revokes a fresh family row; retries races without ever upserting it. */
 export async function revokeRefreshSessionFamily(
   config: ApiConfig,
@@ -273,11 +296,8 @@ export async function revokeRefreshSessionFamily(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const existing = await getRefreshSession(config, input.refreshSessionId);
     if (!existing) return null;
-    if (input.userId && existing.userId !== input.userId) return null;
-    if (input.expectedTokenHashes?.length && !input.expectedTokenHashes.includes(existing.tokenHash) &&
-      !input.expectedTokenHashes.includes(String(existing.previousTokenHash || ""))) return null;
-    const etag = readCosmosEtag(existing);
-    if (!etag) throw new Error("Refresh session is missing an ETag.");
+    if (!matchesRefreshSessionRevocation(existing, input)) return null;
+    const etag = requireRefreshSessionEtag(existing);
     if (existing.revokedAt) return existing;
     const updated: RefreshSessionDocument = {
       ...existing,
@@ -289,7 +309,7 @@ export async function revokeRefreshSessionFamily(
       );
       return resource ?? updated;
     } catch (error) {
-      if (isPreconditionFailedError(error) || isConflictError(error)) continue;
+      if (isConcurrentSessionUpdate(error)) continue;
       if (isNotFoundError(error)) return null;
       throw error;
     }
@@ -303,12 +323,9 @@ export async function clearRefreshSessionAssociations(
 ): Promise<void> {
   const { sessions } = getContainers(config);
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const existing = await getRefreshSession(config, refreshSessionId);
-    if (!existing) throw new Error("Refresh session disappeared before association cleanup.");
-    if (!existing.revokedAt) throw new Error("Cannot clear active refresh session associations.");
+    const existing = requireRevokedRefreshSession(await getRefreshSession(config, refreshSessionId));
     if (existing.sessionId === null && existing.previousSessionId == null) return;
-    const etag = readCosmosEtag(existing);
-    if (!etag) throw new Error("Refresh session is missing an ETag.");
+    const etag = requireRefreshSessionEtag(existing);
     const updated: RefreshSessionDocument = { ...existing, sessionId: null, previousSessionId: null };
     try {
       await withCosmosRetry(() =>
@@ -316,7 +333,7 @@ export async function clearRefreshSessionAssociations(
       );
       return;
     } catch (error) {
-      if (isPreconditionFailedError(error) || isConflictError(error)) continue;
+      if (isConcurrentSessionUpdate(error)) continue;
       if (isNotFoundError(error)) throw new Error("Refresh session disappeared before association cleanup.", { cause: error });
       throw error;
     }

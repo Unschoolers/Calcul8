@@ -127,35 +127,12 @@ export async function submitPlayPurchaseVerification(
   }
 
   if (response.status === 202) {
-    let message = "Purchase is pending. Complete payment and check again shortly.";
-    try {
-      const body = (await response.json()) as VerifyPlayPurchaseApiResponse;
-      if (typeof body.message === "string" && body.message.trim()) {
-        message = body.message.trim();
-      }
-    } catch (error) {
-      reportRecoverableError("billing.verification.pending-response", error);
-    }
-    app.notify(message, "info");
-    window.setTimeout(() => {
-      void app.debugLogEntitlement(true);
-    }, 10_000);
+    await notifyPendingPurchase(app, response);
     return false;
   }
 
   if (!response.ok) {
-    let message = `Purchase verification failed (${response.status}).`;
-    try {
-      const errorBody = (await response.json()) as VerifyPlayPurchaseApiResponse;
-      if (typeof errorBody.message === "string" && errorBody.message.trim()) {
-        message = errorBody.message.trim();
-      } else if (typeof errorBody.error === "string" && errorBody.error.trim()) {
-        message = errorBody.error.trim();
-      }
-    } catch (error) {
-      reportRecoverableError("billing.verification.error-response", error);
-    }
-    app.notify(message, "error");
+    await notifyPurchaseVerificationError(app, response);
     return false;
   }
 
@@ -185,4 +162,35 @@ export async function submitPlayPurchaseVerification(
     console.warn("[whatfees] Post-purchase entitlement refresh failed", error);
   });
   return true;
+}
+
+async function notifyPendingPurchase(app: PurchaseVerificationContext, response: Response): Promise<void> {
+  let message = "Purchase is pending. Complete payment and check again shortly.";
+  try {
+    const body = (await response.json()) as VerifyPlayPurchaseApiResponse;
+    if (typeof body.message === "string" && body.message.trim()) {
+      message = body.message.trim();
+    }
+  } catch (error) {
+    reportRecoverableError("billing.verification.pending-response", error);
+  }
+  app.notify(message, "info");
+  window.setTimeout(() => {
+    void app.debugLogEntitlement(true);
+  }, 10_000);
+}
+
+async function notifyPurchaseVerificationError(app: PurchaseVerificationContext, response: Response): Promise<void> {
+  let message = `Purchase verification failed (${response.status}).`;
+  try {
+    const errorBody = (await response.json()) as VerifyPlayPurchaseApiResponse;
+    if (typeof errorBody.message === "string" && errorBody.message.trim()) {
+      message = errorBody.message.trim();
+    } else if (typeof errorBody.error === "string" && errorBody.error.trim()) {
+      message = errorBody.error.trim();
+    }
+  } catch (error) {
+    reportRecoverableError("billing.verification.error-response", error);
+  }
+  app.notify(message, "error");
 }

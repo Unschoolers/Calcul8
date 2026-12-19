@@ -126,6 +126,26 @@ export async function getSyncScopeEntityDocumentsFromExternalSource(
   return getSyncScopeEntityDocumentsFromContainer(container, scopeKey);
 }
 
+async function deleteMissingDocuments<T extends { id: string }>(
+  container: Container,
+  scopeKey: string,
+  existing: T[],
+  incoming: Map<string, T>,
+  identityKey: (document: T) => string
+): Promise<number> {
+  let deletedCount = 0;
+  for (const document of existing) {
+    if (incoming.has(identityKey(document))) continue;
+    try {
+      await withCosmosRetry(() => container.item(document.id, scopeKey).delete());
+      deletedCount += 1;
+    } catch (error) {
+      if (!isNotFoundError(error)) throw error;
+    }
+  }
+  return deletedCount;
+}
+
 export async function replaceSyncScopeEntityDocuments(
   config: ApiConfig,
   input: ReplaceSyncScopeEntityDocumentsInput
@@ -142,26 +162,13 @@ export async function replaceSyncScopeEntityDocuments(
     incomingLivePricingDocuments.map((document) => [getLotLivePricingIdentityKey(document), document] as const)
   );
 
-  let deletedCount = 0;
-  for (const existingSale of existing.saleDocuments) {
-    if (incomingSalesByKey.has(getSaleDocumentIdentityKey(existingSale))) continue;
-    try {
-      await withCosmosRetry(() => syncSnapshots.item(existingSale.id, scopeKey).delete());
-      deletedCount += 1;
-    } catch (error) {
-      if (!isNotFoundError(error)) throw error;
-    }
-  }
-
-  for (const existingLivePricing of existing.livePricingDocuments) {
-    if (incomingLivePricingByKey.has(getLotLivePricingIdentityKey(existingLivePricing))) continue;
-    try {
-      await withCosmosRetry(() => syncSnapshots.item(existingLivePricing.id, scopeKey).delete());
-      deletedCount += 1;
-    } catch (error) {
-      if (!isNotFoundError(error)) throw error;
-    }
-  }
+  const deletedSales = await deleteMissingDocuments(
+    syncSnapshots, scopeKey, existing.saleDocuments, incomingSalesByKey, getSaleDocumentIdentityKey
+  );
+  const deletedLivePricing = await deleteMissingDocuments(
+    syncSnapshots, scopeKey, existing.livePricingDocuments, incomingLivePricingByKey, getLotLivePricingIdentityKey
+  );
+  const deletedCount = deletedSales + deletedLivePricing;
 
   let upsertedCount = 0;
   for (const sourceSale of input.saleDocuments) {

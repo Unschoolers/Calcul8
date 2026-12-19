@@ -83,44 +83,7 @@ function resolveEntitlementUpdate(event: StripeWebhookEvent): StripeEntitlementU
   const payload = event.data.object;
   if (!isRecord(payload)) return null;
 
-  if (event.type === "checkout.session.completed") {
-    const checkout = payload as StripeCheckoutSessionPayload & Record<string, unknown>;
-    const mode = readString(checkout.mode);
-    const paymentStatus = readString(checkout.payment_status);
-
-    if (mode === "payment") {
-      if (paymentStatus && paymentStatus !== "paid" && paymentStatus !== "no_payment_required") {
-        return null;
-      }
-      const userId = resolveStripeUserId(checkout);
-      if (!userId) return null;
-      const stripeObjectId = readString(checkout.id);
-      if (!stripeObjectId) return null;
-      return {
-        userId,
-        stripeObjectId,
-        stripeObjectType: "checkout_session",
-        active: true,
-        mode,
-        status: paymentStatus || undefined
-      };
-    }
-
-    if (mode === "subscription") {
-      const userId = resolveStripeUserId(checkout);
-      if (!userId) return null;
-      const stripeObjectId = readStripeObjectId(checkout.subscription);
-      if (!stripeObjectId) return null;
-      return {
-        userId,
-        stripeObjectId,
-        stripeObjectType: "subscription",
-        active: true,
-        mode,
-        status: paymentStatus || undefined
-      };
-    }
-  }
+  if (event.type === "checkout.session.completed") return resolveCheckoutEntitlement(payload);
 
   if (
     event.type === "customer.subscription.created"
@@ -147,6 +110,19 @@ function resolveEntitlementUpdate(event: StripeWebhookEvent): StripeEntitlementU
   }
 
   return null;
+}
+
+function resolveCheckoutEntitlement(payload: Record<string, unknown>): StripeEntitlementUpdate | null {
+  const checkout = payload as StripeCheckoutSessionPayload & Record<string, unknown>;
+  const mode = readString(checkout.mode);
+  const paymentStatus = readString(checkout.payment_status);
+  if (mode === "payment" && paymentStatus && paymentStatus !== "paid" && paymentStatus !== "no_payment_required") return null;
+  if (mode !== "payment" && mode !== "subscription") return null;
+  const userId = resolveStripeUserId(checkout);
+  if (!userId) return null;
+  const stripeObjectId = mode === "payment" ? readString(checkout.id) : readStripeObjectId(checkout.subscription);
+  if (!stripeObjectId) return null;
+  return { userId, stripeObjectId, stripeObjectType: mode === "payment" ? "checkout_session" : "subscription", active: true, mode, status: paymentStatus || undefined };
 }
 
 function mergeStripeFact(

@@ -131,6 +131,10 @@ export async function listLiveConnections(config: ApiConfig, limit?: number): Pr
   return docs.filter(doc => doc.docType === "whatnot_connection" && doc.status === "active" && doc.scopeKey === doc.userId && Array.isArray(doc.scopes) && doc.scopes.includes("read:orders"));
 }
 
+function isRetryableWriteConflict(error: unknown): boolean {
+  return isPreconditionFailedError(error) || isConflictError(error) || isNotFoundError(error);
+}
+
 /** Activation survives disconnects and retains the earliest configured start. */
 export async function markLiveScopeActivated(config: ApiConfig, scopeKey: string, startedAt: string): Promise<void> {
   const time = Date.parse(startedAt);
@@ -149,7 +153,7 @@ export async function markLiveScopeActivated(config: ApiConfig, scopeKey: string
       if (!resource) throw new Error("Whatnot live activation could not be saved");
       return;
     } catch (error) {
-      if (!isPreconditionFailedError(error) && !isConflictError(error) && !isNotFoundError(error)) throw error;
+      if (!isRetryableWriteConflict(error)) throw error;
     }
   }
   throw new Error("Whatnot live activation changed too often");
@@ -193,7 +197,7 @@ export async function advanceLiveReconcileCheckpoint(config: ApiConfig, scopeKey
       if (!resource) throw new Error("Whatnot live checkpoint could not be saved");
       return;
     } catch (error) {
-      if (!isPreconditionFailedError(error) && !isConflictError(error) && !isNotFoundError(error)) throw error;
+      if (!isRetryableWriteConflict(error)) throw error;
     }
   }
   throw new Error("Whatnot live checkpoint changed too often");

@@ -1,7 +1,7 @@
 import { translateAppMessage } from "../../../../app-core/i18n/index.ts";
 import { getLotType } from "../../../../app-core/shared/lot-types.ts";
 import { getTierChancePercent } from "../../../../app-core/shared/wheel-odds.ts";
-import type { Lot, WheelConfig } from "../../../../types/app.ts";
+import type { Lot, WheelConfig, WheelTier } from "../../../../types/app.ts";
 import {
   calculateWheelSessionMarginPercent,
   getWheelDisplayChaseTallyHistory,
@@ -103,6 +103,78 @@ function buildTallyByTier(context: SessionContext, config: WheelConfig | null): 
   return result;
 }
 
+function addSinglesSourceGroup(
+  context: SessionContext, tier: WheelTier, lot: Lot,
+  options: { key: string; existing: WheelSessionSourceGroup | undefined; rows: Map<string, WheelSessionSourceGroup>; language: string; tallyByTier: Map<string, WheelTierTally> }
+): void {
+  const { key, existing, rows, language, tallyByTier } = options;
+  const purchase = tier.boundSinglesId == null
+    ? null
+    : lot.singlesPurchases?.find((entry) => entry.id === tier.boundSinglesId);
+  const label = purchase?.cardNumber ? `${tier.label} #${purchase.cardNumber}` : tier.label;
+  const remainingForTier = tier.boundSinglesId == null
+    ? (lot.singlesPurchases || []).reduce((sum, entry) => (
+      sum + getAvailableSinglesQuantityForWheelTier(context, tier.boundLotId as number, entry.id)
+    ), 0)
+    : getAvailableSinglesQuantityForWheelTier(context, tier.boundLotId as number, tier.boundSinglesId);
+  const remainingForLot = (lot.singlesPurchases || []).reduce((sum, entry) => (
+    sum + getAvailableSinglesQuantityForWheelTier(context, tier.boundLotId as number, entry.id)
+  ), 0);
+  const tierEntry = {
+    ...(tallyByTier.get(tier.id) || { tierId: tier.id, label, color: tier.color, count: 0 }),
+    label,
+    warning: remainingForTier <= Math.max(1, tier.packsCount || 1)
+  };
+  if (existing) {
+    existing.tiers.push(tierEntry);
+  } else {
+    rows.set(key, {
+      key,
+      label: lot.name,
+      detail: translateAppMessage(language, "wheelSourceDetailSingles"),
+      remainingText: translateAppMessage(language, "wheelSourceItemsLeft", {
+        count: remainingForLot,
+        suffix: remainingForLot === 1 ? "" : "s"
+      }),
+      warning: false,
+      tiers: [tierEntry]
+    });
+  }
+
+}
+
+function addPackSourceGroup(
+  context: SessionContext, tier: WheelTier, lot: Lot,
+  options: { key: string; existing: WheelSessionSourceGroup | undefined; rows: Map<string, WheelSessionSourceGroup>; language: string; tallyByTier: Map<string, WheelTierTally> }
+): void {
+  const { key, existing, rows, language, tallyByTier } = options;
+  const remaining = getRemainingPacksForWheelLot(context, tier.boundLotId as number);
+  const tierEntry = {
+    ...(tallyByTier.get(tier.id) || { tierId: tier.id, label: tier.label, color: tier.color, count: 0 }),
+    warning: remaining <= Math.max(1, tier.packsCount || 1)
+  };
+  if (existing) {
+    existing.detail += ` • ${translateAppMessage(language, "wheelPerSpinSuffix", { count: tier.packsCount || 0 })}`;
+    existing.tiers.push(tierEntry);
+  } else {
+    rows.set(key, {
+      key,
+      label: lot.name,
+      detail: translateAppMessage(language, "wheelSourceDetailItem", { count: tier.packsCount || 0 }),
+      remainingText: translateAppMessage(language, "wheelSourceItemsLeft", {
+        count: remaining,
+        suffix: remaining === 1 ? "" : "s"
+      }),
+      warning: false,
+      tiers: [tierEntry]
+    });
+  }
+}
+
+function isBoundTierWithChance(tier: WheelTier): tier is WheelTier & { boundLotId: number } {
+  return !(getTierChancePercent(tier) <= 0) && tier.boundLotId != null;
+}
+
 export function buildWheelSessionSourceGroups(
   context: SessionContext,
   config: WheelConfig | null,
@@ -115,7 +187,7 @@ export function buildWheelSessionSourceGroups(
   const rows = new Map<string, WheelSessionSourceGroup>();
 
   for (const tier of config.tiers) {
-    if (getTierChancePercent(tier) <= 0 || tier.boundLotId == null) continue;
+    if (!isBoundTierWithChance(tier)) continue;
     const lot = lots.find((entry) => entry.id === tier.boundLotId);
     if (!lot) continue;
     const singles = getLotType(lot) === "singles";
@@ -123,62 +195,11 @@ export function buildWheelSessionSourceGroups(
     const existing = rows.get(key);
 
     if (tier.deductionType === "singles") {
-      const purchase = tier.boundSinglesId == null
-        ? null
-        : lot.singlesPurchases?.find((entry) => entry.id === tier.boundSinglesId);
-      const label = purchase?.cardNumber ? `${tier.label} #${purchase.cardNumber}` : tier.label;
-      const remainingForTier = tier.boundSinglesId == null
-        ? (lot.singlesPurchases || []).reduce((sum, entry) => (
-          sum + getAvailableSinglesQuantityForWheelTier(context, tier.boundLotId as number, entry.id)
-        ), 0)
-        : getAvailableSinglesQuantityForWheelTier(context, tier.boundLotId, tier.boundSinglesId);
-      const remainingForLot = (lot.singlesPurchases || []).reduce((sum, entry) => (
-        sum + getAvailableSinglesQuantityForWheelTier(context, tier.boundLotId as number, entry.id)
-      ), 0);
-      const tierEntry = {
-        ...(tallyByTier.get(tier.id) || { tierId: tier.id, label, color: tier.color, count: 0 }),
-        label,
-        warning: remainingForTier <= Math.max(1, tier.packsCount || 1)
-      };
-      if (existing) {
-        existing.tiers.push(tierEntry);
-      } else {
-        rows.set(key, {
-          key,
-          label: lot.name,
-          detail: translateAppMessage(language, "wheelSourceDetailSingles"),
-          remainingText: translateAppMessage(language, "wheelSourceItemsLeft", {
-            count: remainingForLot,
-            suffix: remainingForLot === 1 ? "" : "s"
-          }),
-          warning: false,
-          tiers: [tierEntry]
-        });
-      }
+      addSinglesSourceGroup(context, tier, lot, { key, existing, rows, language, tallyByTier });
       continue;
     }
 
-    const remaining = getRemainingPacksForWheelLot(context, tier.boundLotId);
-    const tierEntry = {
-      ...(tallyByTier.get(tier.id) || { tierId: tier.id, label: tier.label, color: tier.color, count: 0 }),
-      warning: remaining <= Math.max(1, tier.packsCount || 1)
-    };
-    if (existing) {
-      existing.detail += ` • ${translateAppMessage(language, "wheelPerSpinSuffix", { count: tier.packsCount || 0 })}`;
-      existing.tiers.push(tierEntry);
-    } else {
-      rows.set(key, {
-        key,
-        label: lot.name,
-        detail: translateAppMessage(language, "wheelSourceDetailItem", { count: tier.packsCount || 0 }),
-        remainingText: translateAppMessage(language, "wheelSourceItemsLeft", {
-          count: remaining,
-          suffix: remaining === 1 ? "" : "s"
-        }),
-        warning: false,
-        tiers: [tierEntry]
-      });
-    }
+    addPackSourceGroup(context, tier, lot, { key, existing, rows, language, tallyByTier });
   }
   return [...rows.values()];
 }

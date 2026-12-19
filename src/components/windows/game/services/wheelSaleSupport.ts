@@ -76,6 +76,36 @@ export function getRemainingPacksForWheelLot(
   return Math.max(0, totalPacks - soldPacks);
 }
 
+function getSinglesInventoryMeta(
+  context: WheelSalesContext, tier: WheelTier, lot: Lot
+): { text: string; warning: boolean } {
+  const preferredLanguage = String(context.preferredLanguage ?? "");
+  if (tier.boundSinglesId != null) {
+    const purchase = lot.singlesPurchases?.find((entry) => entry.id === tier.boundSinglesId);
+    const remaining = getAvailableSinglesQuantityForWheelTier(context, lot.id, tier.boundSinglesId);
+    if (!purchase) {
+      return { text: translateAppMessage(preferredLanguage, "wheelSourceSelectedItemMissing"), warning: true };
+    }
+    return {
+      text: `${translateAppMessage(preferredLanguage, "wheelSourceItemsLeft", {
+        count: remaining,
+        suffix: remaining === 1 ? "" : "s"
+      })} • ${translateAppMessage(preferredLanguage, "wheelTierPerWinMeta", {
+        count: Math.max(1, Number(tier.packsCount) || 1)
+      })}`,
+      warning: remaining <= Math.max(1, Number(tier.packsCount) || 1)
+    };
+  }
+
+  return {
+    text: translateAppMessage(preferredLanguage, "wheelSourceSinglesOptionsLeft", {
+      count: (lot.singlesPurchases || []).length,
+      suffix: (lot.singlesPurchases || []).length === 1 ? "" : "s"
+    }),
+    warning: false
+  };
+}
+
 export function getWheelTierInventoryMeta(
   context: WheelSalesContext,
   tier: WheelTier
@@ -104,31 +134,7 @@ export function getWheelTierInventoryMeta(
   if (!lot) return null;
 
   if (isSinglesLot(lot)) {
-    const preferredLanguage = String(context.preferredLanguage ?? "");
-    if (tier.boundSinglesId != null) {
-      const purchase = lot.singlesPurchases?.find((entry) => entry.id === tier.boundSinglesId);
-      const remaining = getAvailableSinglesQuantityForWheelTier(context, tier.boundLotId, tier.boundSinglesId);
-      if (!purchase) {
-        return { text: translateAppMessage(preferredLanguage, "wheelSourceSelectedItemMissing"), warning: true };
-      }
-      return {
-        text: `${translateAppMessage(preferredLanguage, "wheelSourceItemsLeft", {
-          count: remaining,
-          suffix: remaining === 1 ? "" : "s"
-        })} • ${translateAppMessage(preferredLanguage, "wheelTierPerWinMeta", {
-          count: Math.max(1, Number(tier.packsCount) || 1)
-        })}`,
-        warning: remaining <= Math.max(1, Number(tier.packsCount) || 1)
-      };
-    }
-
-    return {
-      text: translateAppMessage(preferredLanguage, "wheelSourceSinglesOptionsLeft", {
-        count: (lot.singlesPurchases || []).length,
-        suffix: (lot.singlesPurchases || []).length === 1 ? "" : "s"
-      }),
-      warning: false
-    };
+    return getSinglesInventoryMeta(context, tier, lot);
   }
 
   const remainingPacks = getRemainingPacksForWheelLot(context, tier.boundLotId);

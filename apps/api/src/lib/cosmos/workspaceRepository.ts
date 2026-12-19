@@ -410,6 +410,49 @@ export async function upsertWorkspaceMembership(
   return resource;
 }
 
+async function resumeWorkspaceCreation(
+  config: ApiConfig, input: CreateWorkspaceWithOwnerInput, now: string
+): Promise<{ workspace: WorkspaceDocument } | { completed: CreateWorkspaceWithOwnerResult }> {
+  const existing = await getWorkspaceById(config, input.workspaceId);
+  if (!existing) throw new WorkspaceCreationConflictError("Workspace creation conflicted. Retry the request.");
+  if (!matchesWorkspaceCreation(existing, input)) {
+    throw new WorkspaceCreationConflictError("Workspace idempotency key was already used for a different request.");
+  }
+  if (isWorkspaceActive(existing)) {
+    return { completed: await returnActiveWorkspaceWithOwner(config, existing, input.ownerUserId) };
+  }
+  if (existing.status === "deleted") {
+    throw new WorkspaceCreationConflictError("Workspace creation key belongs to a deleted workspace.");
+  }
+  const resumed = await replaceWorkspaceDocumentIfUnchanged(config, existing, {
+    status: "creating",
+    creationAttemptCount: Math.max(1, existing.creationAttemptCount ?? 1) + 1,
+    creationLastAttemptAt: now,
+    creationErrorCode: undefined,
+    creationErrorMessage: undefined
+  });
+  if (resumed) return { workspace: resumed };
+  const current = await getWorkspaceById(config, input.workspaceId);
+  if (current && matchesWorkspaceCreation(current, input) && isWorkspaceActive(current)) {
+    return { completed: await returnActiveWorkspaceWithOwner(config, current, input.ownerUserId) };
+  }
+  throw new WorkspaceCreationInProgressError("Workspace creation is already being retried.");
+}
+
+async function markWorkspaceCreationFailed(config: ApiConfig, workspace: WorkspaceDocument, error: unknown): Promise<void> {
+  if (error instanceof WorkspaceCreationInProgressError) throw error;
+  const failedWorkspace = await replaceWorkspaceDocumentIfUnchanged(config, workspace, {
+    status: "creation_failed",
+    creationErrorCode: error instanceof WorkspaceCreationConflictError ? "activation_conflict" : "owner_membership_failed",
+    creationErrorMessage: error instanceof WorkspaceCreationConflictError
+      ? "Workspace activation conflicted with another lifecycle update."
+      : "Workspace owner membership could not be completed."
+  }).catch(() => null);
+  if (!failedWorkspace && error && typeof error === "object") {
+    (error as { recoveryStateWriteFailed?: boolean }).recoveryStateWriteFailed = true;
+  }
+}
+
 export async function createWorkspaceWithOwner(
   config: ApiConfig,
   input: CreateWorkspaceWithOwnerInput
@@ -443,36 +486,9 @@ export async function createWorkspaceWithOwner(
     workspace = resource;
   } catch (error) {
     if (!isConflictError(error)) throw error;
-    const existing = await getWorkspaceById(config, input.workspaceId);
-    if (!existing) throw new WorkspaceCreationConflictError("Workspace creation conflicted. Retry the request.");
-    if (!matchesWorkspaceCreation(existing, input)) {
-      throw new WorkspaceCreationConflictError(
-        "Workspace idempotency key was already used for a different request."
-      );
-    }
-
-    if (isWorkspaceActive(existing)) {
-      return returnActiveWorkspaceWithOwner(config, existing, input.ownerUserId);
-    }
-    if (existing.status === "deleted") {
-      throw new WorkspaceCreationConflictError("Workspace creation key belongs to a deleted workspace.");
-    }
-
-    const resumed = await replaceWorkspaceDocumentIfUnchanged(config, existing, {
-      status: "creating",
-      creationAttemptCount: Math.max(1, existing.creationAttemptCount ?? 1) + 1,
-      creationLastAttemptAt: now,
-      creationErrorCode: undefined,
-      creationErrorMessage: undefined
-    });
-    if (!resumed) {
-      const current = await getWorkspaceById(config, input.workspaceId);
-      if (current && matchesWorkspaceCreation(current, input) && isWorkspaceActive(current)) {
-        return returnActiveWorkspaceWithOwner(config, current, input.ownerUserId);
-      }
-      throw new WorkspaceCreationInProgressError("Workspace creation is already being retried.");
-    }
-    workspace = resumed;
+    const resumed = await resumeWorkspaceCreation(config, input, now);
+    if ("completed" in resumed) return resumed.completed;
+    workspace = resumed.workspace;
   }
 
   try {
@@ -496,21 +512,7 @@ export async function createWorkspaceWithOwner(
     }
     return { workspace: activeWorkspace, ownerMembership };
   } catch (error) {
-    if (error instanceof WorkspaceCreationInProgressError) {
-      throw error;
-    }
-    const failedWorkspace = await replaceWorkspaceDocumentIfUnchanged(config, workspace, {
-      status: "creation_failed",
-      creationErrorCode: error instanceof WorkspaceCreationConflictError
-        ? "activation_conflict"
-        : "owner_membership_failed",
-      creationErrorMessage: error instanceof WorkspaceCreationConflictError
-        ? "Workspace activation conflicted with another lifecycle update."
-        : "Workspace owner membership could not be completed."
-    }).catch(() => null);
-    if (!failedWorkspace && error && typeof error === "object") {
-      (error as { recoveryStateWriteFailed?: boolean }).recoveryStateWriteFailed = true;
-    }
+    await markWorkspaceCreationFailed(config, workspace, error);
     throw error;
   }
 }

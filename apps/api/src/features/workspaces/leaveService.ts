@@ -51,26 +51,7 @@ export async function leaveWorkspaceForActor(
   const otherMembers = memberships.filter((membership) => membership.userId !== actorUserId);
 
   if (otherMembers.length === 0) {
-    if (!payload.deleteWorkspace) {
-      throw new HttpError(400, "Last workspace owner must confirm workspace deletion.");
-    }
-    const deletedWorkspace = await softDeleteWorkspace(config, workspaceId, actorUserId);
-    if (!deletedWorkspace) {
-      throw new HttpError(409, "Workspace deletion conflicted. Refresh and try again.");
-    }
-    try {
-      const removed = await deactivateWorkspaceMembership(config, actorUserId, workspaceId);
-      if (!removed) {
-        throw new HttpError(409, "Workspace deletion conflicted. Refresh and try again.");
-      }
-    } catch (error) {
-      await rollbackWorkspaceDeletion(config, workspace, error);
-      throw error;
-    }
-    return {
-      workspaceId,
-      deletedWorkspace: true
-    };
+    return deleteLastOwnerWorkspace(config, workspace, actorUserId, workspaceId, payload.deleteWorkspace);
   }
 
   const newOwnerUserId = String(payload.newOwnerUserId || "").trim();
@@ -106,6 +87,35 @@ export async function leaveWorkspaceForActor(
   return {
     workspaceId,
     newOwnerUserId
+  };
+}
+
+async function deleteLastOwnerWorkspace(
+  config: ApiConfig,
+  workspace: WorkspaceDocument,
+  actorUserId: string,
+  workspaceId: string,
+  confirmed: boolean
+): Promise<{ workspaceId: string; deletedWorkspace: true }> {
+  if (!confirmed) {
+    throw new HttpError(400, "Last workspace owner must confirm workspace deletion.");
+  }
+  const deletedWorkspace = await softDeleteWorkspace(config, workspaceId, actorUserId);
+  if (!deletedWorkspace) {
+    throw new HttpError(409, "Workspace deletion conflicted. Refresh and try again.");
+  }
+  try {
+    const removed = await deactivateWorkspaceMembership(config, actorUserId, workspaceId);
+    if (!removed) {
+      throw new HttpError(409, "Workspace deletion conflicted. Refresh and try again.");
+    }
+  } catch (error) {
+    await rollbackWorkspaceDeletion(config, workspace, error);
+    throw error;
+  }
+  return {
+    workspaceId,
+    deletedWorkspace: true
   };
 }
 

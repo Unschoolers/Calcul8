@@ -16,7 +16,7 @@ import {
 import { assignWheelPendingInventoryIssues, normalizeWheelPendingInventoryIssues } from "../../../../app-core/shared/wheel-session-compat.ts";
 import type { GameCoordinatorContext, GameSessionStateContext } from "../../../../app-core/context/game.ts";
 import type { RuntimeMethodState } from "../../../../app-core/context/runtime.ts";
-import type { Lot, PendingWheelChaseObligation, Sale, WheelConfig, WheelFairnessEntry } from "../../../../types/app.ts";
+import type { Lot, PendingWheelChaseObligation, Sale, WheelConfig, WheelTier, WheelFairnessEntry } from "../../../../types/app.ts";
 import {
     ensureWheelCanvasSize,
     getStaticWheelRender,
@@ -136,19 +136,11 @@ function nextChaseSaleId(): number {
   return ((values[0]! & 0x1fffff) * 0x100000000 + values[1]!) || 1;
 }
 
-function preparePendingChaseObligation(
-  context: WheelSpinCommandContext,
-  slot: WheelSlot,
-  slotIndex: number,
-  config: WheelConfig
-): PendingWheelChaseObligation | null {
-  const tier = config.tiers.find((entry) => entry.id === slot.tier);
-  if (!tier) return null;
-  const originalConfig = copyWheelValue(config);
-  const originalTier = copyWheelValue(tier);
-  const lot = tier.boundLotId == null ? undefined : (context.lots || []).find((entry) => entry.id === tier.boundLotId);
-  const prize = lot?.singlesPurchases?.find((entry) => entry.id === tier.boundSinglesId);
-  const spinNumber = context.wheelTotalSpins || 0;
+function buildChaseSaleDraft(
+  context: WheelSpinCommandContext, tier: WheelTier, slot: WheelSlot,
+  options: { config: WheelConfig; lot: Lot | undefined; spinNumber: number }
+): Sale | null {
+  const { config, lot, spinNumber } = options;
   let saleDraft: Sale | null = null;
   if (tier.boundLotId != null && tier.deductionType !== "none" && (tier.packsCount || 0) > 0) {
     const now = new Date();
@@ -170,6 +162,65 @@ function preparePendingChaseObligation(
       ...(tier.boundSinglesId != null ? { singlesPurchaseEntryId: tier.boundSinglesId } : {})
     };
   }
+  return saleDraft;
+}
+
+function buildChaseSinglesSnapshot(prize: NonNullable<Lot["singlesPurchases"]>[number] | undefined): Pick<PendingWheelChaseObligation["originalPrize"], "singlesSourceFingerprint" | "singlesSourceSnapshot"> {
+  if (!prize) return {};
+  return {
+    singlesSourceFingerprint: JSON.stringify({
+      item: prize.item,
+      cardNumber: prize.cardNumber ?? null,
+      externalSku: prize.externalSku ?? null,
+      image: prize.image ?? null,
+      condition: prize.condition ?? null,
+      language: prize.language ?? null,
+    }), singlesSourceSnapshot: JSON.stringify({
+      item: prize.item,
+      cardNumber: prize.cardNumber ?? null,
+      externalSku: prize.externalSku ?? null,
+      image: prize.image ?? null,
+      condition: prize.condition ?? null,
+      language: prize.language ?? null,
+      cost: prize.cost,
+      currency: prize.currency ?? null,
+      quantity: prize.quantity,
+      marketValue: prize.marketValue,
+      marketValueCurrency: prize.marketValueCurrency ?? null
+    })
+  };
+}
+
+function buildChasePrizeSnapshot(
+  tier: WheelTier, slot: WheelSlot, lot: Lot | undefined,
+  prize: NonNullable<Lot["singlesPurchases"]>[number] | undefined
+): PendingWheelChaseObligation["originalPrize"] {
+  return {
+    slotLabel: slot.name,
+    slotColor: slot.color,
+    lotId: tier.boundLotId ?? null,
+    singlesEntryId: tier.boundSinglesId ?? null,
+    ...(lot ? { lotType: lot.lotType ?? (isSinglesLot(lot) ? "singles" : "bulk") } : {}),
+    itemLabel: prize?.item || slot.name,
+    ...(prize?.image ? { image: prize.image } : {}),
+    ...buildChaseSinglesSnapshot(prize)
+  };
+}
+
+function preparePendingChaseObligation(
+  context: WheelSpinCommandContext,
+  slot: WheelSlot,
+  slotIndex: number,
+  config: WheelConfig
+): PendingWheelChaseObligation | null {
+  const tier = config.tiers.find((entry) => entry.id === slot.tier);
+  if (!tier) return null;
+  const originalConfig = copyWheelValue(config);
+  const originalTier = copyWheelValue(tier);
+  const lot = tier.boundLotId == null ? undefined : (context.lots || []).find((entry) => entry.id === tier.boundLotId);
+  const prize = lot?.singlesPurchases?.find((entry) => entry.id === tier.boundSinglesId);
+  const spinNumber = context.wheelTotalSpins || 0;
+  const saleDraft = buildChaseSaleDraft(context, tier, slot, { config, lot, spinNumber });
   return {
     version: 1,
     configId: config.id,
@@ -179,35 +230,7 @@ function preparePendingChaseObligation(
     originalConfig,
     originalSourceJson: JSON.stringify(originalConfig),
     originalTier,
-    originalPrize: {
-      slotLabel: slot.name,
-      slotColor: slot.color,
-      lotId: tier.boundLotId ?? null,
-      singlesEntryId: tier.boundSinglesId ?? null,
-      ...(lot ? { lotType: lot.lotType ?? (isSinglesLot(lot) ? "singles" : "bulk") } : {}),
-      itemLabel: prize?.item || slot.name,
-      ...(prize?.image ? { image: prize.image } : {}),
-      ...(prize ? { singlesSourceFingerprint: JSON.stringify({
-        item: prize.item,
-        cardNumber: prize.cardNumber ?? null,
-        externalSku: prize.externalSku ?? null,
-        image: prize.image ?? null,
-        condition: prize.condition ?? null,
-        language: prize.language ?? null,
-      }), singlesSourceSnapshot: JSON.stringify({
-        item: prize.item,
-        cardNumber: prize.cardNumber ?? null,
-        externalSku: prize.externalSku ?? null,
-        image: prize.image ?? null,
-        condition: prize.condition ?? null,
-        language: prize.language ?? null,
-        cost: prize.cost,
-        currency: prize.currency ?? null,
-        quantity: prize.quantity,
-        marketValue: prize.marketValue,
-        marketValueCurrency: prize.marketValueCurrency ?? null
-      }) } : {})
-    },
+    originalPrize: buildChasePrizeSnapshot(tier, slot, lot, prize),
     saleDraft
   };
 }
@@ -287,6 +310,303 @@ function keepPendingChaseVisible(context: WheelSpinCommandContext): void {
     "wheelChaseSourceChangedDuringSpin"
   );
   context.saveWheelSession();
+}
+
+function confirmWheelPreorder(vm: WheelSpinCommandContext, recordSession: boolean, isCurrent: () => boolean): Promise<boolean> | undefined {
+  const preorderLotIds = getWheelPreorderSourceLotIds(vm.activeWheelConfig);
+  if (recordSession && preorderLotIds.length > 0) {
+    const confirmation = confirmGamePreorderConsumption(vm, {
+      lotIds: preorderLotIds,
+      sessionKey: `wheel:${vm.activeWheelConfig?.id ?? vm.activeWheelConfigId}`,
+      configSnapshot: {
+        activeConfig: vm.activeWheelConfig,
+        displayConfig: vm.wheelDisplayConfig,
+        displaySlots: vm.wheelDisplaySlots
+      },
+      isCurrentOperation: isCurrent
+    });
+    // The helper clears stale approvals synchronously, including received-only draws.
+    const hasAwaitingSource = preorderLotIds.some((lotId) =>
+      (vm.lots || []).some((lot) => lot.id === lotId && Boolean(lot.expectedReceiptDate))
+    );
+    if (hasAwaitingSource) return confirmation;
+  }
+  return undefined;
+}
+
+function captureWinningChase(
+  context: WheelSpinCommandContext, slot: WheelSlot, slotIndex: number,
+  recordController: ReturnType<typeof getWheelController>, isCurrent: () => boolean
+): void {
+  const config = (context.wheelConfigs || []).find((entry) => entry.id === context.activeWheelConfigId);
+  const obligation = config ? preparePendingChaseObligation(context, slot, slotIndex, config) : null;
+  if (!obligation) throw new Error("The winning chase source could not be captured.");
+  context.wheelPendingChase = obligation;
+  context.wheelChasePendingTierId = obligation.tierId;
+  context.wheelChasePreviewMode = false;
+  context.wheelChaseReplacementSinglesId = null;
+  if (obligation.saleDraft) {
+    const issues = normalizeWheelPendingInventoryIssues(context.wheelPendingInventoryIssues);
+    issues.push({
+      pendingSale: obligation.saleDraft,
+      pendingSaleLotId: obligation.originalPrize.lotId ?? undefined,
+      slotName: obligation.originalPrize.slotLabel,
+      slotColor: obligation.originalPrize.slotColor,
+      slotCost: obligation.originalTier.costPerTier,
+      slotTier: obligation.tierId,
+      slotPacksCount: obligation.originalTier.packsCount,
+      slotDeductionType: obligation.originalTier.deductionType,
+      slotIndex,
+      selectedLotId: obligation.originalPrize.lotId,
+      spinNumber: obligation.spinNumber,
+      slotSinglesId: obligation.originalPrize.singlesEntryId,
+      writeAttempted: false
+    });
+    assignWheelPendingInventoryIssues(context as unknown as Record<string, unknown>, issues);
+  }
+  try {
+    context.saveWheelSession({ strict: true });
+  } catch (error) {
+    context.wheelChaseDialog = true;
+    recordController.wheelInventoryWarning = translateAppMessage(context.preferredLanguage, "wheelChaseDecisionSaveFailed");
+    throw error;
+  }
+  if (!isCurrent()) {
+    context.wheelChaseDialog = true;
+    recordController.wheelInventoryWarning = translateAppMessage(context.preferredLanguage, "wheelChaseOriginalSourceChanged");
+    return;
+  }
+}
+
+function checkRegularSpinInventory(
+  context: WheelSpinCommandContext, tier: WheelTier, slot: WheelSlot, slotIndex: number, lots: Lot[]
+): boolean {
+  const boundLot = lots.find((entry) => entry.id === tier.boundLotId!);
+  if (slot.deductionType === "singles") {
+    if (tier.boundSinglesId) {
+      const availableQuantity = getAvailableSinglesQuantityForWheelTier(
+        context,
+        tier.boundLotId!,
+        tier.boundSinglesId
+      );
+      if (availableQuantity <= 0) {
+        queuePendingInventoryIssue(context, {
+          slot,
+          slotIndex,
+          boundLotId: tier.boundLotId!,
+          boundSinglesId: tier.boundSinglesId,
+          warningText: translateAppMessage(context.preferredLanguage, "wheelItemNoLongerAvailableInLot", {
+            item: slot.name,
+            lot: boundLot?.name || translateAppMessage(context.preferredLanguage, "wheelSelectedLotFallback")
+          })
+        });
+        return false;
+      }
+    }
+  } else if (slot.deductionType === "packs") {
+    const remainingPacks = getRemainingPacksForWheelLot(context, tier.boundLotId!);
+    if (remainingPacks < slot.packsCount) {
+      queuePendingInventoryIssue(context, {
+        slot,
+        slotIndex,
+        boundLotId: tier.boundLotId!,
+        warningText: translateAppMessage(context.preferredLanguage, "wheelItemNeedsStock", {
+          item: slot.name,
+          needed: slot.packsCount,
+          neededSuffix: slot.packsCount === 1 ? "" : "s",
+          remaining: remainingPacks,
+          lot: boundLot?.name || translateAppMessage(context.preferredLanguage, "wheelSelectedLotFallback")
+        })
+      });
+      return false;
+    }
+  }
+  return true;
+}
+
+async function settleRegularSpinSale(
+  context: WheelSpinCommandContext, slot: WheelSlot, slotIndex: number,
+  recordController: ReturnType<typeof getWheelController>,
+  source: { config: WheelConfig; tier: WheelTier; lots: Lot[]; isCurrent: () => boolean }
+): Promise<boolean> {
+  const { config, tier, lots, isCurrent } = source;
+  const sale = await settleSessionGameOutcomeSale({
+    config: config!, tierId: slot.tier, cost: slot.cost,
+    packsCount: slot.packsCount, deductionType: slot.deductionType,
+    label: slot.name, lotId: tier.boundLotId!, lots,
+    singlesEntryId: tier.boundSinglesId, slotIndex, slotColor: slot.color,
+    whatnotFeeSummary: context.whatnotFeeSummary
+  }, context, recordController, isCurrent);
+  if (!isCurrent()) return false;
+  if (!sale) {
+    recordController.wheelInventoryWarning = translateAppMessage(context.preferredLanguage, "wheelSaleConfirmationFailed");
+    context.saveWheelSession();
+    return false;
+  }
+  return true;
+}
+
+function settleRegularSpin(
+  context: WheelSpinCommandContext, slot: WheelSlot, slotIndex: number,
+  recordController: ReturnType<typeof getWheelController>, isCurrent: () => boolean
+): boolean | Promise<boolean> {
+  const config = context.wheelDisplayConfig || context.activeWheelConfig;
+  const tier = config?.tiers.find((t) => t.id === slot.tier);
+  if (tier && isWheelTierMultiLot(tier)) {
+    const candidateLotIds = getWheelTierSourceLotIds(tier)
+      .filter((lotId) => {
+        const lot = ((context.lots || []) as Lot[]).find((entry) => entry.id === lotId);
+        return !isSinglesLot(lot);
+      });
+    queuePendingInventoryIssue(context, {
+      slot,
+      slotIndex,
+      boundLotId: null,
+      candidateLotIds,
+      requiresLotSelection: true,
+      warningText: `Resolve the pending lot selection for ${slot.name}.`
+    });
+    return false;
+  }
+  if (tier?.boundLotId) {
+    if (slot.deductionType === "none" || (slot.packsCount || 0) <= 0) {
+      recordController.wheelInventoryWarning = "";
+      context.saveWheelSession();
+      return false;
+    }
+
+    const lots = (context.lots || []) as Lot[];
+    if (!checkRegularSpinInventory(context, tier, slot, slotIndex, lots)) return false;
+    return settleRegularSpinSale(context, slot, slotIndex, recordController, { config: config!, tier, lots, isCurrent });
+  }
+  return true;
+}
+
+function animateWheelCelebration(
+  context: WheelSpinCommandContext, landController: ReturnType<typeof getWheelController>, slotIndex: number
+): void {
+  // Cancel any existing celebration animation
+  const existingHighlightTimeoutId = context._wheelHighlightTimeoutId;
+  if (existingHighlightTimeoutId != null) {
+    clearTimeout(existingHighlightTimeoutId);
+  }
+  const hasRAF = typeof requestAnimationFrame === "function";
+  const existingAnimationId = context._wheelCelebrationAnimId;
+  if (existingAnimationId != null && hasRAF) {
+    cancelAnimationFrame(existingAnimationId);
+  }
+
+  landController.wheelHighlightedSlotIndex = slotIndex;
+  const redraw = context.drawWheel;
+  const getAngle = () => context.wheelCurrentAngle || 0;
+
+  // Animated celebration loop — chaser lights + pulsing glow
+  const celebrationDuration = 5000;
+
+  if (hasRAF) {
+    const celebrationStart = performance.now();
+    const celebrationFrameIntervalMs = getCelebrationFrameIntervalMs(context);
+    let lastCelebrationFrameTime = celebrationStart - celebrationFrameIntervalMs;
+    const celebrateTick = (now: number) => {
+      const elapsed = now - celebrationStart;
+      if (elapsed >= celebrationDuration) {
+        landController.wheelHighlightedSlotIndex = -1;
+        context._wheelHighlightTime = 0;
+        context._wheelCelebrationAnimId = undefined;
+        redraw?.(getAngle());
+        return;
+      }
+      if (now - lastCelebrationFrameTime >= celebrationFrameIntervalMs) {
+        lastCelebrationFrameTime = now;
+        const t = elapsed / 1000;
+        context._wheelHighlightTime = t;
+        redraw?.(getAngle());
+      }
+      context._wheelCelebrationAnimId = requestAnimationFrame(celebrateTick);
+    };
+    context._wheelCelebrationAnimId = requestAnimationFrame(celebrateTick);
+  } else {
+    // Fallback for non-browser environments
+    redraw?.(getAngle());
+    context._wheelHighlightTimeoutId = globalThis.setTimeout(() => {
+      landController.wheelHighlightedSlotIndex = -1;
+      context._wheelHighlightTimeoutId = undefined;
+      redraw?.(getAngle());
+    }, celebrationDuration) as unknown as number;
+  }
+
+}
+
+function triggerWheelSlotCelebration(context: WheelSpinCommandContext, slot: WheelSlot, recordSession: boolean): void {
+  {
+    const config = context.wheelDisplayConfig || context.activeWheelConfig;
+    const tier = config?.tiers.find((entry) => entry.id === slot.tier);
+    const emoji = slot.celebrationEmoji || tier?.celebrationEmoji || undefined;
+    const lot = tier?.boundLotId != null
+      ? ((context.lots || []) as Lot[]).find((entry) => entry.id === tier.boundLotId)
+      : null;
+    const image = slot.isChase && tier?.boundSinglesId != null
+      ? lot?.singlesPurchases?.find((entry) => entry.id === tier.boundSinglesId)?.image
+      : undefined;
+    context.triggerWheelCelebration?.({
+      label: slot.name,
+      color: slot.color,
+      image,
+      emoji,
+      preview: !recordSession
+    });
+  }
+}
+
+function isOwnedWheelSpinCurrent(vm: WheelSpinCommandContext, operationId: number, isCurrent: () => boolean): boolean {
+  return ownsWheelSpin(vm, operationId) && isCurrent();
+}
+
+function wobbleWheelPointer(
+  vm: WheelSpinCommandContext, pointerEl: HTMLElement | null,
+  state: { currentOffset: number; startAngle: number; sliceAngle: number; prevBoundaryCount: number; t: number }
+): number {
+  let { prevBoundaryCount } = state;
+  const { currentOffset, startAngle, sliceAngle, t } = state;
+  // Wobble pointer when a divider crosses
+  if (pointerEl) {
+    const totalAngleSwept = Math.abs(currentOffset - startAngle);
+    const boundaryCount = Math.floor(totalAngleSwept / sliceAngle);
+    if (boundaryCount > prevBoundaryCount) {
+      prevBoundaryCount = boundaryCount;
+      pointerEl.classList.remove("wheel-pointer--tick");
+      void pointerEl.offsetWidth; // force reflow to restart animation
+      pointerEl.classList.add("wheel-pointer--tick");
+      // Tick volume fades as the wheel slows down
+      const tickVolume = 0.04 + 0.06 * (1 - t);
+      if (shouldPlayWheelSounds(vm)) {
+        playWheelTick(tickVolume);
+      }
+    }
+  }
+
+  return prevBoundaryCount;
+}
+
+function getWheelSpinNumber(
+  vm: WheelSpinCommandContext, controller: ReturnType<typeof getWheelController>, recordSession: boolean
+): number {
+  return Number(recordSession ? (vm.wheelTotalSpins || 0) : (controller.wheelPreviewTotalSpins || 0));
+}
+
+function isWheelFrameDue(progress: number, interval: number, elapsed: number): boolean {
+  return progress >= 1 || interval <= 0 || elapsed >= interval;
+}
+
+function canStartWheelSpin(vm: WheelSpinCommandContext, slots: WheelSlot[], shouldRecordLiveSession: boolean): boolean {
+  if (vm.wheelSpinning || activeWheelSpinOperations.has(vm) || !slots.length) return false;
+  if (shouldRecordLiveSession && vm.wheelPendingChase) return false;
+  if (shouldRecordLiveSession && vm.wheelSpinBlockedReason) {
+    applyWheelSpinBlockedReason(vm, vm.wheelSpinBlockedReason);
+    return false;
+  }
+
+  return true;
 }
 
 export const wheelSpinMethods = {
@@ -376,7 +696,7 @@ export const wheelSpinMethods = {
     const tick = (now: number) => {
       const t = Math.min((now - startTime) / duration, 1);
       const currentOffset = startAngle + (endAngle - startAngle) * easeOutQuart(t);
-      const shouldDrawFrame = t >= 1 || spinFrameIntervalMs <= 0 || now - lastSpinFrameTime >= spinFrameIntervalMs;
+      const shouldDrawFrame = isWheelFrameDue(t, spinFrameIntervalMs, now - lastSpinFrameTime);
       if (shouldDrawFrame) {
         lastSpinFrameTime = now;
         setWheelAnimatedAngle(vm, currentOffset, centerIcon);
@@ -405,35 +725,14 @@ export const wheelSpinMethods = {
     const spinController = getWheelController(vm);
     const slots = getWheelSpinSlots(vm).map((slot) => ({ ...slot }));
     const shouldRecordLiveSession = shouldRecordWheelLiveSession(vm, recordSession);
-    if (vm.wheelSpinning || activeWheelSpinOperations.has(vm) || !slots.length) return;
-    if (shouldRecordLiveSession && vm.wheelPendingChase) return;
-    if (shouldRecordLiveSession && vm.wheelSpinBlockedReason) {
-      applyWheelSpinBlockedReason(vm, vm.wheelSpinBlockedReason);
-      return;
-    }
+    if (!canStartWheelSpin(vm, slots, shouldRecordLiveSession)) return;
 
     const operationId = acquireWheelSpin(vm);
     const isCurrentOutcome = captureGameOutcomeGuard(vm);
     let animationStarted = false;
     try {
-      const preorderLotIds = getWheelPreorderSourceLotIds(vm.activeWheelConfig);
-      if (shouldRecordLiveSession && preorderLotIds.length > 0) {
-        const confirmation = confirmGamePreorderConsumption(vm, {
-          lotIds: preorderLotIds,
-          sessionKey: `wheel:${vm.activeWheelConfig?.id ?? vm.activeWheelConfigId}`,
-          configSnapshot: {
-            activeConfig: vm.activeWheelConfig,
-            displayConfig: vm.wheelDisplayConfig,
-            displaySlots: vm.wheelDisplaySlots
-          },
-          isCurrentOperation: isCurrentOutcome
-        });
-        // The helper clears stale approvals synchronously, including received-only draws.
-        const hasAwaitingSource = preorderLotIds.some((lotId) =>
-          (vm.lots || []).some((lot) => lot.id === lotId && Boolean(lot.expectedReceiptDate))
-        );
-        if (hasAwaitingSource && !await confirmation) return;
-      }
+      const confirmation = confirmWheelPreorder(vm, shouldRecordLiveSession, isCurrentOutcome);
+      if (confirmation && !await confirmation) return;
       if (!ownsWheelSpin(vm, operationId) || !isCurrentOutcome() || !startWheelSpin(vm, operationId)) return;
 
       const fairnessResult = await resolveWheelFairnessSpin(slots.length, slots);
@@ -509,29 +808,16 @@ export const wheelSpinMethods = {
         try {
           const t = Math.min((now - startTime) / duration, 1);
           const currentOffset = startAngle + (endAngle - startAngle) * easeOutQuart(t);
-          const shouldDrawFrame = t >= 1 || spinFrameIntervalMs <= 0 || now - lastSpinFrameTime >= spinFrameIntervalMs;
+          const shouldDrawFrame = isWheelFrameDue(t, spinFrameIntervalMs, now - lastSpinFrameTime);
           if (shouldDrawFrame) {
             lastSpinFrameTime = now;
             setWheelAnimatedAngle(vm, currentOffset, centerIcon);
             vm.drawWheel(currentOffset);
           }
 
-          // Wobble pointer when a divider crosses
-          if (pointerEl) {
-            const totalAngleSwept = Math.abs(currentOffset - startAngle);
-            const boundaryCount = Math.floor(totalAngleSwept / sliceAngle);
-            if (boundaryCount > prevBoundaryCount) {
-              prevBoundaryCount = boundaryCount;
-              pointerEl.classList.remove("wheel-pointer--tick");
-              void pointerEl.offsetWidth; // force reflow to restart animation
-              pointerEl.classList.add("wheel-pointer--tick");
-              // Tick volume fades as the wheel slows down
-              const tickVolume = 0.04 + 0.06 * (1 - t);
-              if (shouldPlayWheelSounds(vm)) {
-                playWheelTick(tickVolume);
-              }
-            }
-          }
+          prevBoundaryCount = wobbleWheelPointer(vm, pointerEl, {
+            currentOffset, startAngle, sliceAngle, prevBoundaryCount, t
+          });
 
           if (t < 1) {
             scheduleSpinFrame();
@@ -544,9 +830,7 @@ export const wheelSpinMethods = {
           vm.drawWheel(endAngle);
           pointerEl?.classList.remove("wheel-pointer--tick");
           const config = vm.wheelDisplayConfig || vm.activeWheelConfig;
-          const spinNumber = Number(shouldRecordLiveSession
-            ? (vm.wheelTotalSpins || 0)
-            : (spinController.wheelPreviewTotalSpins || 0));
+          const spinNumber = getWheelSpinNumber(vm, spinController, shouldRecordLiveSession);
           let verificationUrl = buildWheelReadableVerificationUrl(fairnessResult.verificationUrl, {
             slotLabel: slots[targetIndex]?.name,
             wheelName: config?.name,
@@ -570,7 +854,7 @@ export const wheelSpinMethods = {
               reportRecoverableError("wheel.fairness.proof-url", error);
             }
           }
-          if (!ownsWheelSpin(vm, operationId) || !isCurrentOutcome()) {
+          if (!isOwnedWheelSpinCurrent(vm, operationId, isCurrentOutcome)) {
             keepPendingChaseVisible(vm);
             return;
           }
@@ -633,128 +917,13 @@ export const wheelSpinMethods = {
     recordWheelSessionSpin(this, recordController, "live", slotIndex, slots.length);
 
     if (slot.isChase) {
-      const config = (this.wheelConfigs || []).find((entry) => entry.id === this.activeWheelConfigId);
-      const obligation = config ? preparePendingChaseObligation(this, slot, slotIndex, config) : null;
-      if (!obligation) throw new Error("The winning chase source could not be captured.");
-      this.wheelPendingChase = obligation;
-      this.wheelChasePendingTierId = obligation.tierId;
-      this.wheelChasePreviewMode = false;
-      this.wheelChaseReplacementSinglesId = null;
-      if (obligation.saleDraft) {
-        const issues = normalizeWheelPendingInventoryIssues(this.wheelPendingInventoryIssues);
-        issues.push({
-          pendingSale: obligation.saleDraft,
-          pendingSaleLotId: obligation.originalPrize.lotId ?? undefined,
-          slotName: obligation.originalPrize.slotLabel,
-          slotColor: obligation.originalPrize.slotColor,
-          slotCost: obligation.originalTier.costPerTier,
-          slotTier: obligation.tierId,
-          slotPacksCount: obligation.originalTier.packsCount,
-          slotDeductionType: obligation.originalTier.deductionType,
-          slotIndex,
-          selectedLotId: obligation.originalPrize.lotId,
-          spinNumber: obligation.spinNumber,
-          slotSinglesId: obligation.originalPrize.singlesEntryId,
-          writeAttempted: false
-        });
-        assignWheelPendingInventoryIssues(this as unknown as Record<string, unknown>, issues);
-      }
-      try {
-        this.saveWheelSession({ strict: true });
-      } catch (error) {
-        this.wheelChaseDialog = true;
-        recordController.wheelInventoryWarning = translateAppMessage(this.preferredLanguage, "wheelChaseDecisionSaveFailed");
-        throw error;
-      }
-      if (!isCurrent()) {
-        this.wheelChaseDialog = true;
-        recordController.wheelInventoryWarning = translateAppMessage(this.preferredLanguage, "wheelChaseOriginalSourceChanged");
-        return;
-      }
+      captureWinningChase(this, slot, slotIndex, recordController, isCurrent);
       return;
     }
 
     if (!slot.isChase) {
-      const config = this.wheelDisplayConfig || this.activeWheelConfig;
-      const tier = config?.tiers.find((t) => t.id === slot.tier);
-      if (tier && isWheelTierMultiLot(tier)) {
-        const candidateLotIds = getWheelTierSourceLotIds(tier)
-          .filter((lotId) => {
-            const lot = ((this.lots || []) as Lot[]).find((entry) => entry.id === lotId);
-            return !isSinglesLot(lot);
-          });
-        queuePendingInventoryIssue(this, {
-          slot,
-          slotIndex,
-          boundLotId: null,
-          candidateLotIds,
-          requiresLotSelection: true,
-          warningText: `Resolve the pending lot selection for ${slot.name}.`
-        });
-        return;
-      }
-      if (tier?.boundLotId) {
-        if (slot.deductionType === "none" || (slot.packsCount || 0) <= 0) {
-          recordController.wheelInventoryWarning = "";
-          this.saveWheelSession();
-          return;
-        }
-
-        const lots = (this.lots || []) as Lot[];
-        const boundLot = lots.find((entry) => entry.id === tier.boundLotId);
-        if (slot.deductionType === "singles") {
-          if (tier.boundSinglesId) {
-            const availableQuantity = getAvailableSinglesQuantityForWheelTier(
-              this,
-              tier.boundLotId,
-              tier.boundSinglesId
-            );
-            if (availableQuantity <= 0) {
-              queuePendingInventoryIssue(this, {
-                slot,
-                slotIndex,
-                boundLotId: tier.boundLotId,
-                boundSinglesId: tier.boundSinglesId,
-                warningText: translateAppMessage(this.preferredLanguage, "wheelItemNoLongerAvailableInLot", {
-                  item: slot.name,
-                  lot: boundLot?.name || translateAppMessage(this.preferredLanguage, "wheelSelectedLotFallback")
-                })
-              });
-              return;
-            }
-          }
-        } else if (slot.deductionType === "packs") {
-          const remainingPacks = getRemainingPacksForWheelLot(this, tier.boundLotId);
-          if (remainingPacks < slot.packsCount) {
-            queuePendingInventoryIssue(this, {
-              slot,
-              slotIndex,
-              boundLotId: tier.boundLotId,
-              warningText: translateAppMessage(this.preferredLanguage, "wheelItemNeedsStock", {
-                item: slot.name,
-                needed: slot.packsCount,
-                neededSuffix: slot.packsCount === 1 ? "" : "s",
-                remaining: remainingPacks,
-                lot: boundLot?.name || translateAppMessage(this.preferredLanguage, "wheelSelectedLotFallback")
-              })
-            });
-            return;
-          }
-        }
-        const sale = await settleSessionGameOutcomeSale({
-          config: config!, tierId: slot.tier, cost: slot.cost,
-          packsCount: slot.packsCount, deductionType: slot.deductionType,
-          label: slot.name, lotId: tier.boundLotId, lots,
-          singlesEntryId: tier.boundSinglesId, slotIndex, slotColor: slot.color,
-          whatnotFeeSummary: this.whatnotFeeSummary
-        }, this, recordController, isCurrent);
-        if (!isCurrent()) return;
-        if (!sale) {
-          recordController.wheelInventoryWarning = translateAppMessage(this.preferredLanguage, "wheelSaleConfirmationFailed");
-          this.saveWheelSession();
-          return;
-        }
-      }
+      const settlement = settleRegularSpin(this, slot, slotIndex, recordController, isCurrent);
+      if (!(typeof settlement === "boolean" ? settlement : await settlement)) return;
     }
     this.saveWheelSession();
   },
@@ -766,76 +935,11 @@ export const wheelSpinMethods = {
     if (!slot) return;
     const recordSession = options.recordSession ?? true;
 
-    // Cancel any existing celebration animation
-    const existingHighlightTimeoutId = this._wheelHighlightTimeoutId;
-    if (existingHighlightTimeoutId != null) {
-      clearTimeout(existingHighlightTimeoutId);
-    }
-    const hasRAF = typeof requestAnimationFrame === "function";
-    const existingAnimationId = this._wheelCelebrationAnimId;
-    if (existingAnimationId != null && hasRAF) {
-      cancelAnimationFrame(existingAnimationId);
-    }
-
-    landController.wheelHighlightedSlotIndex = slotIndex;
-    const redraw = this.drawWheel;
-    const getAngle = () => this.wheelCurrentAngle || 0;
-
-    // Animated celebration loop — chaser lights + pulsing glow
-    const celebrationDuration = 5000;
-
-    if (hasRAF) {
-      const celebrationStart = performance.now();
-      const celebrationFrameIntervalMs = getCelebrationFrameIntervalMs(this);
-      let lastCelebrationFrameTime = celebrationStart - celebrationFrameIntervalMs;
-      const celebrateTick = (now: number) => {
-        const elapsed = now - celebrationStart;
-        if (elapsed >= celebrationDuration) {
-          landController.wheelHighlightedSlotIndex = -1;
-          this._wheelHighlightTime = 0;
-          this._wheelCelebrationAnimId = undefined;
-          redraw?.(getAngle());
-          return;
-        }
-        if (now - lastCelebrationFrameTime >= celebrationFrameIntervalMs) {
-          lastCelebrationFrameTime = now;
-          const t = elapsed / 1000;
-          this._wheelHighlightTime = t;
-          redraw?.(getAngle());
-        }
-        this._wheelCelebrationAnimId = requestAnimationFrame(celebrateTick);
-      };
-      this._wheelCelebrationAnimId = requestAnimationFrame(celebrateTick);
-    } else {
-      // Fallback for non-browser environments
-      redraw?.(getAngle());
-      this._wheelHighlightTimeoutId = globalThis.setTimeout(() => {
-        landController.wheelHighlightedSlotIndex = -1;
-        this._wheelHighlightTimeoutId = undefined;
-        redraw?.(getAngle());
-      }, celebrationDuration) as unknown as number;
-    }
+    animateWheelCelebration(this, landController, slotIndex);
 
     this.wheelLastResult = "🎉 " + slot.name;
     landController.wheelLastResultColor = slot.color;
-    {
-      const config = this.wheelDisplayConfig || this.activeWheelConfig;
-      const tier = config?.tiers.find((entry) => entry.id === slot.tier);
-      const emoji = slot.celebrationEmoji || tier?.celebrationEmoji || undefined;
-      const lot = tier?.boundLotId != null
-        ? ((this.lots || []) as Lot[]).find((entry) => entry.id === tier.boundLotId)
-        : null;
-      const image = slot.isChase && tier?.boundSinglesId != null
-        ? lot?.singlesPurchases?.find((entry) => entry.id === tier.boundSinglesId)?.image
-        : undefined;
-      this.triggerWheelCelebration?.({
-        label: slot.name,
-        color: slot.color,
-        image,
-        emoji,
-        preview: !recordSession
-      });
-    }
+    triggerWheelSlotCelebration(this, slot, recordSession);
 
     if (!recordSession) {
       if (slot.isChase) {

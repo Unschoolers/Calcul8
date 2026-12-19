@@ -1,3 +1,4 @@
+import type { Container } from "@azure/cosmos";
 import { omitFields } from "../../shared/omit-fields";
 import type { ApiConfig } from "../../types";
 import type { ShopifyConnection, ShopifyConnectionStore, ShopifyOAuthState } from "../../features/shopify/connectionService";
@@ -10,6 +11,28 @@ const stateId = (state: string) => `shopify_oauth_state:${state}`;
 
 type StateDocument = ShopifyOAuthState & { id: string; userId: string; docType: "shopify_oauth_state"; _etag?: string };
 type ConnectionDocument = ShopifyConnection & { id: string; userId: string; docType: "shopify_connection"; _etag?: string; generation?: number; disconnectedAt?: string };
+
+function assertCurrentConnection(current: ConnectionDocument, connection: ShopifyConnection, expectedGeneration: number): void {
+  if (current.docType !== "shopify_connection" || current.scopeKey !== connection.scopeKey ||
+    (current.generation ?? 0) !== expectedGeneration || (current.accessTokenCiphertext && current.shop !== connection.shop) || !current._etag) {
+    throw new HttpError(409, "Shopify connection changed; disconnect the current store before connecting another store.");
+  }
+}
+
+async function createConnection(container: Container, document: ConnectionDocument, expectedGeneration: number): Promise<void> {
+  if (expectedGeneration !== 0) throw new HttpError(409, "Shopify connection changed; start connecting again.");
+  try { await withCosmosRetry(() => container.items.create(document)); }
+  catch (error) { if (isConflictError(error)) throw new HttpError(409, "Shopify connection changed; retry connecting."); throw error; }
+}
+
+async function createConnectionTombstone(container: Container, scopeKey: string, now: string): Promise<boolean> {
+  const scopeType = scopeKey.startsWith("ws:") ? "workspace" : "user";
+  const tombstone: ConnectionDocument = { id: connectionId(scopeKey), userId: scopeKey, docType: "shopify_connection",
+    scopeKey, scopeType, scopeId: scopeKey.slice(scopeKey.indexOf(":") + 1), shop: "", accessTokenCiphertext: "",
+    scopes: [], connectedByUserId: "", updatedAt: now, disconnectedAt: now, generation: 1 };
+  try { await withCosmosRetry(() => container.items.create(tombstone)); return true; }
+  catch (error) { if (isConflictError(error)) return false; throw error; }
+}
 
 export function createShopifyStore(config: ApiConfig): ShopifyConnectionStore {
   return {
@@ -49,15 +72,10 @@ export function createShopifyStore(config: ApiConfig): ShopifyConnectionStore {
       try { ({ resource: current } = await withCosmosRetry(() => item.read<ConnectionDocument>())); }
       catch (error) { if (!isNotFoundError(error)) throw error; }
       if (!current) {
-        if (expectedGeneration !== 0) throw new HttpError(409, "Shopify connection changed; start connecting again.");
-        try { await withCosmosRetry(() => entitlements.items.create(document)); }
-        catch (error) { if (isConflictError(error)) throw new HttpError(409, "Shopify connection changed; retry connecting."); throw error; }
+        await createConnection(entitlements, document, expectedGeneration);
         return;
       }
-      if (current.docType !== "shopify_connection" || current.scopeKey !== connection.scopeKey ||
-        (current.generation ?? 0) !== expectedGeneration || (current.accessTokenCiphertext && current.shop !== connection.shop) || !current._etag) {
-        throw new HttpError(409, "Shopify connection changed; disconnect the current store before connecting another store.");
-      }
+      assertCurrentConnection(current, connection, expectedGeneration);
       try { await withCosmosRetry(() => item.replace(document, { accessCondition: { type: "IfMatch", condition: current._etag! } })); }
       catch (error) { if (isPreconditionFailedError(error)) throw new HttpError(409, "Shopify connection changed; retry connecting."); throw error; }
     }
@@ -127,21 +145,25 @@ export async function replaceShopifyConnectionIfCurrent(
   }
 }
 
+async function readConnectionDocument(container: Container, scopeKey: string): Promise<ConnectionDocument | undefined> {
+  try {
+    const { resource } = await withCosmosRetry(() => container.item(connectionId(scopeKey), scopeKey).read<ConnectionDocument>());
+    return resource;
+  } catch (error) {
+    if (isNotFoundError(error)) return undefined;
+    throw error;
+  }
+}
+
 export async function deleteShopifyConnection(config: ApiConfig, scopeKey: string): Promise<void> {
   const { entitlements } = getContainers(config);
   const item = entitlements.item(connectionId(scopeKey), scopeKey);
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    let current: ConnectionDocument | undefined;
-    try { ({ resource: current } = await withCosmosRetry(() => item.read<ConnectionDocument>())); }
-    catch (error) { if (!isNotFoundError(error)) throw error; }
+    const current = await readConnectionDocument(entitlements, scopeKey);
     const now = new Date().toISOString();
     if (!current) {
-      const scopeType = scopeKey.startsWith("ws:") ? "workspace" : "user";
-      const tombstone: ConnectionDocument = { id: connectionId(scopeKey), userId: scopeKey, docType: "shopify_connection",
-        scopeKey, scopeType, scopeId: scopeKey.slice(scopeKey.indexOf(":") + 1), shop: "", accessTokenCiphertext: "",
-        scopes: [], connectedByUserId: "", updatedAt: now, disconnectedAt: now, generation: 1 };
-      try { await withCosmosRetry(() => entitlements.items.create(tombstone)); return; }
-      catch (error) { if (isConflictError(error)) continue; throw error; }
+      if (await createConnectionTombstone(entitlements, scopeKey, now)) return;
+      continue;
     }
     if (!current._etag) throw new Error("Shopify connection version unavailable");
     try {

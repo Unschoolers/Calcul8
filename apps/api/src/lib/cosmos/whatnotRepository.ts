@@ -325,6 +325,14 @@ export async function upsertWhatnotImportBatch(
   return resource;
 }
 
+function isWhatnotBatchClaimable(existing: WhatnotImportBatchDocument, claimedAt: string): boolean {
+  const leaseExpiresAt = Date.parse(existing.confirmationAttempt?.leaseExpiresAt ?? "");
+  const claimedAtMs = Date.parse(claimedAt);
+  const processingLeaseExpired = existing.status === "processing"
+    && (!Number.isFinite(leaseExpiresAt) || leaseExpiresAt <= claimedAtMs);
+  return existing.status === "pending_review" || existing.status === "recoverable_error" || processingLeaseExpired;
+}
+
 export async function claimPendingWhatnotImportBatch(
   config: ApiConfig,
   scopeKey: string,
@@ -358,15 +366,7 @@ export async function claimPendingWhatnotImportBatch(
     return { status: "already_completed", batch: existing };
   }
 
-  const leaseExpiresAt = Date.parse(existing.confirmationAttempt?.leaseExpiresAt ?? "");
-  const claimedAtMs = Date.parse(claimedAt);
-  const processingLeaseExpired = existing.status === "processing"
-    && (!Number.isFinite(leaseExpiresAt) || leaseExpiresAt <= claimedAtMs);
-  const canClaim = existing.status === "pending_review"
-    || existing.status === "recoverable_error"
-    || processingLeaseExpired;
-
-  if (!canClaim) {
+  if (!isWhatnotBatchClaimable(existing, claimedAt)) {
     return { status: "not_claimable", batch: existing };
   }
 

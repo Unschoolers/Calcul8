@@ -116,20 +116,18 @@ async function tryRecoverExistingPurchase(
       }
     }
 
-    if (attempt < params.attempts - 1) {
-      const delayMs = attempt === 0
-        ? 0
-        : Math.min(
-          PLAY_PURCHASE_RECOVERY_MAX_DELAY_MS,
-          PLAY_PURCHASE_RECOVERY_BASE_DELAY_MS * Math.pow(2, attempt - 1)
-        );
-      if (delayMs > 0) {
-        await deps.sleep(delayMs);
-      }
-    }
+    await waitForPurchaseRecoveryRetry(deps, attempt, params.attempts);
   }
 
   return false;
+}
+
+async function waitForPurchaseRecoveryRetry(deps: PlayPurchaseDeps, attempt: number, attempts: number): Promise<void> {
+  if (attempt >= attempts - 1) return;
+  const delayMs = attempt === 0
+    ? 0
+    : Math.min(PLAY_PURCHASE_RECOVERY_MAX_DELAY_MS, PLAY_PURCHASE_RECOVERY_BASE_DELAY_MS * Math.pow(2, attempt - 1));
+  if (delayMs > 0) await deps.sleep(delayMs);
 }
 
 export async function startPlayPurchaseFlow(
@@ -213,41 +211,50 @@ export async function startPlayPurchaseFlow(
     resetPlayPurchaseInputs(app);
     app.notify(VERIFIED_PURCHASE_MESSAGE, "success");
   } catch (error) {
-    const isAbortError = (error instanceof Error && error.name === "AbortError")
-      || (error instanceof PlayBillingError && error.code === "cancelled");
-    const isAlreadyOwnedError = resolvedDeps.isAlreadyOwnedPurchaseError(error);
-    const canTryRecovery = !!playBilling && (!isAbortError || isAlreadyOwnedError);
-
-    if (canTryRecovery) {
-      const recovered = await tryRecoverExistingPurchase(app, resolvedDeps, {
-        playBilling,
-        baseUrl: base,
-        googleIdToken,
-        productId,
-        attempts: PLAY_PURCHASE_RECOVERY_MAX_ATTEMPTS,
-        successMessage: VERIFIED_EXISTING_PURCHASE_MESSAGE
-      });
-      if (recovered) {
-        return;
-      }
-    }
-
-    if (isAbortError && !isAlreadyOwnedError) {
-      app.notify("Purchase cancelled.", "info");
-      return;
-    }
-
-    if (isAlreadyOwnedError) {
-      app.notify("Google Play still syncing this purchase. Please wait a few seconds and try again.", "info");
-      return;
-    }
-
-    console.warn("[whatfees] Play purchase error", error);
-    const detail = resolvedDeps.formatPlayPurchaseError(error);
-    app.notify(`Could not complete Google Play purchase. ${detail}`, "error");
+    await handlePlayPurchaseError(app, resolvedDeps, { error, playBilling, base, googleIdToken, productId });
   } finally {
     app.isVerifyingPurchase = false;
   }
+}
+
+async function handlePlayPurchaseError(
+  app: PlayPurchaseContext,
+  resolvedDeps: PlayPurchaseDeps,
+  params: { error: unknown; playBilling: PlayBillingPort | null; base: string; googleIdToken: string; productId: string }
+): Promise<void> {
+  const { error, playBilling, base, googleIdToken, productId } = params;
+  const isAbortError = (error instanceof Error && error.name === "AbortError")
+    || (error instanceof PlayBillingError && error.code === "cancelled");
+  const isAlreadyOwnedError = resolvedDeps.isAlreadyOwnedPurchaseError(error);
+  const canTryRecovery = !!playBilling && (!isAbortError || isAlreadyOwnedError);
+
+  if (canTryRecovery) {
+    const recovered = await tryRecoverExistingPurchase(app, resolvedDeps, {
+      playBilling,
+      baseUrl: base,
+      googleIdToken,
+      productId,
+      attempts: PLAY_PURCHASE_RECOVERY_MAX_ATTEMPTS,
+      successMessage: VERIFIED_EXISTING_PURCHASE_MESSAGE
+    });
+    if (recovered) {
+      return;
+    }
+  }
+
+  if (isAbortError && !isAlreadyOwnedError) {
+    app.notify("Purchase cancelled.", "info");
+    return;
+  }
+
+  if (isAlreadyOwnedError) {
+    app.notify("Google Play still syncing this purchase. Please wait a few seconds and try again.", "info");
+    return;
+  }
+
+  console.warn("[whatfees] Play purchase error", error);
+  const detail = resolvedDeps.formatPlayPurchaseError(error);
+  app.notify(`Could not complete Google Play purchase. ${detail}`, "error");
 }
 
 export async function verifyPlayPurchaseFlow(

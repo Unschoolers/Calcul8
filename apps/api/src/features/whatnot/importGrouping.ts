@@ -127,6 +127,25 @@ function applyManualDuplicateCandidate(
   };
 }
 
+function groupCandidateIndexes(
+  rows: WhatnotImportRowDocument[],
+  buildGroupKey: (row: WhatnotImportRowDocument, lotId: string) => string | null
+): Map<string, number[]> {
+  const groupedIndexes = new Map<string, number[]>();
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    if (row.targetKind === "whatnot_mapping" || row.manualDuplicateCandidate) continue;
+    const lotId = parseLotIdNumber(row.suggestedLotId);
+    if (!lotId) continue;
+    const groupKey = buildGroupKey(row, String(lotId));
+    if (!groupKey) continue;
+    const indexes = groupedIndexes.get(groupKey) ?? [];
+    indexes.push(index);
+    groupedIndexes.set(groupKey, indexes);
+  }
+  return groupedIndexes;
+}
+
 export async function attachManualDuplicateCandidates(
   config: ApiConfig,
   scopeKey: string,
@@ -171,20 +190,7 @@ export async function attachManualDuplicateCandidates(
   const attachGroupedCandidatesBy = async (
     buildGroupKey: (row: WhatnotImportRowDocument, lotId: string) => string | null
   ): Promise<void> => {
-    const groupedIndexesByKey = new Map<string, number[]>();
-    for (let index = 0; index < groupedRows.length; index += 1) {
-      const row = groupedRows[index]!;
-      if (row.targetKind === "whatnot_mapping" || row.manualDuplicateCandidate) {
-        continue;
-      }
-      const lotId = parseLotIdNumber(row.suggestedLotId);
-      if (!lotId) continue;
-      const groupKey = buildGroupKey(row, String(lotId));
-      if (!groupKey) continue;
-      const groupIndexes = groupedIndexesByKey.get(groupKey) ?? [];
-      groupIndexes.push(index);
-      groupedIndexesByKey.set(groupKey, groupIndexes);
-    }
+    const groupedIndexesByKey = groupCandidateIndexes(groupedRows, buildGroupKey);
 
     for (const indexes of groupedIndexesByKey.values()) {
       if (indexes.length <= 1) continue;

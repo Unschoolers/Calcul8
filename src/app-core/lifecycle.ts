@@ -2,7 +2,7 @@ import { reportRecoverableError } from "./shared/recoverable-error.ts";
 import type { AppState, AppTab, PortfolioDashboardPreset, PortfolioLotTypeFilter } from "../types/app.ts";
 import { primeStoredAuthSecretsFromStorage } from "./auth/index.ts";
 import type { LivePricingHydrationContext, SalesFreshnessContext } from "./context/commerce.ts";
-import type { AppLifecycleObject, AppMountContext } from "./context/lifecycle.ts";
+import type { AppLifecycleObject, AppMountContext, AppUnmountContext } from "./context/lifecycle.ts";
 import { isDevNoLoginRoute } from "./dev-nologin.ts";
 import { hydrateAuthoritativeLivePricingForLot } from "./methods/config-live-pricing.ts";
 import { refreshPersonalLotSalesIfStale } from "./methods/sales-freshness.ts";
@@ -118,6 +118,29 @@ function restoreDisplayPreferences(context: AppMountContext): void {
     } catch (error) {
       reportRecoverableError("startup.theme.apply", error);
     }
+  }
+}
+
+function removeLifecycleListeners(context: AppUnmountContext): void {
+  if (context.onlineListener) window.removeEventListener("online", context.onlineListener);
+  if (context.offlineListener) window.removeEventListener("offline", context.offlineListener);
+  if (typeof window !== "undefined" && context.windowFocusListener) {
+    window.removeEventListener("focus", context.windowFocusListener);
+    context.windowFocusListener = null;
+  }
+  if (typeof document !== "undefined" && context.documentVisibilityListener) {
+    document.removeEventListener("visibilitychange", context.documentVisibilityListener);
+    context.documentVisibilityListener = null;
+  }
+  if (context.beforeInstallPromptListener) window.removeEventListener("beforeinstallprompt", context.beforeInstallPromptListener);
+  if (context.appInstalledListener) window.removeEventListener("appinstalled", context.appInstalledListener);
+  if (context.serviceWorkerLoadListener) {
+    window.removeEventListener("load", context.serviceWorkerLoadListener);
+    context.serviceWorkerLoadListener = null;
+  }
+  if ("serviceWorker" in navigator && context.serviceWorkerControllerChangeListener) {
+    navigator.serviceWorker.removeEventListener("controllerchange", context.serviceWorkerControllerChangeListener);
+    context.serviceWorkerControllerChangeListener = null;
   }
 }
 
@@ -270,26 +293,7 @@ export const appLifecycle: AppLifecycleObject = {
       window.clearInterval(this.serviceWorkerUpdateIntervalId);
       this.serviceWorkerUpdateIntervalId = null;
     }
-    if (this.onlineListener) window.removeEventListener("online", this.onlineListener);
-    if (this.offlineListener) window.removeEventListener("offline", this.offlineListener);
-    if (typeof window !== "undefined" && this.windowFocusListener) {
-      window.removeEventListener("focus", this.windowFocusListener);
-      this.windowFocusListener = null;
-    }
-    if (typeof document !== "undefined" && this.documentVisibilityListener) {
-      document.removeEventListener("visibilitychange", this.documentVisibilityListener);
-      this.documentVisibilityListener = null;
-    }
-    if (this.beforeInstallPromptListener) window.removeEventListener("beforeinstallprompt", this.beforeInstallPromptListener);
-    if (this.appInstalledListener) window.removeEventListener("appinstalled", this.appInstalledListener);
-    if (this.serviceWorkerLoadListener) {
-      window.removeEventListener("load", this.serviceWorkerLoadListener);
-      this.serviceWorkerLoadListener = null;
-    }
-    if ("serviceWorker" in navigator && this.serviceWorkerControllerChangeListener) {
-      navigator.serviceWorker.removeEventListener("controllerchange", this.serviceWorkerControllerChangeListener);
-      this.serviceWorkerControllerChangeListener = null;
-    }
+    removeLifecycleListeners(this);
     this.hasPwaUiHandlersBound = false;
     this.hasRegisteredServiceWorkerLifecycle = false;
   }

@@ -13,7 +13,7 @@ import {
   upsertSaleDocument
 } from "../../cosmos/salesRepository";
 import type { ApiConfig, MigrationMarkerDocument, SyncSnapshotDocument } from "../../../types";
-import type { MigrationDefinition } from "../types";
+import type { MigrationContext, MigrationDefinition } from "../types";
 
 type MigrationMarkerReader = (
   config: ApiConfig,
@@ -53,6 +53,21 @@ function createLiveMutationId(scopeKey: string, lotId: string): string {
   return `${MIGRATION_ID}:live:${scopeKey}:${lotId}`;
 }
 
+function countLotSales(snapshot: SyncSnapshotDocument, lot: unknown): { saleCount: number; skippedSales: number } {
+  if (!isRecord(lot)) return { saleCount: 0, skippedSales: 0 };
+  const lotId = normalizeLotId(lot.id);
+  if (!lotId) return { saleCount: 0, skippedSales: 0 };
+  const lotSales = Array.isArray(snapshot.salesByLot[lotId]) ? snapshot.salesByLot[lotId] : [];
+  let saleCount = 0;
+  let skippedSales = 0;
+  for (const sale of lotSales) {
+    const saleId = normalizeLotId(isRecord(sale) ? sale.id : "");
+    if (saleId) saleCount += 1;
+    else skippedSales += 1;
+  }
+  return { saleCount, skippedSales };
+}
+
 function countSnapshot(snapshot: SyncSnapshotDocument | null): {
   lotCount: number;
   saleCount: number;
@@ -72,18 +87,9 @@ function countSnapshot(snapshot: SyncSnapshotDocument | null): {
   let skippedSales = 0;
   const lots = Array.isArray(snapshot.lots) ? snapshot.lots : [];
   for (const lot of lots) {
-    if (!isRecord(lot)) continue;
-    const lotId = normalizeLotId(lot.id);
-    if (!lotId) continue;
-    const lotSales = Array.isArray(snapshot.salesByLot[lotId]) ? snapshot.salesByLot[lotId] : [];
-    for (const sale of lotSales) {
-      const saleId = normalizeLotId(isRecord(sale) ? sale.id : "");
-      if (!saleId) {
-        skippedSales += 1;
-        continue;
-      }
-      saleCount += 1;
-    }
+    const counts = countLotSales(snapshot, lot);
+    saleCount += counts.saleCount;
+    skippedSales += counts.skippedSales;
   }
 
   return {
@@ -103,6 +109,37 @@ export function createSalesLiveEntityMigration(
   writeLivePricing: LivePricingWriter = upsertLotLivePricing,
   writeModes: ModeWriter = setSyncScopeEntityModes
 ): MigrationDefinition {
+  async function migrateLot(context: MigrationContext, scopeKey: string, snapshot: SyncSnapshotDocument, lot: unknown) {
+    if (!isRecord(lot)) return { migratedSales: 0, migratedLivePricing: 0, skippedSales: 0 };
+    const lotId = normalizeLotId(lot.id);
+    if (!lotId) return { migratedSales: 0, migratedLivePricing: 0, skippedSales: 0 };
+    await writeLivePricing(context.config, {
+      scopeKey, lotId,
+      liveSpotPrice: Number(lot.spotPrice) || 0,
+      liveBoxPriceSell: Number(lot.boxPriceSell) || 0,
+      livePackPrice: Number(lot.packPrice) || 0,
+      updatedBy: context.triggeredByUserId,
+      mutationId: createLiveMutationId(scopeKey, lotId)
+    });
+    let migratedSales = 0;
+    let skippedSales = 0;
+    const lotSales = Array.isArray(snapshot.salesByLot[lotId]) ? snapshot.salesByLot[lotId] : [];
+    for (const sale of lotSales) {
+      const saleId = normalizeLotId(isRecord(sale) ? sale.id : "");
+      if (!saleId) {
+        skippedSales += 1;
+        continue;
+      }
+      await writeSale(context.config, {
+        scopeKey, lotId, saleId, sale,
+        updatedBy: context.triggeredByUserId,
+        mutationId: createSaleMutationId(scopeKey, lotId, saleId)
+      });
+      migratedSales += 1;
+    }
+    return { migratedSales, migratedLivePricing: 1, skippedSales };
+  }
+
   return {
     id: MIGRATION_ID,
     description: "Migrates snapshot sales and saved live pricing into entity documents.",
@@ -160,45 +197,11 @@ export function createSalesLiveEntityMigration(
 
         let wroteScope = false;
         for (const lot of lots) {
-          if (!isRecord(lot)) continue;
-          const lotId = normalizeLotId(lot.id);
-          if (!lotId) continue;
-
-          const liveSpotPrice = Number(lot.spotPrice) || 0;
-          const liveBoxPriceSell = Number(lot.boxPriceSell) || 0;
-          const livePackPrice = Number(lot.packPrice) || 0;
-
-          await writeLivePricing(context.config, {
-            scopeKey,
-            lotId,
-            liveSpotPrice,
-            liveBoxPriceSell,
-            livePackPrice,
-            updatedBy: context.triggeredByUserId,
-            mutationId: createLiveMutationId(scopeKey, lotId)
-          });
-          migratedLivePricing += 1;
-          wroteScope = true;
-
-          const lotSales = Array.isArray(snapshot.salesByLot[lotId]) ? snapshot.salesByLot[lotId] : [];
-          for (const sale of lotSales) {
-            const saleId = normalizeLotId(isRecord(sale) ? sale.id : "");
-            if (!saleId) {
-              skippedSales += 1;
-              continue;
-            }
-
-            await writeSale(context.config, {
-              scopeKey,
-              lotId,
-              saleId,
-              sale,
-              updatedBy: context.triggeredByUserId,
-              mutationId: createSaleMutationId(scopeKey, lotId, saleId)
-            });
-            migratedSales += 1;
-            wroteScope = true;
-          }
+          const counts = await migrateLot(context, scopeKey, snapshot, lot);
+          migratedSales += counts.migratedSales;
+          migratedLivePricing += counts.migratedLivePricing;
+          skippedSales += counts.skippedSales;
+          if (counts.migratedLivePricing > 0) wroteScope = true;
         }
 
         if (wroteScope) {

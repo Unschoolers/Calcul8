@@ -221,6 +221,20 @@ async function markSupersededPresetSet(
   }
 }
 
+function isExpiredPresetDocument(document: SyncPresetDocument, now: number): boolean {
+  const supersededAt = Date.parse(String(document.supersededAt ?? ""));
+  return Number.isFinite(supersededAt) && now - supersededAt >= SYNC_PRESET_RETENTION_MS;
+}
+
+function collectExpiredPresetSets(documents: SyncPresetDocument[], now: number): Set<string> {
+  const eligibleSets = new Set<string>();
+  for (const document of documents) {
+    const presetSetId = normalizePresetSetId(document.presetSetId);
+    if (presetSetId && isExpiredPresetDocument(document, now)) eligibleSets.add(presetSetId);
+  }
+  return eligibleSets;
+}
+
 export async function cleanupExpiredSupersededPresetSets(config: ApiConfig, userId: string): Promise<void> {
   const { syncSnapshots } = getContainers(config);
   const allPresetDocuments = await (async () => {
@@ -235,14 +249,7 @@ export async function cleanupExpiredSupersededPresetSets(config: ApiConfig, user
     return resources ?? [];
   })();
   const now = Date.now();
-  const eligibleSets = new Set<string>();
-  for (const document of allPresetDocuments) {
-    const presetSetId = normalizePresetSetId(document.presetSetId);
-    const supersededAt = Date.parse(String(document.supersededAt ?? ""));
-    if (presetSetId && Number.isFinite(supersededAt) && now - supersededAt >= SYNC_PRESET_RETENTION_MS) {
-      eligibleSets.add(presetSetId);
-    }
-  }
+  const eligibleSets = collectExpiredPresetSets(allPresetDocuments, now);
 
   for (const presetSetId of eligibleSets) {
     const metaBefore = await getSyncMetaDocument(config, userId);
@@ -257,12 +264,9 @@ export async function cleanupExpiredSupersededPresetSets(config: ApiConfig, user
       ]
     }, { partitionKey: userId });
     const { resources } = await withCosmosRetry(() => exactSetQuery.fetchAll());
-    const candidates = (resources ?? []).filter((document) => {
-      const supersededAt = Date.parse(String(document.supersededAt ?? ""));
-      return normalizePresetSetId(document.presetSetId) === presetSetId
-        && Number.isFinite(supersededAt)
-        && now - supersededAt >= SYNC_PRESET_RETENTION_MS;
-    });
+    const candidates = (resources ?? []).filter((document) =>
+      normalizePresetSetId(document.presetSetId) === presetSetId && isExpiredPresetDocument(document, now)
+    );
     if (candidates.length === 0) continue;
     const metaAfter = await getSyncMetaDocument(config, userId);
     if (metaAfter && metaPointerSignature(metaAfter) === "<invalid>") continue;
@@ -290,6 +294,32 @@ export async function finishSupersessionRetention(
   } catch (error) {
     console.warn("Unable to clean up expired superseded sync preset documents.", error);
   }
+}
+
+function getSnapshotMetaChanges(
+  input: IncrementalSyncUpsertInput,
+  existingMetaDocument: SyncMetaDocument | null,
+  currentDocumentCount: number,
+  incomingStateCount: number
+) {
+  const nextWheelConfigs = Array.isArray(input.wheelConfigs) ? input.wheelConfigs : [];
+  const nextActiveWheelConfigId = normalizeActiveWheelConfigId(input.activeWheelConfigId);
+  const hasIncomingSystemPricingDefaults = input.systemPricingDefaults !== undefined;
+  const existingSystemPricingDefaults = existingMetaDocument?.systemPricingDefaults ?? null;
+  const nextSystemPricingDefaults = hasIncomingSystemPricingDefaults
+    ? input.systemPricingDefaults ?? null
+    : existingSystemPricingDefaults;
+  const existingWheelConfigs = Array.isArray(existingMetaDocument?.wheelConfigs) ? existingMetaDocument.wheelConfigs : [];
+  const existingActiveWheelConfigId = normalizeActiveWheelConfigId(existingMetaDocument?.activeWheelConfigId);
+  const wheelConfigChanged = JSON.stringify(existingWheelConfigs) !== JSON.stringify(nextWheelConfigs)
+    || existingActiveWheelConfigId !== nextActiveWheelConfigId;
+  const systemPricingDefaultsChanged = hasIncomingSystemPricingDefaults
+    && JSON.stringify(existingSystemPricingDefaults) !== JSON.stringify(nextSystemPricingDefaults);
+  const metaMissingForSnapshotData = !existingMetaDocument && (
+    currentDocumentCount > 0 || incomingStateCount > 0 || nextWheelConfigs.length > 0 || Boolean(nextSystemPricingDefaults)
+  );
+  return { nextWheelConfigs, nextActiveWheelConfigId, nextSystemPricingDefaults, wheelConfigChanged,
+    systemPricingDefaultsChanged, metaMissingForSnapshotData };
 }
 
 export async function upsertSyncSnapshotIncremental(
@@ -320,29 +350,10 @@ export async function upsertSyncSnapshotIncremental(
 
   const deletedCount = diff.deletePresetIds.length;
 
-  const nextWheelConfigs = Array.isArray(input.wheelConfigs) ? input.wheelConfigs : [];
-  const nextActiveWheelConfigId = normalizeActiveWheelConfigId(input.activeWheelConfigId);
-  const hasIncomingSystemPricingDefaults = input.systemPricingDefaults !== undefined;
-  const existingSystemPricingDefaults = existingMetaDocument?.systemPricingDefaults ?? null;
-  const nextSystemPricingDefaults = hasIncomingSystemPricingDefaults
-    ? input.systemPricingDefaults ?? null
-    : existingSystemPricingDefaults;
-  const existingWheelConfigs = Array.isArray(existingMetaDocument?.wheelConfigs) ? existingMetaDocument.wheelConfigs : [];
-  const existingActiveWheelConfigId = normalizeActiveWheelConfigId(existingMetaDocument?.activeWheelConfigId);
-  const wheelConfigChanged =
-    JSON.stringify(existingWheelConfigs) !== JSON.stringify(nextWheelConfigs)
-    || existingActiveWheelConfigId !== nextActiveWheelConfigId;
-  const systemPricingDefaultsChanged =
-    hasIncomingSystemPricingDefaults
-    && JSON.stringify(existingSystemPricingDefaults) !== JSON.stringify(nextSystemPricingDefaults);
-  const metaMissingForSnapshotData =
-    !existingMetaDocument
-    && (
-      currentDocuments.length > 0
-      || incomingStates.length > 0
-      || nextWheelConfigs.length > 0
-      || Boolean(nextSystemPricingDefaults)
-    );
+  const { nextWheelConfigs, nextActiveWheelConfigId, nextSystemPricingDefaults, wheelConfigChanged,
+    systemPricingDefaultsChanged, metaMissingForSnapshotData } = getSnapshotMetaChanges(
+    input, existingMetaDocument, currentDocuments.length, incomingStates.length
+  );
   const changed =
     upsertedCount > 0
     || deletedCount > 0

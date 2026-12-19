@@ -14,7 +14,7 @@ import {
     resolveFeaturedGameHeatCandidate,
     type GameHeatTierInput
 } from "../../../../app-core/shared/game-heat.ts";
-import type { BracketBattleRoll } from "../bracket/bracketBattleDomain.ts";
+import type { BracketBattleRoll, BracketBattleSession } from "../bracket/bracketBattleDomain.ts";
 import { isBracketBattleSession } from "../bracket/bracketBattleHostFlow.ts";
 import {
     buildBracketBattleSpectatorSnapshot,
@@ -325,6 +325,49 @@ function buildSpectatorGridCells(vm: GameSpectatorVm, config: WheelConfig | null
   })).slice(0, 256);
 }
 
+function getSpectatorResultLabel(
+  gameType: GameSpectatorSnapshot["gameType"],
+  bracket: GameSpectatorSnapshot["bracket"],
+  bracketSession: BracketBattleSession | null,
+  vm: GameSpectatorVm,
+  latestFairnessEntry: ReturnType<typeof getWheelLatestFairnessEntry>
+): string {
+  return gameType === "bracket"
+      ? (bracket?.activeMatch
+          ? `${bracket.activeMatch.participantALabel} vs ${bracket.activeMatch.participantBLabel}`
+          : (bracketSession?.championParticipantId
+              ? `${findBracketParticipantLabel(bracketSession, bracketSession.championParticipantId)} wins`
+              : "Waiting for the next match"))
+      : cleanResultLabel(vm.wheelLastResult) || cleanResultLabel(latestFairnessEntry?.label) || "Waiting for the next spin";
+}
+
+function buildSpectatorBracket(
+  vm: GameSpectatorVm, gameType: GameSpectatorSnapshot["gameType"],
+  bracketSession: BracketBattleSession | null
+): GameSpectatorSnapshot["bracket"] {
+  return gameType === "bracket" && bracketSession
+    ? buildBracketBattleSpectatorSnapshot(bracketSession, {
+        rolling: vm.bracketBattleRolling === true,
+        showcaseMatchId: String(vm.bracketBattleShowcaseMatchId ?? ""),
+        lastRolls: Array.isArray(vm.bracketBattleLastRolls) ? vm.bracketBattleLastRolls as BracketBattleRoll[] : []
+      })
+    : null;
+}
+
+function getSpectatorActivity(
+  vm: GameSpectatorVm, gameType: GameSpectatorSnapshot["gameType"],
+  bracketSession: BracketBattleSession | null
+): Pick<GameSpectatorSnapshot, "isSpinning" | "sessionResultCount"> {
+  return {
+    isSpinning: gameType === "bracket"
+      ? vm.bracketBattleRolling === true
+      : vm.wheelSpinning === true || vm.wheelGridRevealAnimating === true,
+    sessionResultCount: gameType === "bracket"
+      ? Math.max(0, bracketSession?.awards.length ?? 0)
+      : getWheelDisplayTotalSpins(vm),
+  };
+}
+
 export function buildGameSpectatorSnapshot(
   vm: GameSpectatorVm,
   status: Exclude<GameSpectatorSessionStatus, "inactive">
@@ -332,13 +375,7 @@ export function buildGameSpectatorSnapshot(
   const config = resolveGameSpectatorConfig(vm);
   const bracketSession = isBracketBattleSession(vm.bracketBattleSession) ? vm.bracketBattleSession : null;
   const gameType = config?.gameType === "bracket" ? "bracket" : (config?.gameType === "grid" ? "grid" : "wheel");
-  const bracket = gameType === "bracket" && bracketSession
-    ? buildBracketBattleSpectatorSnapshot(bracketSession, {
-        rolling: vm.bracketBattleRolling === true,
-        showcaseMatchId: String(vm.bracketBattleShowcaseMatchId ?? ""),
-        lastRolls: Array.isArray(vm.bracketBattleLastRolls) ? vm.bracketBattleLastRolls as BracketBattleRoll[] : []
-      })
-    : null;
+  const bracket = buildSpectatorBracket(vm, gameType, bracketSession);
   const fairnessHistory = getWheelDisplayFairnessHistoryEntries(vm)
     .slice(0, 10)
     .map((entry) => normalizeFairnessEntry(entry));
@@ -350,19 +387,8 @@ export function buildGameSpectatorSnapshot(
     gameName: String(config?.name || "Game Session").trim() || "Game Session",
     gameType,
     sessionStatus: status,
-    isSpinning: gameType === "bracket"
-      ? vm.bracketBattleRolling === true
-      : vm.wheelSpinning === true || vm.wheelGridRevealAnimating === true,
-    sessionResultCount: gameType === "bracket"
-      ? Math.max(0, bracketSession?.awards.length ?? 0)
-      : getWheelDisplayTotalSpins(vm),
-    lastResultLabel: gameType === "bracket"
-      ? (bracket?.activeMatch
-          ? `${bracket.activeMatch.participantALabel} vs ${bracket.activeMatch.participantBLabel}`
-          : (bracketSession?.championParticipantId
-              ? `${findBracketParticipantLabel(bracketSession, bracketSession.championParticipantId)} wins`
-              : "Waiting for the next match"))
-      : cleanResultLabel(vm.wheelLastResult) || cleanResultLabel(latestFairnessEntry?.label) || "Waiting for the next spin",
+    ...getSpectatorActivity(vm, gameType, bracketSession),
+    lastResultLabel: getSpectatorResultLabel(gameType, bracket, bracketSession, vm, latestFairnessEntry),
     lastResultColor: String(vm.wheelLastResultColor || latestFairnessEntry?.color || "#d4af37"),
     gameCurrentAngle: Number.isFinite(Number(vm.wheelCurrentAngle)) ? Number(vm.wheelCurrentAngle) : 0,
     outcomeSlots: buildSpectatorSlots(vm),

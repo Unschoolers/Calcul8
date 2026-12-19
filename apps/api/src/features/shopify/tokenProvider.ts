@@ -23,23 +23,37 @@ async function resolveToken(config: ApiConfig, scopeKey: string, shop: string): 
     }
     if (!connection.refreshTokenCiphertext) throw new Error("Shopify needs to be reconnected");
     try {
-      const refreshed = await refreshShopifyToken({
-        shop, clientId: config.shopifyClientId, clientSecret: config.shopifyClientSecret,
-        refreshToken: decryptShopifyToken(secret, connection.refreshTokenCiphertext)
-      });
-      const next = {
-        ...connection,
-        accessTokenCiphertext: encryptShopifyToken(secret, refreshed.access_token),
-        refreshTokenCiphertext: encryptShopifyToken(secret, refreshed.refresh_token!),
-        tokenExpiresAt: refreshed.expires_in ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString() : undefined,
-        scopes: refreshed.scope ? refreshed.scope.split(",").filter(Boolean) : connection.scopes,
-        updatedAt: new Date().toISOString()
-      };
-      if (await replaceShopifyConnectionIfCurrent(config, connection, next)) return refreshed.access_token;
+      const refreshed = await refreshConnection(config, connection, secret, shop);
+      if (refreshed !== null) return refreshed;
     } catch (error) {
       const newer = await getShopifyConnection(config, scopeKey);
       if (!newer || newer.refreshTokenCiphertext === connection.refreshTokenCiphertext) throw error;
     }
   }
   throw new Error("Shopify token refresh is busy; retry shortly");
+}
+
+async function refreshConnection(
+  config: ApiConfig,
+  connection: NonNullable<Awaited<ReturnType<typeof getShopifyConnection>>>,
+  secret: string,
+  shop: string
+): Promise<string | null> {
+  if (!config.shopifyClientId || !config.shopifyClientSecret || !connection.refreshTokenCiphertext) {
+    throw new Error("Shopify is not configured");
+  }
+  const refreshed = await refreshShopifyToken({
+    shop, clientId: config.shopifyClientId, clientSecret: config.shopifyClientSecret,
+    refreshToken: decryptShopifyToken(secret, connection.refreshTokenCiphertext)
+  });
+  const next = {
+    ...connection,
+    accessTokenCiphertext: encryptShopifyToken(secret, refreshed.access_token),
+    refreshTokenCiphertext: encryptShopifyToken(secret, refreshed.refresh_token!),
+    tokenExpiresAt: refreshed.expires_in ? new Date(Date.now() + refreshed.expires_in * 1000).toISOString() : undefined,
+    scopes: refreshed.scope ? refreshed.scope.split(",").filter(Boolean) : connection.scopes,
+    updatedAt: new Date().toISOString()
+  };
+  if (await replaceShopifyConnectionIfCurrent(config, connection, next)) return refreshed.access_token;
+  return null;
 }

@@ -220,6 +220,114 @@ function appendGridReveal(
   ]);
 }
 
+function requestGridPreorderConfirmation(vm: MysteryGridCommandContext, config: WheelConfig | null, shouldRecordLiveSession: boolean, isCurrentOutcome: () => boolean): Promise<boolean> | null {
+  const preorderLotIds = getWheelPreorderSourceLotIds(config);
+  if (shouldRecordLiveSession && preorderLotIds.length > 0) {
+    const confirmation = confirmGamePreorderConsumption(vm, {
+      lotIds: preorderLotIds,
+      sessionKey: `grid:${vm.activeWheelConfigId}:${getWheelController(vm).wheelGridLayoutSeed}`,
+      configSnapshot: {
+        activeConfig: vm.activeWheelConfig,
+        displayConfig: config,
+        displaySlots: vm.wheelDisplaySlots,
+        layoutSeed: getWheelController(vm).wheelGridLayoutSeed
+      },
+      isCurrentOperation: isCurrentOutcome
+    });
+    // The helper clears stale approvals synchronously, including received-only draws.
+    const hasAwaitingSource = preorderLotIds.some((lotId) =>
+      (vm.lots || []).some((lot) => lot.id === lotId && Boolean(lot.expectedReceiptDate))
+    );
+    return hasAwaitingSource ? confirmation : null;
+  }
+  return null;
+}
+
+function completeGridReveal(vm: MysteryGridCommandContext, context: Record<string, unknown>, params: {
+  preview: boolean; targetCellIndex: number; targetIndex: number; slots: WheelSlot[];
+  shouldRecordLiveSession: boolean; fairnessResult: Parameters<typeof buildWheelSpinFairnessEntry>[1]["fairnessResult"]; gridCellCount: number;
+}): void {
+  const { preview, targetCellIndex, targetIndex, slots, shouldRecordLiveSession, fairnessResult, gridCellCount } = params;
+  const spinController = getWheelController(vm);
+  const spinNumber = Number(shouldRecordLiveSession
+    ? (vm.wheelTotalSpins || 0)
+    : (spinController.wheelPreviewTotalSpins || 0));
+  appendGridReveal(context, {
+    preview,
+    cellIndex: targetCellIndex,
+    slotIndex: targetIndex,
+    slots,
+    spinNumber
+  });
+  if (shouldPlayWheelSounds(context)) {
+    playMysteryGridRevealDing();
+  }
+
+  finalizeWheelSpinProof(vm, fairnessResult);
+  vm.appendWheelFairnessHistory(buildWheelSpinFairnessEntry(vm, {
+    fairnessResult,
+    slots,
+    targetIndex,
+    shouldRecordLiveSession
+  }), { preview });
+  vm.wheelSpinning = false;
+  vm.wheelGridHighlightCellIndex = targetCellIndex;
+  vm.wheelGridRevealAnimating = false;
+  getMysteryGridSurfacePreviewController(context)?.clearMysteryGridSelectionPreview?.();
+  vm.saveWheelSession();
+  vm.landOnSlot(targetIndex, { recordSession: shouldRecordLiveSession });
+  if (getGridReveals(context, preview).length >= gridCellCount) {
+    scheduleMysteryGridAutoReset(context, {
+      preview,
+      gridCellCount
+    });
+  }
+}
+
+async function executeGridReveal(vm: MysteryGridCommandContext, context: Record<string, unknown>, params: {
+  targetCellIndex: number; options: { randomCell?: boolean }; gridCellCount: number; preview: boolean;
+  slots: WheelSlot[]; operationId: number; isCurrentOutcome: () => boolean; shouldRecordLiveSession: boolean;
+}): Promise<void> {
+  let { targetCellIndex } = params;
+  const { options, gridCellCount, preview, slots, operationId, isCurrentOutcome, shouldRecordLiveSession } = params;
+  if (options.randomCell) {
+    targetCellIndex = pickRandomMysteryGridCellIndex(buildMysteryGridCells(context));
+  }
+  if (!Number.isFinite(targetCellIndex) || targetCellIndex < 0 || targetCellIndex >= gridCellCount) return;
+  if (getGridReveals(context, preview).some((entry) => entry.cellIndex === targetCellIndex)) return;
+  if (options.randomCell) {
+    await vm.animateMysteryGridRandomSelection(targetCellIndex);
+    if (!isCurrentOutcome()) return;
+  }
+
+  const revealPlan = createMysteryGridRevealPlan(targetCellIndex, slots);
+  if (!revealPlan) return;
+  const targetIndex = revealPlan.slotIndex;
+  const layoutHash = await hashWheelLayoutForFairness(slots);
+  if (!isCurrentOutcome()) return;
+  const seed = `grid-cell:${targetCellIndex}:${layoutHash}`;
+  const fairnessResult = {
+    resultIndex: targetIndex,
+    hash: await hashSeed(seed),
+    seed,
+    layoutHash,
+    algorithm: "whatfees-grid-v1"
+  };
+
+  await playMysteryGridRevealAnimation(context, targetCellIndex);
+  if (!isCurrentOutcome() || activeGridRevealOperations.get(vm) !== operationId) return;
+  beginWheelSpin(vm, fairnessResult);
+
+  if (shouldRecordLiveSession) {
+    await vm.recordSpinResult(targetIndex);
+    if (!isCurrentOutcome()) return;
+  } else {
+    vm.recordPreviewSpinResult(targetIndex);
+  }
+
+  completeGridReveal(vm, context, { preview, targetCellIndex, targetIndex, slots, shouldRecordLiveSession, fairnessResult, gridCellCount });
+}
+
 export const mysteryGridMethods = {
   async animateMysteryGridRandomSelection(this: MysteryGridCommandContext | Record<string, unknown>, targetCellIndex: number): Promise<void> {
     const vm = this as MysteryGridCommandContext;
@@ -289,7 +397,7 @@ export const mysteryGridMethods = {
     const slots = getWheelSpinSlots(vm);
     const config = vm.wheelDisplayConfig || getWheelDisplayConfig(context);
     const gridCellCount = getMysteryGridCellCount(config);
-    let targetCellIndex = Math.floor(Number(cellIndex));
+    const targetCellIndex = Math.floor(Number(cellIndex));
     const shouldRecordLiveSession = shouldRecordWheelLiveSession(vm, recordSession);
     const preview = !shouldRecordLiveSession;
 
@@ -302,96 +410,11 @@ export const mysteryGridMethods = {
     activeGridRevealOperations.set(vm, operationId);
     const isCurrentOutcome = shouldRecordLiveSession ? captureGameOutcomeGuard(vm) : () => true;
     try {
-      const preorderLotIds = getWheelPreorderSourceLotIds(config);
-      if (shouldRecordLiveSession && preorderLotIds.length > 0) {
-        const confirmation = confirmGamePreorderConsumption(vm, {
-          lotIds: preorderLotIds,
-          sessionKey: `grid:${vm.activeWheelConfigId}:${getWheelController(vm).wheelGridLayoutSeed}`,
-          configSnapshot: {
-            activeConfig: vm.activeWheelConfig,
-            displayConfig: config,
-            displaySlots: vm.wheelDisplaySlots,
-            layoutSeed: getWheelController(vm).wheelGridLayoutSeed
-          },
-          isCurrentOperation: isCurrentOutcome
-        });
-        // The helper clears stale approvals synchronously, including received-only draws.
-        const hasAwaitingSource = preorderLotIds.some((lotId) =>
-          (vm.lots || []).some((lot) => lot.id === lotId && Boolean(lot.expectedReceiptDate))
-        );
-        if (hasAwaitingSource && !await confirmation) return;
-      }
+      const confirmation = requestGridPreorderConfirmation(vm, config, shouldRecordLiveSession, isCurrentOutcome);
+      if (confirmation && !await confirmation) return;
       if (activeGridRevealOperations.get(vm) !== operationId || !isCurrentOutcome()) return;
 
-      if (options.randomCell) {
-        targetCellIndex = pickRandomMysteryGridCellIndex(buildMysteryGridCells(context));
-      }
-      if (!Number.isFinite(targetCellIndex) || targetCellIndex < 0 || targetCellIndex >= gridCellCount) return;
-      if (getGridReveals(context, preview).some((entry) => entry.cellIndex === targetCellIndex)) return;
-      if (options.randomCell) {
-        await vm.animateMysteryGridRandomSelection(targetCellIndex);
-        if (!isCurrentOutcome()) return;
-      }
-
-      const revealPlan = createMysteryGridRevealPlan(targetCellIndex, slots);
-      if (!revealPlan) return;
-      const targetIndex = revealPlan.slotIndex;
-      const layoutHash = await hashWheelLayoutForFairness(slots);
-      if (!isCurrentOutcome()) return;
-      const seed = `grid-cell:${targetCellIndex}:${layoutHash}`;
-      const fairnessResult = {
-        resultIndex: targetIndex,
-        hash: await hashSeed(seed),
-        seed,
-        layoutHash,
-        algorithm: "whatfees-grid-v1"
-      };
-
-      await playMysteryGridRevealAnimation(context, targetCellIndex);
-      if (!isCurrentOutcome() || activeGridRevealOperations.get(vm) !== operationId) return;
-      beginWheelSpin(vm, fairnessResult);
-
-      if (shouldRecordLiveSession) {
-        await vm.recordSpinResult(targetIndex);
-        if (!isCurrentOutcome()) return;
-      } else {
-        vm.recordPreviewSpinResult(targetIndex);
-      }
-
-      const spinController = getWheelController(vm);
-      const spinNumber = Number(shouldRecordLiveSession
-        ? (vm.wheelTotalSpins || 0)
-        : (spinController.wheelPreviewTotalSpins || 0));
-      appendGridReveal(context, {
-        preview,
-        cellIndex: targetCellIndex,
-        slotIndex: targetIndex,
-        slots,
-        spinNumber
-      });
-      if (shouldPlayWheelSounds(context)) {
-        playMysteryGridRevealDing();
-      }
-
-      finalizeWheelSpinProof(vm, fairnessResult);
-      vm.appendWheelFairnessHistory(buildWheelSpinFairnessEntry(vm, {
-        fairnessResult,
-        slots,
-        targetIndex,
-        shouldRecordLiveSession
-      }), { preview });
-      vm.wheelSpinning = false;
-      vm.wheelGridHighlightCellIndex = targetCellIndex;
-      vm.wheelGridRevealAnimating = false;
-      getMysteryGridSurfacePreviewController(context)?.clearMysteryGridSelectionPreview?.();
-      vm.saveWheelSession();
-      vm.landOnSlot(targetIndex, { recordSession: shouldRecordLiveSession });
-      if (getGridReveals(context, preview).length >= gridCellCount) {
-        scheduleMysteryGridAutoReset(context, {
-          preview,
-          gridCellCount
-        });
-      }
+      await executeGridReveal(vm, context, { targetCellIndex, options, gridCellCount, preview, slots, operationId, isCurrentOutcome, shouldRecordLiveSession });
     } finally {
       if (activeGridRevealOperations.get(vm) === operationId) {
         activeGridRevealOperations.delete(vm);

@@ -190,11 +190,16 @@ function buildSaleSummary(sale: Record<string, unknown>): WhatnotManualDuplicate
   };
 }
 
-export function buildWhatnotManualDuplicateCandidate(
-  row: Pick<
+type DuplicateRow = Pick<
     WhatnotImportRowDocument,
     "externalAccountId" | "buyerName" | "quantity" | "price" | "date" | "orderPlacedAt" | "originalItemPrice" | "title" | "listingTitle"
-  >,
+  >;
+type DuplicateSale = Awaited<ReturnType<typeof listSalesForLot>>[number];
+type ScoredCandidate = { candidate: WhatnotManualDuplicateCandidate; score: number };
+type DuplicateMatchContext = { row: DuplicateRow; lot: LotSnapshot; date: string; quantity: number; totalPrice: number; buyerName: string };
+
+export function buildWhatnotManualDuplicateCandidate(
+  row: DuplicateRow,
   lot: LotSnapshot,
   sales: Awaited<ReturnType<typeof listSalesForLot>>
 ): WhatnotManualDuplicateCandidate | null {
@@ -206,94 +211,76 @@ export function buildWhatnotManualDuplicateCandidate(
   if (!Number.isFinite(rowTotalPrice) || rowTotalPrice < 0) return null;
   const normalizedBuyerName = normalizePersonName(row.buyerName);
 
-  let bestCandidate: {
-    candidate: WhatnotManualDuplicateCandidate;
-    score: number;
-  } | null = null;
-
+  const context: DuplicateMatchContext = {
+    row, lot, date: normalizedRowDate, quantity: rowQuantity, totalPrice: rowTotalPrice, buyerName: normalizedBuyerName
+  };
+  let bestCandidate: ScoredCandidate | null = null;
   for (const saleDocument of sales) {
-    const sale = isRecord(saleDocument.sale) ? saleDocument.sale : null;
-    if (!sale) continue;
-
-    const saleLotId = normalizeId(saleDocument.lotId);
-    if (saleLotId !== normalizeId(lot.id)) {
-      continue;
-    }
-
-    const saleDate = normalizeDateStamp(getSaleRecordValue(sale, "date"));
-    if (!saleDate || saleDate !== normalizedRowDate) {
-      continue;
-    }
-
-    const saleQuantity = getSaleQuantity(sale);
-    if (saleQuantity !== rowQuantity) {
-      continue;
-    }
-
-    const saleTotalPrice = getSaleEffectiveTotal(sale);
-    if (!moneyClose(saleTotalPrice, rowTotalPrice)) {
-      continue;
-    }
-
-    const saleExternalAccountId = normalizeId(getSaleRecordValue(sale, "externalAccountId"));
-    if (row.externalAccountId && saleExternalAccountId && saleExternalAccountId !== normalizeId(row.externalAccountId)) {
-      continue;
-    }
-
-    const saleType = normalizeId(getSaleRecordValue(sale, "type")).toLowerCase();
-    const salePacksCount = getSalePacksCount(sale, saleQuantity);
-    if (lot.lotType === "singles") {
-      if (saleType && saleType !== "pack") continue;
-    } else if (saleType === "box" && salePacksCount <= saleQuantity) {
-      continue;
-    }
-
-    let score = 60;
-    const reasons = ["Exact date, amount, and quantity match"];
-
-    if (row.originalItemPrice != null) {
-      const rowOriginalItemPrice = Number(row.originalItemPrice);
-      const saleUnitPrice = saleQuantity > 0 ? saleTotalPrice / saleQuantity : saleTotalPrice;
-      if (Number.isFinite(rowOriginalItemPrice) && moneyClose(rowOriginalItemPrice, saleUnitPrice)) {
-        score += 5;
-        reasons.push("unit price aligns");
-      }
-    }
-
-    if (row.externalAccountId && saleExternalAccountId && saleExternalAccountId === normalizeId(row.externalAccountId)) {
-      score += 10;
-      reasons.push("seller matches");
-    }
-
-    const saleCustomer = normalizePersonName(getSaleCustomer(sale));
-    const saleMemo = normalizePersonName(getSaleMemo(sale));
-    if (normalizedBuyerName && saleCustomer && saleCustomer === normalizedBuyerName) {
-      score += 25;
-      reasons.push("customer matches buyer name");
-    } else if (normalizedBuyerName && saleMemo && saleMemo.includes(normalizedBuyerName)) {
-      score += 15;
-      reasons.push("memo matches buyer name");
-    } else if (normalizedBuyerName) {
-      reasons.push("buyer name available");
-    }
-
-    const confidence: WhatnotManualDuplicateCandidate["confidence"] = score >= 80 ? "high" : "medium";
-    const candidate: WhatnotManualDuplicateCandidate = {
-      saleId: normalizeId(saleDocument.saleId),
-      confidence,
-      reasonSummary: reasons.join("; "),
-      saleSummary: buildSaleSummary(sale)
-    };
-
-    if (!bestCandidate || score > bestCandidate.score || (score === bestCandidate.score && confidence === "high" && bestCandidate.candidate.confidence !== "high")) {
-      bestCandidate = {
-        candidate,
-        score
-      };
+    const candidate = scoreDuplicateSale(context, saleDocument);
+    if (!candidate) continue;
+    if (!bestCandidate || candidate.score > bestCandidate.score ||
+      (candidate.score === bestCandidate.score && candidate.candidate.confidence === "high" && bestCandidate.candidate.confidence !== "high")) {
+      bestCandidate = candidate;
     }
   }
 
   return bestCandidate?.candidate ?? null;
+}
+
+function matchesDuplicateSale(context: DuplicateMatchContext, document: DuplicateSale, sale: Record<string, unknown>): boolean {
+  const { row, lot, date, quantity, totalPrice } = context;
+  if (normalizeId(document.lotId) !== normalizeId(lot.id)) return false;
+  const saleDate = normalizeDateStamp(getSaleRecordValue(sale, "date"));
+  if (!saleDate || saleDate !== date) return false;
+  const saleQuantity = getSaleQuantity(sale);
+  if (saleQuantity !== quantity || !moneyClose(getSaleEffectiveTotal(sale), totalPrice)) return false;
+  const saleAccount = normalizeId(getSaleRecordValue(sale, "externalAccountId"));
+  if (row.externalAccountId && saleAccount && saleAccount !== normalizeId(row.externalAccountId)) return false;
+  const saleType = normalizeId(getSaleRecordValue(sale, "type")).toLowerCase();
+  const salePacksCount = getSalePacksCount(sale, saleQuantity);
+  if (lot.lotType === "singles") return !saleType || saleType === "pack";
+  return saleType !== "box" || salePacksCount > saleQuantity;
+}
+
+function scoreDuplicateSale(context: DuplicateMatchContext, document: DuplicateSale): ScoredCandidate | null {
+  const sale = isRecord(document.sale) ? document.sale : null;
+  if (!sale || !matchesDuplicateSale(context, document, sale)) return null;
+  const { row, buyerName } = context;
+  const saleQuantity = getSaleQuantity(sale);
+  const saleTotalPrice = getSaleEffectiveTotal(sale);
+  const saleAccount = normalizeId(getSaleRecordValue(sale, "externalAccountId"));
+  let score = 60;
+  const reasons = ["Exact date, amount, and quantity match"];
+  if (row.originalItemPrice != null) {
+    const originalPrice = Number(row.originalItemPrice);
+    const unitPrice = saleQuantity > 0 ? saleTotalPrice / saleQuantity : saleTotalPrice;
+    if (Number.isFinite(originalPrice) && moneyClose(originalPrice, unitPrice)) {
+      score += 5;
+      reasons.push("unit price aligns");
+    }
+  }
+  if (row.externalAccountId && saleAccount && saleAccount === normalizeId(row.externalAccountId)) {
+    score += 10;
+    reasons.push("seller matches");
+  }
+  const buyerScore = scoreBuyerMatch(sale, buyerName);
+  score += buyerScore.score;
+  if (buyerScore.reason) reasons.push(buyerScore.reason);
+  const confidence: WhatnotManualDuplicateCandidate["confidence"] = score >= 80 ? "high" : "medium";
+  return { score, candidate: {
+    saleId: normalizeId(document.saleId),
+    confidence,
+    reasonSummary: reasons.join("; "),
+    saleSummary: buildSaleSummary(sale)
+  } };
+}
+
+function scoreBuyerMatch(sale: Record<string, unknown>, buyerName: string): { score: number; reason: string } {
+  const customer = normalizePersonName(getSaleCustomer(sale));
+  const memo = normalizePersonName(getSaleMemo(sale));
+  if (buyerName && customer && customer === buyerName) return { score: 25, reason: "customer matches buyer name" };
+  if (buyerName && memo && memo.includes(buyerName)) return { score: 15, reason: "memo matches buyer name" };
+  return { score: 0, reason: buyerName ? "buyer name available" : "" };
 }
 
 export async function buildWhatnotManualDuplicateCandidateForRow(

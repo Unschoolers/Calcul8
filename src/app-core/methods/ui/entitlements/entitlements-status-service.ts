@@ -173,46 +173,50 @@ export async function syncEntitlementStatus(
       return;
     }
 
-    try {
-      const requestUrl = `${base}/entitlements/me`;
-      const response = await resolvedDeps.fetchWithRetry(requestUrl, {
-        headers: buildSessionHeaders()
-      });
-
-      if (response.status === 401) {
-        resolvedDeps.handleExpiredAuth(app);
-        app.notify("Your sign-in expired. Please sign in again.", "warning");
-        return;
-      }
-
-      if (!response.ok) {
-        console.warn("[whatfees] Entitlement debug fetch failed", {
-          status: response.status,
-          statusText: response.statusText
-        });
-        return;
-      }
-
-      const data = (await response.json()) as EntitlementApiResponse;
-      const entitlementPayload = resolvedDeps.parseEntitlementPayload(data);
-      resolvedDeps.applyFetchedEntitlement(app, entitlementPayload);
-
-      console.log("[whatfees] Entitlement sync", {
-        userId: entitlementPayload.userId,
-        hasProAccess: entitlementPayload.hasProAccess,
-        updatedAt: entitlementPayload.updatedAt
-      });
-
-      handleBackgroundPersistenceOutcome(await app.pullCloudSync(), "Entitlement refresh pull");
-    } catch (error) {
-      if (!resolvedDeps.isOnline()) {
-        app.isOffline = true;
-        app.startOfflineReconnectScheduler();
-      }
-      console.warn("[whatfees] Entitlement sync error", error);
-    }
+    await fetchAndApplyEntitlement(app, resolvedDeps, base);
   } finally {
     markAuthSessionResolved(app);
   }
 }
 
+
+async function fetchAndApplyEntitlement(app: EntitlementStatusContext, resolvedDeps: EntitlementStatusDeps, base: string): Promise<void> {
+  try {
+    const requestUrl = `${base}/entitlements/me`;
+    const response = await resolvedDeps.fetchWithRetry(requestUrl, {
+      headers: buildSessionHeaders()
+    });
+
+    if (response.status === 401) {
+      resolvedDeps.handleExpiredAuth(app);
+      app.notify("Your sign-in expired. Please sign in again.", "warning");
+      return;
+    }
+
+    if (!response.ok) {
+      console.warn("[whatfees] Entitlement debug fetch failed", {
+        status: response.status,
+        statusText: response.statusText
+      });
+      return;
+    }
+
+    const data = (await response.json()) as EntitlementApiResponse;
+    const entitlementPayload = resolvedDeps.parseEntitlementPayload(data);
+    resolvedDeps.applyFetchedEntitlement(app, entitlementPayload);
+
+    console.log("[whatfees] Entitlement sync", {
+      userId: entitlementPayload.userId,
+      hasProAccess: entitlementPayload.hasProAccess,
+      updatedAt: entitlementPayload.updatedAt
+    });
+
+    handleBackgroundPersistenceOutcome(await app.pullCloudSync(), "Entitlement refresh pull");
+  } catch (error) {
+    if (!resolvedDeps.isOnline()) {
+      app.isOffline = true;
+      app.startOfflineReconnectScheduler();
+    }
+    console.warn("[whatfees] Entitlement sync error", error);
+  }
+}

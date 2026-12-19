@@ -46,9 +46,9 @@ export default [
     plugins: { sonarjs },
     linterOptions: { reportUnusedDisableDirectives: "error" },
     rules: {
-      // Temporary rollout: report existing complexity debt without blocking CI.
-      complexity: ["warn", 20],
-      "sonarjs/cognitive-complexity": ["warn", 15],
+      // Enforce complexity limits in production code.
+      complexity: ["error", 20],
+      "sonarjs/cognitive-complexity": ["error", 15],
       "max-lines": ["warn", { max: 1000, skipBlankLines: true, skipComments: true }],
       "max-lines-per-function": ["warn", { max: 100, skipBlankLines: true, skipComments: true }],
       "max-depth": ["warn", 4],
@@ -68,7 +68,7 @@ export default [
       "no-unused-vars": "off",
       // Temporary rollout: restore error severity after the remaining debt is resolved.
       "@typescript-eslint/no-unused-vars": ["warn", { args: "all" }],
-      "@typescript-eslint/no-explicit-any": "warn",
+      "@typescript-eslint/no-explicit-any": "error",
     },
   },
 ];

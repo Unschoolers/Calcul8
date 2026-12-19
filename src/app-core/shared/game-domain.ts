@@ -107,7 +107,7 @@ function shuffleSlotsDeterministically<T>(slots: T[], seed: string): T[] {
   return shuffled;
 }
 
-export function buildGameOutcomeSlots(config: WheelConfig, options: { layoutSeed?: string } = {}): GameOutcomeSlot[] {
+function buildOutcomeGroups(config: WheelConfig): { tier: string; slots: GameOutcomeSlot[] }[] {
   const tierCounts = countGameOutcomeSlotsByTier(config);
 
   const groups: { tier: string; slots: GameOutcomeSlot[] }[] = [];
@@ -129,6 +129,12 @@ export function buildGameOutcomeSlots(config: WheelConfig, options: { layoutSeed
     }
     if (slots.length > 0) groups.push({ tier: tier.id, slots });
   }
+
+  return groups;
+}
+
+export function buildGameOutcomeSlots(config: WheelConfig, options: { layoutSeed?: string } = {}): GameOutcomeSlot[] {
+  const groups = buildOutcomeGroups(config);
 
   const totalSlots = groups.reduce((sum, group) => sum + group.slots.length, 0);
   if (totalSlots === 0) return [];

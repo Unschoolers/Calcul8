@@ -53,9 +53,9 @@ function buildPortfolioDateAxis(compactMode: boolean | undefined, offset: boolea
     border: style.axisBorder,
     ticks: { ...buildCategoryTicks(compactMode), maxTicksLimit: compactMode ? 4 : 8, ...style.ticks }
   };
-}
+  }
 
-function getEarliestSaleDate(sales: Sale[]): string | null {
+  function getEarliestSaleDate(sales: Sale[]): string | null {
   let earliest: string | null = null;
   for (const sale of sales) {
     const dateKey = toDateOnly(sale.date);
@@ -65,9 +65,9 @@ function getEarliestSaleDate(sales: Sale[]): string | null {
     }
   }
   return earliest;
-}
+  }
 
-export function buildPortfolioHistoryChartConfig(params: {
+  type PortfolioHistoryParams = {
   portfolioChartView: "trend" | "sellthrough";
   filteredLots: Lot[];
   allLotPerformance: PortfolioPerformanceRow[];
@@ -80,170 +80,92 @@ export function buildPortfolioHistoryChartConfig(params: {
   overviewMode?: boolean;
   todayDate?: string;
   preferredLanguage?: string;
-}): ChartConfiguration<"line", number[], string> | ChartConfiguration<"bar", number[], string> | null {
-  const style = buildPortfolioChartStyle(params.lightMode, params.compactMode);
+  };
+
+  function buildSellThroughConfig(params: PortfolioHistoryParams, style: ReturnType<typeof buildPortfolioChartStyle>, labels: string[], values: number[], trend: { trendValues: number[]; yMax: number }): ChartConfiguration<"bar", number[], string> {
+  const { trendValues, yMax } = trend;
   const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
-  const lotById = new Map(params.filteredLots.map((lot) => [lot.id, lot]));
-  const performanceByLotId = new Map(params.allLotPerformance.map((row) => [row.lotId, row]));
-  const labels: string[] = [];
-  const values: number[] = [];
-  const todayDate = params.todayDate ?? getTodayDate();
-  const formatLabel = params.compactMode && typeof params.formatCompactDate === "function"
-    ? params.formatCompactDate
-    : params.formatDate;
-
-  const netByDate = new Map<string, number>();
-  const costByDate = new Map<string, number>();
-  const soldByDate = new Map<string, number>();
-
-  for (const lot of params.filteredLots) {
-    const sales = params.salesByLotId.get(lot.id) ?? [];
-    const performance = performanceByLotId.get(lot.id);
-    if (!performance) continue;
-
-    const lotCreatedDate =
-      resolveLotBusinessDate({
-        purchaseDate: lot.purchaseDate,
-        createdAt: lot.createdAt,
-        lotId: lot.id
-      }) ??
-      getEarliestSaleDate(sales) ??
-      todayDate;
-    costByDate.set(lotCreatedDate, (costByDate.get(lotCreatedDate) ?? 0) - performance.totalCost);
-
-    for (const sale of sales) {
-      const lotFromMap = lotById.get(lot.id);
-      if (!lotFromMap) continue;
-      const saleDate = toDateOnly(sale.date);
-      if (!saleDate) continue;
-      const nativeLot = {
-        ...lotFromMap,
-        exchangeRate: normalizeUsdToCadRate(lotFromMap.exchangeRate, DEFAULT_VALUES.EXCHANGE_RATE)
-      };
-      const netRevenue = calculateSaleNetRevenue(sale, nativeLot.sellingTaxPercent, nativeLot);
-      netByDate.set(
-        saleDate,
-        (netByDate.get(saleDate) ?? 0)
-          + convertAmountToCad(netRevenue, nativeLot.sellingCurrency, nativeLot.exchangeRate, DEFAULT_VALUES.EXCHANGE_RATE)
-      );
-      const consumption = calculateSaleConsumption(lot, sale);
-      const soldUnits = consumption.valid ? consumption.units : 0;
-      if (soldUnits > 0) {
-        soldByDate.set(saleDate, (soldByDate.get(saleDate) ?? 0) + soldUnits);
-      }
-    }
-  }
-
-  const sortedDates = [...new Set([...costByDate.keys(), ...netByDate.keys(), ...soldByDate.keys()])].sort(
-    (a, b) => new Date(a).getTime() - new Date(b).getTime()
-  );
-  if (sortedDates.length === 0) return null;
-
-  if (params.portfolioChartView === "sellthrough") {
-    const sellThroughTimeline = calculatePortfolioSellThroughTimeline({
-      lots: params.filteredLots,
-      allLotPerformance: params.allLotPerformance,
-      salesByLotId: params.salesByLotId,
-      todayDate
-    });
-    if (sellThroughTimeline.length === 0) return null;
-
-    for (const point of sellThroughTimeline) {
-      labels.push(formatLabel(point.label));
-      values.push(point.percentage);
-    }
-
-    const trendValues = buildLinearTrend(values);
-    const maxValue = [...values, ...trendValues].reduce((max, value) => Math.max(max, value), 0);
-    const yMax = Math.max(100, Math.ceil(maxValue / 10) * 10);
-
-    const sellThroughConfig = {
-      type: "bar",
-      data: {
-        labels,
-        datasets: [
-          {
-            type: "bar",
-            order: 1,
-            label: t("portfolioHistorySellThroughDatasetLabel"),
-            data: values,
-            backgroundColor: `${style.colors.orange}99`,
-            borderColor: style.colors.orange,
-            borderWidth: 1.5,
-            borderRadius: 4,
-            clip: 8,
-            categoryPercentage: params.compactMode ? 0.96 : 0.9,
-            barPercentage: params.compactMode ? 0.92 : 0.82,
-            maxBarThickness: params.compactMode ? 24 : 32
-          },
-          {
-            type: "line",
-            order: 0,
-            label: t("portfolioHistoryTrendDatasetLabel"),
-            data: trendValues,
-            borderColor: style.colors.gold,
-            backgroundColor: "transparent",
-            borderWidth: 2,
-            borderDash: [5, 4],
-            pointRadius: 0,
-            pointHoverRadius: 0,
-            tension: 0,
-            fill: false
-          }
-        ]
+  return {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        {
+          type: "bar",
+          order: 1,
+          label: t("portfolioHistorySellThroughDatasetLabel"),
+          data: values,
+          backgroundColor: `${style.colors.orange}99`,
+          borderColor: style.colors.orange,
+          borderWidth: 1.5,
+          borderRadius: 4,
+          clip: 8,
+          categoryPercentage: params.compactMode ? 0.96 : 0.9,
+          barPercentage: params.compactMode ? 0.92 : 0.82,
+          maxBarThickness: params.compactMode ? 24 : 32
+        },
+        {
+          type: "line",
+          order: 0,
+          label: t("portfolioHistoryTrendDatasetLabel"),
+          data: trendValues,
+          borderColor: style.colors.gold,
+          backgroundColor: "transparent",
+          borderWidth: 2,
+          borderDash: [5, 4],
+          pointRadius: 0,
+          pointHoverRadius: 0,
+          tension: 0,
+          fill: false
+        }
+      ]
+    },
+    options: {
+      animation: false,
+      responsive: true,
+      maintainAspectRatio: false,
+      layout: {
+        padding: {
+          left: params.compactMode ? 4 : 2,
+          right: params.compactMode ? 4 : 2
+        }
       },
-      options: {
-        animation: false,
-        responsive: true,
-        maintainAspectRatio: false,
-        layout: {
-          padding: {
-            left: params.compactMode ? 4 : 2,
-            right: params.compactMode ? 4 : 2
-          }
-        },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            ...style.tooltip,
-            callbacks: {
-              label: (context: TooltipItem<"bar">) => {
-                const value = Number(context.parsed?.y || 0);
-                if (context.dataset?.label === t("portfolioHistoryTrendDatasetLabel")) {
-                  return `${t("portfolioHistoryTrendTooltipLabel")}: ${params.formatCurrency(value, 1)}%`;
-                }
-                return `${t("portfolioHistorySellThroughTooltipLabel")}: ${params.formatCurrency(value, 1)}%`;
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          ...style.tooltip,
+          callbacks: {
+            label: (context: TooltipItem<"bar">) => {
+              const value = Number(context.parsed?.y || 0);
+              if (context.dataset?.label === t("portfolioHistoryTrendDatasetLabel")) {
+                return `${t("portfolioHistoryTrendTooltipLabel")}: ${params.formatCurrency(value, 1)}%`;
               }
-            }
-          }
-        },
-        scales: {
-          x: {
-            ...buildPortfolioDateAxis(params.compactMode, true, style)
-          },
-          y: {
-            border: style.axisBorder,
-            grid: style.grid,
-            min: 0,
-            max: yMax,
-            ticks: {
-              ...style.ticks,
-              callback: buildCurrencyTickCallback(params.formatCurrency, { suffix: "%", decimals: 0 })
+              return `${t("portfolioHistorySellThroughTooltipLabel")}: ${params.formatCurrency(value, 1)}%`;
             }
           }
         }
+      },
+      scales: {
+        x: {
+          ...buildPortfolioDateAxis(params.compactMode, true, style)
+        },
+        y: {
+          border: style.axisBorder,
+          grid: style.grid,
+          min: 0,
+          max: yMax,
+          ticks: {
+            ...style.ticks,
+            callback: buildCurrencyTickCallback(params.formatCurrency, { suffix: "%", decimals: 0 })
+          }
+        }
       }
-    } as unknown as ChartConfiguration<"bar", number[], string>;
-    return sellThroughConfig;
-  }
+    }
+  } as unknown as ChartConfiguration<"bar", number[], string>;
+}
 
-  let cumulativeProfit = 0;
-  for (const date of sortedDates) {
-    cumulativeProfit += (costByDate.get(date) ?? 0) + (netByDate.get(date) ?? 0);
-    labels.push(formatLabel(date));
-    values.push(cumulativeProfit);
-  }
-
+function buildProfitHistoryConfig(params: PortfolioHistoryParams, style: ReturnType<typeof buildPortfolioChartStyle>, labels: string[], values: number[], performanceByLotId: Map<number, PortfolioPerformanceRow>): ChartConfiguration<"line", number[], string> {
+  const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
   const targetProfit = params.filteredLots.reduce((sum, lot) => {
     const performance = performanceByLotId.get(lot.id);
     if (!performance) return sum;
@@ -347,4 +269,108 @@ export function buildPortfolioHistoryChartConfig(params: {
       }
     }
   };
+}
+
+function collectLotHistorySales(lot: Lot, sales: Sale[], state: { lotById: Map<number, Lot>; netByDate: Map<string, number>; soldByDate: Map<string, number> }): void {
+  const { lotById, netByDate, soldByDate } = state;
+  for (const sale of sales) {
+    const lotFromMap = lotById.get(lot.id);
+    if (!lotFromMap) continue;
+    const saleDate = toDateOnly(sale.date);
+    if (!saleDate) continue;
+    const nativeLot = {
+      ...lotFromMap,
+      exchangeRate: normalizeUsdToCadRate(lotFromMap.exchangeRate, DEFAULT_VALUES.EXCHANGE_RATE)
+    };
+    const netRevenue = calculateSaleNetRevenue(sale, nativeLot.sellingTaxPercent, nativeLot);
+    netByDate.set(
+      saleDate,
+      (netByDate.get(saleDate) ?? 0)
+        + convertAmountToCad(netRevenue, nativeLot.sellingCurrency, nativeLot.exchangeRate, DEFAULT_VALUES.EXCHANGE_RATE)
+    );
+    const consumption = calculateSaleConsumption(lot, sale);
+    const soldUnits = consumption.valid ? consumption.units : 0;
+    if (soldUnits > 0) {
+      soldByDate.set(saleDate, (soldByDate.get(saleDate) ?? 0) + soldUnits);
+    }
+  }
+}
+
+function collectPortfolioHistory(params: PortfolioHistoryParams, state: {
+  lotById: Map<number, Lot>; performanceByLotId: Map<number, PortfolioPerformanceRow>;
+  costByDate: Map<string, number>; netByDate: Map<string, number>; soldByDate: Map<string, number>; todayDate: string;
+}): void {
+  const { lotById, performanceByLotId, costByDate, netByDate, soldByDate, todayDate } = state;
+  for (const lot of params.filteredLots) {
+    const sales = params.salesByLotId.get(lot.id) ?? [];
+    const performance = performanceByLotId.get(lot.id);
+    if (!performance) continue;
+
+    const lotCreatedDate =
+      resolveLotBusinessDate({
+        purchaseDate: lot.purchaseDate,
+        createdAt: lot.createdAt,
+        lotId: lot.id
+      }) ??
+      getEarliestSaleDate(sales) ??
+      todayDate;
+    costByDate.set(lotCreatedDate, (costByDate.get(lotCreatedDate) ?? 0) - performance.totalCost);
+
+    collectLotHistorySales(lot, sales, { lotById, netByDate, soldByDate });
+  }
+
+}
+
+export function buildPortfolioHistoryChartConfig(params: PortfolioHistoryParams): ChartConfiguration<"line", number[], string> | ChartConfiguration<"bar", number[], string> | null {
+  const style = buildPortfolioChartStyle(params.lightMode, params.compactMode);
+  const lotById = new Map(params.filteredLots.map((lot) => [lot.id, lot]));
+  const performanceByLotId = new Map(params.allLotPerformance.map((row) => [row.lotId, row]));
+  const labels: string[] = [];
+  const values: number[] = [];
+  const todayDate = params.todayDate ?? getTodayDate();
+  const formatLabel = params.compactMode && typeof params.formatCompactDate === "function"
+    ? params.formatCompactDate
+    : params.formatDate;
+
+  const netByDate = new Map<string, number>();
+  const costByDate = new Map<string, number>();
+  const soldByDate = new Map<string, number>();
+
+  collectPortfolioHistory(params, { lotById, performanceByLotId, costByDate, netByDate, soldByDate, todayDate });
+
+  const sortedDates = [...new Set([...costByDate.keys(), ...netByDate.keys(), ...soldByDate.keys()])].sort(
+    (a, b) => new Date(a).getTime() - new Date(b).getTime()
+  );
+  if (sortedDates.length === 0) return null;
+
+  if (params.portfolioChartView === "sellthrough") {
+    const sellThroughTimeline = calculatePortfolioSellThroughTimeline({
+      lots: params.filteredLots,
+      allLotPerformance: params.allLotPerformance,
+      salesByLotId: params.salesByLotId,
+      todayDate
+    });
+    if (sellThroughTimeline.length === 0) return null;
+
+    for (const point of sellThroughTimeline) {
+      labels.push(formatLabel(point.label));
+      values.push(point.percentage);
+    }
+
+    const trendValues = buildLinearTrend(values);
+    const maxValue = [...values, ...trendValues].reduce((max, value) => Math.max(max, value), 0);
+    const yMax = Math.max(100, Math.ceil(maxValue / 10) * 10);
+
+    return buildSellThroughConfig(params, style, labels, values, { trendValues, yMax });
+  }
+
+  let cumulativeProfit = 0;
+  for (const date of sortedDates) {
+    cumulativeProfit += (costByDate.get(date) ?? 0) + (netByDate.get(date) ?? 0);
+    labels.push(formatLabel(date));
+    values.push(cumulativeProfit);
+  }
+
+  return buildProfitHistoryConfig(params, style, labels, values, performanceByLotId);
+
 }
