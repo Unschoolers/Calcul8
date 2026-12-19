@@ -18,6 +18,7 @@ import {
   validateWhatnotConfirmationPlan
 } from "./confirmationRecovery";
 import { buildWhatnotConfirmationPlan } from "./confirmationPlan";
+import { assertBeforeLiveCutoff, assertNotLiveManaged, claimImportOwnership } from "./importLiveGuard";
 import { runWhatnotConfirmationPlan } from "./confirmationRunner";
 import {
   buildLotSnapshots,
@@ -111,6 +112,10 @@ export async function confirmWhatnotImportBatchForActor(
       frozenDecisions.map((decision) => [normalizeId(decision.rowId), decision] as const)
     );
     validateWhatnotConfirmationPlan(batch.rows, decisionsByRowId, lots);
+    const activeRows = batch.rows.filter((row) => {
+      const decision = decisionsByRowId.get(normalizeId(row.rowId));
+      return decision && !decision.skip && decision.selectedImportAction !== "skip";
+    });
     const runtimeOperations = await buildWhatnotConfirmationPlan(config, {
       scopeKey: scope.partitionKey,
       batchId: batch.batchId,
@@ -121,6 +126,10 @@ export async function confirmWhatnotImportBatchForActor(
       recoveryAttempt: (batch.confirmationAttempt?.attemptNumber ?? 1) > 1,
       legacyAdoption: batch.confirmationAttempt?.adoptedLegacyProcessing === true
     });
+
+    await assertBeforeLiveCutoff(config, scope.partitionKey, connection?.status === "active" && Boolean(connection.liveSellerId), activeRows);
+    await assertNotLiveManaged(config, scope.partitionKey, activeRows);
+    await claimImportOwnership(config, scope.partitionKey, activeRows);
 
     writeStarted = true;
     activePhase = "plan";

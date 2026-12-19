@@ -1,3 +1,6 @@
+import { markLiveScopeActivated } from "../../lib/cosmos/whatnotLiveRepository";
+import { fetchLiveSellerIdentity } from "./liveRest";
+import { isLiveEnabledForScope } from "./liveTypes";
 import { reportRecoverableError } from "../../lib/recoverable-error";
 import { HttpError } from "../../lib/auth";
 import {
@@ -136,7 +139,27 @@ export async function handleWhatnotOAuthCallback(
     }
   }
   const tokens = await exchangeWhatnotAuthorizationCode(config, code);
-  const identity = await fetchWhatnotSellerIdentity(config, tokens.accessToken);
+  let liveIdentity: { sellerId: string; displayName: string } | undefined;
+  if (isLiveEnabledForScope(config, oauthState.scopeKey)) {
+    try {
+      liveIdentity = await fetchLiveSellerIdentity(config, tokens.accessToken);
+    } catch (error) {
+      reportRecoverableError("whatnot.oauth.live-identity", error);
+    }
+  }
+  let identity: { externalAccountId: string; externalDisplayName: string };
+  try {
+    identity = await fetchWhatnotSellerIdentity(config, tokens.accessToken);
+  } catch (error) {
+    if (!liveIdentity) throw error;
+    reportRecoverableError("whatnot.oauth.legacy-identity", error);
+    const previous = await getWhatnotConnection(config, oauthState.scopeKey);
+    identity = {
+      externalAccountId: previous?.liveSellerId === liveIdentity.sellerId && previous.externalAccountId
+        ? previous.externalAccountId : liveIdentity.sellerId,
+      externalDisplayName: liveIdentity.displayName
+    };
+  }
   await upsertWhatnotConnection(config, {
     id: "",
     docType: "whatnot_connection",
@@ -146,6 +169,7 @@ export async function handleWhatnotOAuthCallback(
     scopeId: oauthState.scopeId,
     provider: "whatnot",
     externalAccountId: identity.externalAccountId,
+    ...(liveIdentity ? { liveSellerId: liveIdentity.sellerId } : {}),
     externalDisplayName: identity.externalDisplayName,
     scopes: tokens.scopes,
     accessTokenCiphertext: tokens.accessToken,
@@ -155,6 +179,10 @@ export async function handleWhatnotOAuthCallback(
     updatedAt: new Date().toISOString(),
     status: "active"
   });
+
+  if (liveIdentity) {
+    await markLiveScopeActivated(config, oauthState.scopeKey, config.whatnotLiveStartAt!);
+  }
 
   return {
     redirectUrl: resolveWhatnotAppCallbackUrl(

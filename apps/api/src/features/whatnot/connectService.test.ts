@@ -3,6 +3,9 @@ import { afterEach, beforeEach, test, vi } from "vitest";
 import { createApiConfig } from "../../test-support/function-test-helpers";
 
 const {
+  fetchLiveSellerIdentityMock,
+  isLiveEnabledForScopeMock,
+  markLiveScopeActivatedMock,
   buildWhatnotAuthorizeUrlMock,
   createOAuthStateTokenMock,
   createOrConsumeValidOAuthStateMock,
@@ -19,6 +22,9 @@ const {
   resolveWhatnotScopeMock,
   upsertWhatnotConnectionMock
 } = vi.hoisted(() => ({
+  fetchLiveSellerIdentityMock: vi.fn(),
+  isLiveEnabledForScopeMock: vi.fn(),
+  markLiveScopeActivatedMock: vi.fn(),
   buildWhatnotAuthorizeUrlMock: vi.fn(),
   createOAuthStateTokenMock: vi.fn(),
   createOrConsumeValidOAuthStateMock: vi.fn(),
@@ -44,6 +50,10 @@ vi.mock("../../lib/cosmos/whatnotRepository", () => ({
   getWhatnotImportBatch: getWhatnotImportBatchMock,
   upsertWhatnotConnection: upsertWhatnotConnectionMock
 }));
+
+vi.mock("./liveRest", () => ({ fetchLiveSellerIdentity: fetchLiveSellerIdentityMock }));
+vi.mock("./liveTypes", () => ({ isLiveEnabledForScope: isLiveEnabledForScopeMock }));
+vi.mock("../../lib/cosmos/whatnotLiveRepository", () => ({ markLiveScopeActivated: markLiveScopeActivatedMock }));
 
 vi.mock("../../lib/whatnot", () => ({
   buildWhatnotAuthorizeUrl: buildWhatnotAuthorizeUrlMock,
@@ -97,6 +107,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-05-16T12:00:00.000Z"));
 
+  isLiveEnabledForScopeMock.mockReturnValue(false);
+  markLiveScopeActivatedMock.mockResolvedValue(undefined);
+  fetchLiveSellerIdentityMock.mockResolvedValue({ sellerId: "rest-1", displayName: "REST Seller" });
+  getWhatnotConnectionMock.mockResolvedValue(null);
   parseWhatnotConfiguredMock.mockReturnValue(true);
   resolveWhatnotScopeMock.mockResolvedValue(userScope());
   createOAuthStateTokenMock.mockReturnValue("oauth-state-1");
@@ -314,6 +328,46 @@ test("handleWhatnotOAuthCallback exchanges code, stores the seller connection, a
     "https://app.example/settings"
   ]);
   assert.equal(result.redirectUrl, "https://app.example/settings?whatnot=connected&scope=user");
+});
+
+test("callback binds verified REST seller while retaining legacy identity and activates after saving", async () => {
+  isLiveEnabledForScopeMock.mockReturnValue(true);
+  const config = { ...createApiConfig(), whatnotLiveStartAt: "2026-05-01T00:00:00.000Z" };
+  await handleWhatnotOAuthCallback(config, { state: "oauth-state-1", code: "code-1" });
+  assert.equal(upsertWhatnotConnectionMock.mock.calls[0]?.[1].externalAccountId, "seller-1");
+  assert.equal(upsertWhatnotConnectionMock.mock.calls[0]?.[1].liveSellerId, "rest-1");
+  assert.deepEqual(markLiveScopeActivatedMock.mock.calls[0]?.slice(1), ["user-a", config.whatnotLiveStartAt]);
+  assert.ok(upsertWhatnotConnectionMock.mock.invocationCallOrder[0] < markLiveScopeActivatedMock.mock.invocationCallOrder[0]);
+});
+
+test("callback recovers from legacy failure only using an identity bound to the same REST seller", async () => {
+  isLiveEnabledForScopeMock.mockReturnValue(true);
+  fetchWhatnotSellerIdentityMock.mockRejectedValueOnce(new Error("legacy unavailable"));
+  getWhatnotConnectionMock.mockResolvedValueOnce({ liveSellerId: "rest-1", externalAccountId: "old-legacy" });
+  await handleWhatnotOAuthCallback(createApiConfig(), { state: "oauth-state-1", code: "code-1" });
+  assert.equal(upsertWhatnotConnectionMock.mock.calls[0]?.[1].externalAccountId, "old-legacy");
+  fetchWhatnotSellerIdentityMock.mockRejectedValueOnce(new Error("legacy unavailable"));
+  getWhatnotConnectionMock.mockResolvedValueOnce({ liveSellerId: "other", externalAccountId: "other-legacy" });
+  await handleWhatnotOAuthCallback(createApiConfig(), { state: "oauth-state-1", code: "code-1" });
+  assert.equal(upsertWhatnotConnectionMock.mock.calls[1]?.[1].externalAccountId, "rest-1");
+});
+
+test("callback keeps legacy connection unbound when REST is unavailable", async () => {
+  isLiveEnabledForScopeMock.mockReturnValue(true);
+  fetchLiveSellerIdentityMock.mockRejectedValueOnce(new Error("REST unavailable"));
+  await handleWhatnotOAuthCallback(createApiConfig(), { state: "oauth-state-1", code: "code-1" });
+  assert.equal(upsertWhatnotConnectionMock.mock.calls[0]?.[1].externalAccountId, "seller-1");
+  assert.equal(upsertWhatnotConnectionMock.mock.calls[0]?.[1].liveSellerId, undefined);
+  assert.equal(markLiveScopeActivatedMock.mock.calls.length, 0);
+});
+
+test("callback refuses to persist a connection when neither identity can be verified", async () => {
+  isLiveEnabledForScopeMock.mockReturnValue(true);
+  fetchLiveSellerIdentityMock.mockRejectedValueOnce(new Error("REST unavailable"));
+  fetchWhatnotSellerIdentityMock.mockRejectedValueOnce(new Error("legacy unavailable"));
+  await assert.rejects(() => handleWhatnotOAuthCallback(createApiConfig(), { state: "oauth-state-1", code: "code-1" }));
+  assert.equal(upsertWhatnotConnectionMock.mock.calls.length, 0);
+  assert.equal(markLiveScopeActivatedMock.mock.calls.length, 0);
 });
 
 test("handleWhatnotOAuthCallback rechecks workspace ownership before storing credentials", async () => {

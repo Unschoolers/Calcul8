@@ -13,6 +13,7 @@ import "./functions/gamePublicSession";
 import "./functions/wheelPublicSession";
 import "./functions/wheelFairness";
 import "./functions/whatnot";
+import "./functions/whatnotLive";
 import "./functions/shopify";
 import "./functions/shopifyReconcile";
 import "./functions/shopifyWebhook";

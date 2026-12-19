@@ -27,6 +27,8 @@ export interface InventorySaleMutationInput {
   mutationId: string;
   baseVersion?: number;
   trustedExternal?: boolean;
+  /** Server-only cancellation fence for an owned Whatnot live sale. */
+  missingSaleTombstone?: unknown;
 }
 
 export interface UpsertInventorySaleInput extends InventorySaleMutationInput {
@@ -221,7 +223,7 @@ function mutationFingerprint(input: InventorySaleMutationInput, sale: unknown, r
     lotId: clean(input.lotId),
     saleId: clean(input.saleId),
     baseVersion: input.baseVersion ?? null,
-    payload: remove ? null : sale
+    payload: remove ? (input.missingSaleTombstone ?? null) : sale
   });
   return `sha256:${createHash("sha256").update(canonical).digest("hex")}`;
 }
@@ -330,6 +332,20 @@ function buildSaleDocument(request: MutationRequest, sale: unknown, existing: Sa
 
 type SaleWritePlan = { document: SaleDocument; existing: SaleDocument | null };
 
+function validateCancellationFence(input: InventorySaleMutationInput, saleId: string, existing: SaleDocument | null, baseline: Record<string, unknown> | null): void {
+  if (input.missingSaleTombstone !== undefined) {
+    const fence = asRecord(input.missingSaleTombstone);
+    const keys = ["externalAccountId", "externalOrderId", "externalOrderItemId", "externalSaleId"];
+    if (!fence || fence.externalProvider !== "whatnot" || clean(fence.id) !== saleId || keys.some(key => !clean(fence[key])) || !clean(fence.externalSaleId).startsWith("live:")) {
+      throw new HttpError(400, "Invalid Whatnot live cancellation fence.");
+    }
+    const original = asRecord(existing?.sale ?? baseline);
+    if (original && (original.externalProvider !== "whatnot" || keys.some(key => original[key] !== fence[key]))) {
+      throw new HttpError(409, "Sale does not belong to the Whatnot live allocation.");
+    }
+  }
+}
+
 // Plan a mutation against one coherent snapshot. The same transition validation
 // and document construction apply to either operation; retries rebuild the plan.
 function planSaleWrite(request: MutationRequest, captured: CapturedLotState): SaleWritePlan | null {
@@ -338,14 +354,15 @@ function planSaleWrite(request: MutationRequest, captured: CapturedLotState): Sa
   if (!captured.lot) throw new HttpError(404, "Lot was not found.");
   const before = currentSales(captured);
   const baseline = before.get(saleId) ?? null;
-  if (mutation.kind === "delete" && !existing && !baseline) return null;
+  if (mutation.kind === "delete") validateCancellationFence(input, saleId, existing, baseline);
+  if (mutation.kind === "delete" && !existing && !baseline && input.missingSaleTombstone === undefined) return null;
   assertSaleVersion(existing, input, baseline);
   if (mutation.kind === "delete" && existing?.deletedAt) return null;
 
   const next = new Map(before);
   let source: unknown;
   if (mutation.kind === "delete") {
-    source = existing?.sale ?? baseline;
+    source = existing?.sale ?? baseline ?? input.missingSaleTombstone;
     next.delete(saleId);
   } else {
     source = mutation.sale;

@@ -43,6 +43,7 @@ interface DeleteSaleDocumentInput {
   mutationId: string;
   baseVersion?: number;
   trustedExternal?: boolean;
+  missingSaleTombstone?: unknown;
 }
 
 interface UpsertLotLivePricingInput {
@@ -265,6 +266,25 @@ export async function listSalesForScope(
   });
   const { resources } = await withCosmosRetry(() => iterator.fetchAll());
   return filterAndSortSaleDocuments(resources ?? []);
+}
+
+/** Find active sales referencing an exact Whatnot order item, including merged imports. */
+export async function listWhatnotSalesForOrderItem(config: ApiConfig, scopeKey: string, orderId: string, itemId: string): Promise<SaleDocument[]> {
+  const { syncSnapshots } = getContainers(config);
+  const normalizedScopeKey = normalizeId(scopeKey);
+  const querySpec = {
+    query: `SELECT * FROM c WHERE c.userId = @scopeKey AND c.docType = @docType
+      AND (NOT IS_DEFINED(c.deletedAt) OR IS_NULL(c.deletedAt))
+      AND ((c.sale.externalProvider = @provider AND c.sale.externalOrderId = @orderId AND c.sale.externalOrderItemId = @itemId)
+        OR EXISTS (SELECT VALUE r FROM r IN c.sale.externalTransactionRefs WHERE r.provider = @provider AND r.orderId = @orderId AND r.orderItemId = @itemId))`,
+    parameters: [
+      { name: "@scopeKey", value: normalizedScopeKey }, { name: "@docType", value: "sale" },
+      { name: "@provider", value: "whatnot" }, { name: "@orderId", value: orderId }, { name: "@itemId", value: itemId }
+    ]
+  };
+  const iterator = syncSnapshots.items.query<SaleDocument>(querySpec, { partitionKey: normalizedScopeKey });
+  const { resources } = await withCosmosRetry(() => iterator.fetchAll());
+  return filterAndSortSaleDocuments(resources ?? []).filter(doc => !doc.deletedAt);
 }
 
 export async function listSalesForLot(

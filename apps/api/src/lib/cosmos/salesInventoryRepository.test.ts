@@ -727,3 +727,19 @@ test("a historically oversold bulk sale cannot trade sealed boxes for opened pac
     assert.equal(state.batchCommits, 0);
   } finally { spy.mockRestore(); }
 });
+
+test("Whatnot cancellation fences a missing sale against stale creates", async () => {
+  const state = bulkState();
+  const spy = await installState(state);
+  const sale = { id: 77, type: "pack", quantity: 1, packsCount: 1, externalProvider: "whatnot", externalAccountId: "seller", externalOrderId: "order", externalOrderItemId: "item", externalSaleId: "live:abc" };
+  const identity = { scopeKey: "user-1", lotId: "7", saleId: "77", updatedBy: "whatnot:live" };
+  try {
+    const result = await deleteSaleDocument(createConfig(), { ...identity, mutationId: "cancel", baseVersion: 0, missingSaleTombstone: sale });
+    assert.ok(result?.deletedAt);
+    assert.equal(result?.version, 1);
+    await assert.rejects(() => upsertSaleDocument(createConfig(), { ...identity, mutationId: "stale-apply", baseVersion: 0, sale }), EntityVersionConflictError);
+    const saved = state.docs.get("user-1:sale:user-1:7:77");
+    assert.ok(saved?.deletedAt);
+    await assert.rejects(() => deleteSaleDocument(createConfig(), { ...identity, mutationId: "bad", baseVersion: 1, missingSaleTombstone: { ...sale, externalOrderId: "another" } }), /does not belong/);
+  } finally { spy.mockRestore(); }
+});
