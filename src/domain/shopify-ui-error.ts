@@ -22,7 +22,7 @@ const definitions: Record<Code, { key: string; recovery: Recovery }> = {
 export class ShopifyUiError extends Error {
   constructor(readonly code: Code | null, readonly recovery: Recovery, readonly messageKey: string) { super(messageKey); this.name = "ShopifyUiError"; }
 }
-export async function shopifyResponseUiError(response: Response | null, t: Translator, fallbackKey: string, conflictKey = "configShopifyConflictError"): Promise<ShopifyUiError> {
+export async function shopifyResponseUiError(response: Response | null, fallbackKey: string, conflictKey = "configShopifyConflictError"): Promise<ShopifyUiError> {
   let status = 0, code: string | null = null;
   if (response) {
     const error = await parseApiErrorEnvelope(response, "");

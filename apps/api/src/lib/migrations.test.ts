@@ -107,13 +107,13 @@ test("first_migration apply calls marker writer", async () => {
 });
 
 test("sales_live_entity_migration analyze counts scopes, lots, sales, and skipped rows", async () => {
-  const migration = createSalesLiveEntityMigration(
-    async () => null,
-    async () => {
+  const migration = createSalesLiveEntityMigration({
+    readMarker: async () => null,
+    writeMarker: async () => {
       throw new Error("writer should not be called during analyze");
     },
-    async () => ["u:1", "ws:team-2"],
-    async (_config, scopeKey) => scopeKey === "u:1"
+    listScopes: async () => ["u:1", "ws:team-2"],
+    readSnapshot: async (_config, scopeKey) => scopeKey === "u:1"
       ? {
         id: "sync:u:1",
         userId: "u:1",
@@ -134,16 +134,16 @@ test("sales_live_entity_migration analyze counts scopes, lots, sales, and skippe
       // migration can prove it skips legacy storage data it cannot normalize.
       } as unknown as SyncSnapshotDocument
       : null,
-    async () => {
+    writeSale: async () => {
       throw new Error("sale writer should not be called during analyze");
     },
-    async () => {
+    writeLivePricing: async () => {
       throw new Error("live writer should not be called during analyze");
     },
-    async () => {
+    writeModes: async () => {
       throw new Error("mode writer should not be called during analyze");
     }
-  );
+  });
 
   const result = await migration.analyze({
     runId: "run-entity-1",
@@ -167,9 +167,9 @@ test("sales_live_entity_migration apply writes deterministic sales/live docs and
   const modeWrites: Array<{ scopeKey: string; salesMode: string; livePricingMode: string }> = [];
   let markerMigrationId = "";
 
-  const migration = createSalesLiveEntityMigration(
-    async () => null,
-    async (_config, input) => {
+  const migration = createSalesLiveEntityMigration({
+    readMarker: async () => null,
+    writeMarker: async (_config, input) => {
       markerMigrationId = input.migrationId;
       return {
         id: "migration_marker:sales_live_entity_migration",
@@ -182,8 +182,8 @@ test("sales_live_entity_migration apply writes deterministic sales/live docs and
         result: input.result
       };
     },
-    async () => ["u:1"],
-    async () => ({
+    listScopes: async () => ["u:1"],
+    readSnapshot: async () => ({
       id: "sync:u:1",
       userId: "u:1",
       lots: [
@@ -199,7 +199,7 @@ test("sales_live_entity_migration apply writes deterministic sales/live docs and
       version: 1,
       updatedAt: "2026-03-17T00:00:00.000Z"
     }),
-    async (_config, input) => {
+    writeSale: async (_config, input) => {
       writtenSales.push({
         scopeKey: input.scopeKey,
         lotId: input.lotId,
@@ -221,7 +221,7 @@ test("sales_live_entity_migration apply writes deterministic sales/live docs and
         deletedAt: null
       };
     },
-    async (_config, input) => {
+    writeLivePricing: async (_config, input) => {
       writtenLivePricing.push({
         scopeKey: input.scopeKey,
         lotId: input.lotId,
@@ -242,7 +242,7 @@ test("sales_live_entity_migration apply writes deterministic sales/live docs and
         mutationId: input.mutationId
       };
     },
-    async (_config, input) => {
+    writeModes: async (_config, input) => {
       modeWrites.push({
         scopeKey: input.scopeKey,
         salesMode: input.salesMode,
@@ -258,7 +258,7 @@ test("sales_live_entity_migration apply writes deterministic sales/live docs and
         livePricingMode: input.livePricingMode
       };
     }
-  );
+  });
 
   const result = await migration.apply({
     runId: "run-entity-2",

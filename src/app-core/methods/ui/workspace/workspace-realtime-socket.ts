@@ -96,12 +96,10 @@ function attachRealtimeSocketListeners(
   app: WorkspaceRealtimeContext,
   state: RealtimeSocketState,
   socket: WebSocket,
-  desiredRooms: string[],
-  subscribeAttemptId: number,
-  workspaceId: string | null
+  subscription: { rooms: string[]; attemptId: number; workspaceId: string | null }
 ): void {
   socket.addEventListener("open", () => {
-    void subscribeRealtimeSocket(app, state, socket, subscribeAttemptId, workspaceId);
+    void subscribeRealtimeSocket(app, state, socket, subscription.attemptId, subscription.workspaceId);
   });
 
   socket.addEventListener("message", (event) => {
@@ -140,11 +138,11 @@ function attachRealtimeSocketListeners(
     if (state.socket === socket) {
       state.socket = null;
     }
-    tryScheduleRealtimeReconnect(app, state, desiredRooms);
+    tryScheduleRealtimeReconnect(app, state, subscription.rooms);
   });
 
   socket.addEventListener("error", () => {
-    tryScheduleRealtimeReconnect(app, state, desiredRooms);
+    tryScheduleRealtimeReconnect(app, state, subscription.rooms);
   });
 }
 
@@ -178,7 +176,11 @@ export function refreshWorkspaceRealtime(app: WorkspaceRealtimeContext): void {
 
   const socket = new WebSocket(nextUrl);
   state.socket = socket;
-  attachRealtimeSocketListeners(app, state, socket, desiredSubscription.rooms, subscribeAttemptId, desiredWorkspaceId);
+  attachRealtimeSocketListeners(app, state, socket, {
+    rooms: desiredSubscription.rooms,
+    attemptId: subscribeAttemptId,
+    workspaceId: desiredWorkspaceId
+  });
 }
 
 export function stopWorkspaceRealtime(app: WorkspaceRealtimeContext): void {

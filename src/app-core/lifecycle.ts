@@ -79,6 +79,27 @@ function hydrateForegroundLivePricing(context: LivePricingHydrationContext): voi
   });
 }
 
+function retryForegroundLivePricing(context: AppMountContext): void {
+  // Ensure live pricing is fetched after auth/bootstrap completes on reload.
+  // Some auth providers initialize asynchronously; retry a few times so
+  // the current lot receives its live pricing without requiring user action.
+  void (async () => {
+    const retryDelays = [0, 1500, 4000];
+    for (const delayMs of retryDelays) {
+      if (delayMs) await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+      const currentLotId = Number(context.currentLotId);
+      if (!Number.isFinite(currentLotId) || currentLotId <= 0) return;
+      if (
+        context.livePricingHydratedLotId === currentLotId
+        && (context.livePricingHydrationStatus === "hydrated" || context.livePricingHydrationStatus === "missing")
+      ) {
+        return;
+      }
+      hydrateForegroundLivePricing(context);
+    }
+  })();
+}
+
 function readPreference<T>(key: string, decode: (value: string | null) => T): T | undefined {
   try {
     return decode(localStorage.getItem(key));
@@ -187,24 +208,7 @@ export const appLifecycle: AppLifecycleObject = {
     this.loadSalesFromStorage();
     this.loadWheelFromStorage();
     this.syncLivePricesFromDefaults();
-    // Ensure live pricing is fetched after auth/bootstrap completes on reload.
-    // Some auth providers initialize asynchronously; retry a few times so
-    // the current lot receives its live pricing without requiring user action.
-    void (async () => {
-      const retryDelays = [0, 1500, 4000];
-      for (const delayMs of retryDelays) {
-        if (delayMs) await new Promise((resolve) => window.setTimeout(resolve, delayMs));
-        const currentLotId = Number(this.currentLotId);
-        if (!Number.isFinite(currentLotId) || currentLotId <= 0) return;
-        if (
-          this.livePricingHydratedLotId === currentLotId
-          && (this.livePricingHydrationStatus === "hydrated" || this.livePricingHydrationStatus === "missing")
-        ) {
-          return;
-        }
-        hydrateForegroundLivePricing(this);
-      }
-    })();
+    retryForegroundLivePricing(this);
     if (typeof this.syncGuidedOnboarding === "function") {
       this.syncGuidedOnboarding();
     }

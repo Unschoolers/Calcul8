@@ -69,6 +69,22 @@ export function queuePortfolioSalesHydration(
   }, Math.max(0, Math.floor(Number(delayMs) || 0))) as unknown as number;
 }
 
+function cacheBatchSales(
+  context: PortfolioSalesHydrationContext,
+  lotIds: number[],
+  salesByLot: Map<number, Sale[]> | null,
+  cacheSales: HydrationDeps["cacheSales"],
+  onCached: () => void
+): void {
+  if (!salesByLot) return;
+  for (const lotId of lotIds) {
+    const sales = salesByLot.get(lotId);
+    if (!Array.isArray(sales)) continue;
+    cacheSales(context, lotId, sales);
+    onCached();
+  }
+}
+
 export function hydrateMissingPortfolioSales(
   context: PortfolioSalesHydrationContext,
   options: {
@@ -113,14 +129,7 @@ export function hydrateMissingPortfolioSales(
       if (typeof deps.fetchSalesByLot === "function") {
         try {
           const salesByLot = await deps.fetchSalesByLot(context, missingLotIds);
-          if (salesByLot) {
-            for (const lotId of missingLotIds) {
-              const sales = salesByLot.get(lotId);
-              if (!Array.isArray(sales)) continue;
-              deps.cacheSales(context, lotId, sales);
-              shouldRefresh = true;
-            }
-          }
+          cacheBatchSales(context, missingLotIds, salesByLot, deps.cacheSales, () => { shouldRefresh = true; });
         } catch (error) {
           reportRecoverableError("portfolio.sales.hydrate-batch", error);
         }

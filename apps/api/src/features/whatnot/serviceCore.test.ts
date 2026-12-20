@@ -352,34 +352,28 @@ test("buildMergedManualSalePayload overwrites core fields and preserves manual m
     {} as never,
     "scope-1",
     {
-      rowId: "row-1",
-      externalSaleId: "sale-1",
-      externalOrderId: "order-1",
-      externalOrderItemId: "item-1",
-      externalAccountId: "seller-1",
-      title: "Kaiju #8",
-      buyerName: "Buyer One",
-      quantity: 2,
-      price: 20,
-      buyerShipping: 5,
-      date: "2026-03-01",
-      orderStatus: "COMPLETED",
-      payloadFingerprint: "fp",
-      action: "create",
-      matchSource: "none",
-      requiresManualReview: true
-    },
-    {
-      rowId: "row-1",
-      saleType: "pack"
-    },
-    {
-      id: "77",
-      name: "Kaiju #8",
-      lotType: "bulk",
-      packsPerBox: 12
-    },
-    12
+      row: {
+        rowId: "row-1",
+        externalSaleId: "sale-1",
+        externalOrderId: "order-1",
+        externalOrderItemId: "item-1",
+        externalAccountId: "seller-1",
+        title: "Kaiju #8",
+        buyerName: "Buyer One",
+        quantity: 2,
+        price: 20,
+        buyerShipping: 5,
+        date: "2026-03-01",
+        orderStatus: "COMPLETED",
+        payloadFingerprint: "fp",
+        action: "create",
+        matchSource: "none",
+        requiresManualReview: true
+      },
+      decision: { rowId: "row-1", saleType: "pack" },
+      lot: { id: "77", name: "Kaiju #8", lotType: "bulk", packsPerBox: 12 },
+      saleId: 12
+    }
   );
 
   assert.equal(payload.date, "2026-03-01");

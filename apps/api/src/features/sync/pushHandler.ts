@@ -17,7 +17,7 @@ import {
   isRecord,
   resolveAuthorizedSyncScope
 } from "./helpers";
-import type { SyncPushPayload } from "../../types";
+import type { ApiConfig, SyncPushPayload } from "../../types";
 import { normalizeSyncSystemPricingDefaultsDto } from "../../shared/sync-contracts.cjs";
 
 function parseLotIds(lots: SyncPushPayload["lots"]): string[] {
@@ -181,24 +181,7 @@ export async function syncPush(
       });
   }
 
-  if (config.shopifyClientId) {
-    try { await reconcileShopifyScope(config, syncScope.partitionKey); }
-    catch (error) { context.warn("Shopify reconciliation will retry", error); }
-  }
-
-    if (workspaceId && payload.activeLotId != null) {
-      publishWorkspaceLotRealtimeEventBestEffort(config, {
-        workspaceId,
-        lotId: String(payload.activeLotId),
-        eventType: "lot.config.updated",
-        data: {
-          lotId: String(payload.activeLotId),
-          version,
-          updatedAt
-        },
-        logger: context
-      });
-    }
+    await publishSyncEffects({ config, context, partitionKey: syncScope.partitionKey, workspaceId, activeLotId: payload.activeLotId, version, updatedAt });
 
     return jsonResponse(request, config, 200, {
       ok: true,
@@ -221,4 +204,20 @@ export async function syncPush(
       logMessage: "POST /sync/push failed"
     })
   });
+}
+
+async function publishSyncEffects({ config, context, partitionKey, workspaceId, activeLotId, version, updatedAt }: {
+  config: ApiConfig; context: InvocationContext; partitionKey: string; workspaceId?: string;
+  activeLotId?: SyncPushPayload["activeLotId"]; version: number; updatedAt: string;
+}): Promise<void> {
+  if (config.shopifyClientId) {
+    try { await reconcileShopifyScope(config, partitionKey); }
+    catch (error) { context.warn("Shopify reconciliation will retry", error); }
+  }
+  if (workspaceId && activeLotId != null) {
+    publishWorkspaceLotRealtimeEventBestEffort(config, {
+      workspaceId, lotId: String(activeLotId), eventType: "lot.config.updated",
+      data: { lotId: String(activeLotId), version, updatedAt }, logger: context
+    });
+  }
 }

@@ -156,3 +156,25 @@ test("createInitialState restores saved workspace scope when workspace selection
     assert.equal(state.activeWorkspaceId, "team-42");
   });
 });
+
+test("createInitialState creates independent mutable state for each instance", async () => {
+  await withMockedLocalStorage(async () => {
+    vi.stubGlobal("navigator", { onLine: true });
+    const first = createInitialState();
+    const second = createInitialState();
+
+    assert.ok(first.newSale.singlesItems);
+    assert.ok(second.newSale.singlesItems);
+    first.newSale.singlesItems[0]!.quantity = 7;
+    first.lots.push({} as (typeof first.lots)[number]);
+    first.salesByLotId.set(1, []);
+    first.wheelSessionLotSelections["lot"] = 1;
+    first.snackbar.text = "changed";
+
+    assert.equal(second.newSale.singlesItems[0]!.quantity, 1);
+    assert.deepEqual(second.lots, []);
+    assert.equal(second.salesByLotId.size, 0);
+    assert.deepEqual(second.wheelSessionLotSelections, {});
+    assert.equal(second.snackbar.text, "");
+  });
+});

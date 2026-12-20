@@ -64,23 +64,18 @@ function buildLogicalRowGroups(
   return logicalGroups;
 }
 
-export async function buildWhatnotConfirmationPlan(
-  config: ApiConfig,
-  input: {
-    scopeKey: string;
-    batchId: string;
-    rows: readonly WhatnotImportRowDocument[];
-    decisionsByRowId: ReadonlyMap<string, ReviewDecisionInput>;
-    lots: readonly LotSnapshot[];
-    existingPlan?: readonly WhatnotConfirmationPlanOperationDocument[];
-    recoveryAttempt?: boolean;
-    legacyAdoption?: boolean;
-  }
-): Promise<WhatnotConfirmationRuntimeOperation[]> {
-  const nextSaleIdByLotId = new Map<string, number>();
-  const existingPlanByKey = new Map((input.existingPlan ?? []).map((operation) => [operation.operationKey, operation]));
-  const operations: WhatnotConfirmationRuntimeOperation[] = [];
+type ConfirmationPlanInput = {
+  scopeKey: string;
+  batchId: string;
+  rows: readonly WhatnotImportRowDocument[];
+  decisionsByRowId: ReadonlyMap<string, ReviewDecisionInput>;
+  lots: readonly LotSnapshot[];
+  existingPlan?: readonly WhatnotConfirmationPlanOperationDocument[];
+  recoveryAttempt?: boolean;
+  legacyAdoption?: boolean;
+};
 
+function createSaleTargetResolver(config: ApiConfig, input: ConfirmationPlanInput, nextSaleIdByLotId: Map<string, number>) {
   const recoverNewSaleId = async (row: WhatnotImportRowDocument, lot: LotSnapshot, mutationId: string): Promise<number> => {
     const recoveredSale = input.recoveryAttempt
       ? await findSaleDocumentForWhatnotRecovery(config, {
@@ -152,6 +147,19 @@ export async function buildWhatnotConfirmationPlan(
 
     return { saleId, updateMode, legacyRecoveredSale, expectedSale };
   };
+
+  return resolveSaleTarget;
+}
+
+export async function buildWhatnotConfirmationPlan(
+  config: ApiConfig,
+  input: ConfirmationPlanInput
+): Promise<WhatnotConfirmationRuntimeOperation[]> {
+  const nextSaleIdByLotId = new Map<string, number>();
+  const existingPlanByKey = new Map((input.existingPlan ?? []).map((operation) => [operation.operationKey, operation]));
+  const operations: WhatnotConfirmationRuntimeOperation[] = [];
+
+  const resolveSaleTarget = createSaleTargetResolver(config, input, nextSaleIdByLotId);
 
   function targetDetails(row: WhatnotImportRowDocument, decision: ReviewDecisionInput, lot: LotSnapshot) {
     const splitGroup = decision.selectedImportAction === "split_group";

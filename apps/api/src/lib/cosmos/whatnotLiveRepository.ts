@@ -80,14 +80,15 @@ export async function replaceLiveLine(config: ApiConfig, line: WhatnotLiveLine, 
   if (next.scopeKey !== line.scopeKey || next.sellerId !== line.sellerId || next.orderId !== line.orderId || next.itemId !== line.itemId) throw new Error("Whatnot live line identity cannot change");
   return replace(config, lineId(line.sellerId, line.orderId, line.itemId), "whatnot_live_line", line, next);
 }
-async function query<T>(config: ApiConfig, clauses: string[], parameters: { name: string; value: string | number }[], limit: number | undefined, scopeKey?: string, orderBy?: string): Promise<T[]> {
+async function query<T>(config: ApiConfig, clauses: string[], parameters: { name: string; value: string | number }[], limit: number | undefined, options: { scopeKey?: string; orderBy?: string } = {}): Promise<T[]> {
+  const { scopeKey, orderBy } = options;
   const { entitlements } = getContainers(config);
   const iterator = entitlements.items.query<T>({ query: `SELECT ${limit === undefined ? "" : "TOP @limit "}* FROM c WHERE ${clauses.join(" AND ")}${orderBy ? ` ORDER BY ${orderBy}` : ""}`, parameters: [...(limit === undefined ? [] : [{ name: "@limit", value: limit }]), ...parameters] }, { ...(scopeKey ? { partitionKey: scopeKey } : {}), maxItemCount: Math.min(limit ?? 100, 100) });
   const { resources } = await withCosmosRetry(() => iterator.fetchAll());
   return resources ?? [];
 }
 export async function listPendingLiveReceipts(config: ApiConfig, limit?: number): Promise<LiveReceipt[]> {
-  return query(config, ["c.docType = @type", "c.state = @state"], [{ name: "@type", value: "whatnot_live_receipt" }, { name: "@state", value: "pending" }], limitOf(limit), undefined, "c.occurredAt ASC");
+  return query(config, ["c.docType = @type", "c.state = @state"], [{ name: "@type", value: "whatnot_live_receipt" }, { name: "@state", value: "pending" }], limitOf(limit), { orderBy: "c.occurredAt ASC" });
 }
 export async function listApplyingLiveLines(config: ApiConfig, limit?: number): Promise<WhatnotLiveLine[]> {
   return query(config, ["c.docType = @type", "c.status = @status"], [{ name: "@type", value: "whatnot_live_line" }, { name: "@status", value: "applying" }], limitOf(limit));
@@ -97,8 +98,12 @@ export async function listLiveLines(config: ApiConfig, scopeKey: string, options
   const clauses = ["c.docType = @type", "c.userId = @scopeKey", "c.scopeKey = @scopeKey"];
   const parameters: { name: string; value: string | number }[] = [{ name: "@type", value: "whatnot_live_line" }, { name: "@scopeKey", value: scopeKey }];
   for (const key of ["sellerId", "orderId"] as const) if (options[key] !== undefined) { clauses.push(`c.${key} = @${key}`); parameters.push({ name: `@${key}`, value: options[key]! }); }
-  if (options.statuses) { clauses.push(`c.status IN (${options.statuses.map((_, i) => `@status${i}`).join(", ")})`); options.statuses.forEach((value, i) => parameters.push({ name: `@status${i}`, value })); }
-  return query(config, clauses, parameters, limitOf(options.limit), scopeKey);
+  if (options.statuses) {
+    const statusParameters = options.statuses.map((value, i) => ({ name: `@status${i}`, value }));
+    clauses.push(`c.status IN (${statusParameters.map(({ name }) => name).join(", ")})`);
+    parameters.push(...statusParameters);
+  }
+  return query(config, clauses, parameters, limitOf(options.limit), { scopeKey });
 }
 export async function getLiveRecipe(config: ApiConfig, scopeKey: string, sellerId: string, identity: string): Promise<LiveRecipePart[] | null> {
   const doc = await read<Recipe>(config, scopeKey, recipeId(sellerId, identity), "whatnot_live_recipe");

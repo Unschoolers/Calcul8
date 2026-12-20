@@ -114,28 +114,23 @@ function percentile(values, fraction) {
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
 }
 
-export async function runSalesValidation({ config, fetchImpl = globalThis.fetch, idPrefix = `${MUTATION_PREFIX}-${randomUUID()}` }) {
-  if (!config || typeof fetchImpl !== "function") throw new Error("A validated config and fetch implementation are required.");
-  const headers = {
-    "content-type": "application/json",
-    cookie: config.cookie,
-    "x-csrf-token": config.csrfToken
+function createSalesValidationClient(config, fetchImpl) {
+  return (fixture, { saleId, method, body } = {}) => {
+    const url = routeUrl(config.apiBase, fixture.lotId);
+    return requestJson(fetchImpl, saleId == null ? url : `${url}/${encodeURIComponent(saleId)}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        cookie: fixture.cookie,
+        "x-csrf-token": fixture.csrfToken
+      },
+      timeoutMs: config.timeoutMs,
+      body
+    });
   };
-  const attempts = Array.from(Array(config.count).keys(), index => ({
-    id: `${idPrefix}-${index + 1}`,
-    mutationId: `${idPrefix}-mutation-${index + 1}`,
-    fixture: config.fixtures?.[index] ?? config
-  }));
-  const startedAt = Date.now();
-  const durations = [];
-  let created = 0;
-  let verified;
-  let cleaned = 0;
-  let failed;
-  let cleanupFailed = 0;
-  let verificationStatus = 0;
-  await createSales();
+}
 
+function groupAttemptsByFixture(attempts) {
   const grouped = new Map();
   for (const attempt of attempts) {
     const fixture = attempt.fixture;
@@ -144,102 +139,112 @@ export async function runSalesValidation({ config, fetchImpl = globalThis.fetch,
     group.attempts.push(attempt);
     grouped.set(key, group);
   }
-  const listedById = await listSalesForVerification();
-  verified = attempts.filter(({ id }) => listedById.get(id)).length;
-  failed = attempts.length - verified;
+  return grouped;
+}
 
-  await cleanupSales();
+function listedSales(result) {
+  return result.ok && Array.isArray(result.data?.sales)
+    ? new Map(result.data.sales.map((sale) => [String(sale?.id ?? ""), sale]))
+    : null;
+}
 
-  async function cleanupSales() {
-    // Re-read before cleanup so a response lost after commit is still recoverable.
-    for (const { fixture, attempts: groupAttempts } of grouped.values()) {
-      let currentById;
-      try {
-        const list = await requestJson(fetchImpl, routeUrl(config.apiBase, fixture.lotId), {
-          headers: { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken },
-          timeoutMs: config.timeoutMs
-        });
-        if (!list.ok || !Array.isArray(list.data?.sales)) {
-          cleanupFailed += groupAttempts.length;
-          continue;
+async function createSales(request, attempts) {
+  const durations = [];
+  let created = 0;
+  await Promise.all(attempts.map(async ({ id, mutationId, fixture }) => {
+    const started = Date.now();
+    try {
+      const result = await request(fixture, {
+        method: "POST",
+        body: {
+          sale: { id, type: "wheel", quantity: 0, packsCount: 0, price: 0, date: new Date().toISOString().slice(0, 10) },
+          mutationId
         }
-        currentById = new Map(list.data.sales.map((sale) => [String(sale?.id ?? ""), sale]));
-      } catch {
+      });
+      durations.push(Date.now() - started);
+      if (result.ok && result.data?.ok === true && String(result.data?.sale?.id) === id) created += 1;
+    } catch {
+      durations.push(Date.now() - started);
+    }
+  }));
+  return { created, durations };
+}
+
+async function verifySales(request, grouped) {
+  const listedById = new Map();
+  let verificationStatus = 0;
+  for (const { fixture, attempts: groupAttempts } of grouped.values()) {
+    try {
+      const result = await request(fixture);
+      verificationStatus = result.status;
+      const sales = listedSales(result);
+      for (const { id } of groupAttempts) listedById.set(id, sales?.has(id) ?? false);
+    } catch {
+      for (const { id } of groupAttempts) listedById.set(id, false);
+    }
+  }
+  return { listedById, verificationStatus };
+}
+
+async function deleteListedSales(request, fixture, groupAttempts, currentById) {
+  let cleaned = 0;
+  let cleanupFailed = 0;
+  for (const { id } of groupAttempts) {
+    const sale = currentById.get(id);
+    if (!sale) continue;
+    try {
+      const result = await request(fixture, {
+        saleId: id,
+        method: "DELETE",
+        body: { mutationId: `${id}-cleanup`, ...(Number.isSafeInteger(sale.version) ? { baseVersion: sale.version } : {}) }
+      });
+      if (result.ok && result.data?.ok === true) cleaned += 1;
+      else cleanupFailed += 1;
+    } catch {
+      cleanupFailed += 1;
+    }
+  }
+  return { cleaned, cleanupFailed };
+}
+
+async function cleanupSales(request, grouped) {
+  let cleaned = 0;
+  let cleanupFailed = 0;
+  // Re-read before cleanup so a response lost after commit is still recoverable.
+  for (const { fixture, attempts: groupAttempts } of grouped.values()) {
+    let currentById;
+    try {
+      currentById = listedSales(await request(fixture));
+      if (!currentById) {
         cleanupFailed += groupAttempts.length;
         continue;
       }
-      await deleteListedSales(fixture, groupAttempts, currentById);
+    } catch {
+      cleanupFailed += groupAttempts.length;
+      continue;
     }
+    const result = await deleteListedSales(request, fixture, groupAttempts, currentById);
+    cleaned += result.cleaned;
+    cleanupFailed += result.cleanupFailed;
   }
+  return { cleaned, cleanupFailed };
+}
 
-  async function deleteListedSales(fixture, groupAttempts, currentById) {
-    const fixtureHeaders = { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken };
-    for (const { id } of groupAttempts) {
-      const sale = currentById.get(id);
-      if (!sale) continue;
-      try {
-        const fixtureUrl = routeUrl(config.apiBase, fixture.lotId);
-        const result = await requestJson(fetchImpl, `${fixtureUrl}/${encodeURIComponent(id)}`, {
-          method: "DELETE",
-          headers: fixtureHeaders,
-          timeoutMs: config.timeoutMs,
-          body: { mutationId: `${id}-cleanup`, ...(Number.isSafeInteger(sale.version) ? { baseVersion: sale.version } : {}) }
-        });
-        if (result.ok && result.data?.ok === true) cleaned += 1;
-        else cleanupFailed += 1;
-      } catch {
-        cleanupFailed += 1;
-      }
-    }
-  }
-
-  async function listSalesForVerification() {
-    const listedById = new Map();
-    for (const { fixture, attempts: groupAttempts } of grouped.values()) {
-      try {
-        const list = await requestJson(fetchImpl, routeUrl(config.apiBase, fixture.lotId), {
-          headers: { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken },
-          timeoutMs: config.timeoutMs
-        });
-        verificationStatus = list.status;
-        const listedIds = list.ok && Array.isArray(list.data?.sales)
-          ? new Set(list.data.sales.map((sale) => String(sale?.id ?? "")))
-          : new Set();
-        for (const { id } of groupAttempts) listedById.set(id, listedIds.has(id));
-      } catch {
-        for (const { id } of groupAttempts) listedById.set(id, false);
-      }
-    }
-    return listedById;
-  }
-
-  async function createSales() {
-    await Promise.all(attempts.map(async ({ id, mutationId, fixture }) => {
-      const started = Date.now();
-      try {
-        const fixtureUrl = routeUrl(config.apiBase, fixture.lotId);
-        const fixtureHeaders = { ...headers, cookie: fixture.cookie, "x-csrf-token": fixture.csrfToken };
-        const result = await requestJson(fetchImpl, fixtureUrl, {
-          method: "POST",
-          headers: fixtureHeaders,
-          timeoutMs: config.timeoutMs,
-          body: {
-            sale: { id, type: "wheel", quantity: 0, packsCount: 0, price: 0, date: new Date().toISOString().slice(0, 10) },
-            mutationId
-          }
-        });
-        durations.push(Date.now() - started);
-        if (!result.ok || result.data?.ok !== true || String(result.data?.sale?.id) !== id) {
-          return { id, ok: false };
-        }
-        created += 1;
-        return { id, ok: true };
-      } catch {
-        durations.push(Date.now() - started);
-        return { id, ok: false };
-      }
-    }));
-  }
+export async function runSalesValidation({ config, fetchImpl = globalThis.fetch, idPrefix = `${MUTATION_PREFIX}-${randomUUID()}` }) {
+  if (!config || typeof fetchImpl !== "function") throw new Error("A validated config and fetch implementation are required.");
+  const request = createSalesValidationClient(config, fetchImpl);
+  const attempts = Array.from(Array(config.count).keys(), index => ({
+    id: `${idPrefix}-${index + 1}`,
+    mutationId: `${idPrefix}-mutation-${index + 1}`,
+    fixture: config.fixtures?.[index] ?? config
+  }));
+  const startedAt = Date.now();
+  const { created, durations } = await createSales(request, attempts);
+  const grouped = groupAttemptsByFixture(attempts);
+  const { listedById, verificationStatus } = await verifySales(request, grouped);
+  const verified = attempts.filter(({ id }) => listedById.get(id)).length;
+  const failed = attempts.length - verified;
+  const { cleaned, cleanupFailed } = await cleanupSales(request, grouped);
 
   return {
     requested: config.count,

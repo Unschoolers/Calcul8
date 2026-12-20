@@ -30,13 +30,17 @@ export function calculateWheelLotCostPerPack(input: WheelPackCostInput): number 
   }) / totalPacks;
 }
 
+type WheelRevenueContext = {
+  lots?: Lot[];
+  fallback?: FeeProfileInput;
+  summary?: Pick<WhatnotFeePeriodSummary, "currentTier" | "periodStart"> | null;
+  fallbackLot?: Lot;
+};
+
 function calculateAverageTierNetRevenue(
   config: WheelConfig,
   tier: WheelTier,
-  lots: Lot[],
-  fallback?: FeeProfileInput,
-  summary?: Pick<WhatnotFeePeriodSummary, "currentTier" | "periodStart"> | null,
-  fallbackLot?: Lot
+  { lots = [], fallback, summary, fallbackLot }: WheelRevenueContext
 ): number {
   const lotIds = isWheelTierMultiLot(tier) ? getWheelTierSourceLotIds(tier) : [];
   if (!lotIds.length) {
@@ -118,13 +122,10 @@ export function calculateWheelNetFromGross(
 export function calculateWheelTierNetRevenuePerSpin(
   config: WheelConfig,
   tier: WheelTier,
-  lots: Lot[] = [],
-  fallback?: FeeProfileInput,
-  summary?: Pick<WhatnotFeePeriodSummary, "currentTier" | "periodStart"> | null,
-  fallbackLot?: Lot
+  { lots = [], fallback, summary, fallbackLot }: WheelRevenueContext = {}
 ): number {
   if (isWheelTierMultiLot(tier)) {
-    return calculateAverageTierNetRevenue(config, tier, lots, fallback, summary, fallbackLot);
+    return calculateAverageTierNetRevenue(config, tier, { lots, fallback, summary, fallbackLot });
   }
   const lot = tier.boundLotId == null ? undefined : lots.find((entry) => entry.id === tier.boundLotId);
   const unboundFallbackLot = tier.boundLotId == null ? fallbackLot : undefined;
@@ -165,7 +166,7 @@ export function computeExpectedMargin(
     const chance = getTierChancePercent(tier);
     if (chance <= 0) continue;
     totalCost += chance * Number(tier.costPerTier || 0);
-    totalNetRevenue += chance * calculateAverageTierNetRevenue(config, tier, lots, feeProfileInput, summary, fallbackLot);
+    totalNetRevenue += chance * calculateAverageTierNetRevenue(config, tier, { lots, fallback: feeProfileInput, summary, fallbackLot });
     totalChance += chance;
   }
   if (!totalChance || !config.spinPrice) return { margin: null };
@@ -180,10 +181,7 @@ export function calculateWheelSessionNetRevenue(
   config: WheelConfig | null,
   slots: WheelSlot[],
   spinCounts: number[],
-  feeProfileInput?: FeeProfileInput,
-  lots: Lot[] = [],
-  summary?: Pick<WhatnotFeePeriodSummary, "currentTier" | "periodStart"> | null,
-  fallbackLot?: Lot
+  { lots = [], fallback: feeProfileInput, summary, fallbackLot }: WheelRevenueContext = {}
 ): number {
   if (!config) return 0;
 
@@ -198,7 +196,7 @@ export function calculateWheelSessionNetRevenue(
 
     const tier = tiersById.get(slot.tier);
     if (tier && isWheelTierMultiLot(tier)) {
-      return sum + (calculateAverageTierNetRevenue(config, tier, lots, feeProfileInput, summary, fallbackLot) * count);
+      return sum + (calculateAverageTierNetRevenue(config, tier, { lots, fallback: feeProfileInput, summary, fallbackLot }) * count);
     }
     const lot = tier?.boundLotId == null ? undefined : lots.find((entry) => entry.id === tier.boundLotId);
     const unboundFallbackLot = tier?.boundLotId == null ? fallbackLot : undefined;

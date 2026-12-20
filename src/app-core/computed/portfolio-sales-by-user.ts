@@ -84,16 +84,14 @@ function buildWeekBucketsWithLocale(
   todayDate: string,
   preferredLanguage: string,
   periodValue: unknown,
-  lots: Lot[],
-  salesByLotId: Map<number, Sale[]>,
-  selectedLotIds: Set<number>
+  sales: { lots: Lot[]; salesByLotId: Map<number, Sale[]>; selectedLotIds: Set<number> }
 ): PortfolioSalesByUserWeekBucket[] {
   const period = normalizePortfolioSalesByUserPeriod(periodValue);
   const today = parseDateOnly(todayDate) ?? new Date();
   const currentWeekStart = startOfWeek(today);
   let startWeek = new Date(currentWeekStart);
   if (period === "all") {
-    const earliest = findEarliestSaleDate(lots, salesByLotId, selectedLotIds, currentWeekStart);
+    const earliest = findEarliestSaleDate(sales.lots, sales.salesByLotId, sales.selectedLotIds, currentWeekStart);
     if (!earliest) return [];
     startWeek = startOfWeek(earliest);
   } else {
@@ -223,7 +221,7 @@ type PortfolioSalesByUserChartParams = {
 
 export function buildPortfolioSalesByUserChartData(params: PortfolioSalesByUserChartParams): PortfolioSalesByUserChartData {
   const selectedLotIdSet = new Set(params.selectedLotIds);
-  const weeks = buildWeekBucketsWithLocale(params.todayDate, params.preferredLanguage || "", params.period, params.lots, params.salesByLotId, selectedLotIdSet);
+  const weeks = buildWeekBucketsWithLocale(params.todayDate, params.preferredLanguage || "", params.period, { lots: params.lots, salesByLotId: params.salesByLotId, selectedLotIds: selectedLotIdSet });
   const weekIndexByKey = new Map(weeks.map((week, index) => [week.key, index] as const));
   const palette = chartPalette(params.lightMode).categories;
   const seriesMap = new Map<string, { label: string; values: number[] }>();
@@ -332,7 +330,7 @@ export function buildPortfolioSalesByUserDrilldownRows(params: {
   preferredLanguage?: string;
 }): PortfolioSalesByUserDrilldownRow[] {
   const selectedLotIdSet = new Set(params.selectedLotIds);
-  const weeks = buildWeekBucketsWithLocale(params.todayDate, params.preferredLanguage || "", params.period, params.lots, params.salesByLotId, selectedLotIdSet);
+  const weeks = buildWeekBucketsWithLocale(params.todayDate, params.preferredLanguage || "", params.period, { lots: params.lots, salesByLotId: params.salesByLotId, selectedLotIds: selectedLotIdSet });
   const weekByKey = new Map(weeks.map((week) => [week.key, week] as const));
   const rows: PortfolioSalesByUserDrilldownRow[] = [];
 

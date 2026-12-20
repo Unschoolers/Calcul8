@@ -508,7 +508,7 @@ test("calculateDefaultSellingPrices uses provided totalSpots for RTYH price", ()
 
 test("calculateProfitForListing returns net minus lot cost", () => {
   const totalLotCost = 1000;
-  const profit = calculateProfitForListing(100, 15, totalLotCost, 15, 0);
+  const profit = calculateProfitForListing({ units: 100, pricePerUnit: 15, totalCaseCost: totalLotCost, sellingTaxPercent: 15, buyerShippingPerOrder: 0 });
   const expected = calculateNetFromGross(1500, 15, 0, 100) - totalLotCost;
   assert.equal(profit, expected);
 });

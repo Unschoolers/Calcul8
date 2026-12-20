@@ -25,61 +25,7 @@ export function truncateProofValue(value: string, leading = 14, trailing = 10): 
   return `${value.slice(0, leading)}...${value.slice(-trailing)}`;
 }
 
-export function buildWheelFairnessHtmlPage(params: {
-  summaryTitle: string;
-  summary: string;
-  wheelName: string | null;
-  slotLabel: string | null;
-  spinNumber: number | null;
-  resultSlotNumber: number;
-  slotCount: number;
-  serverSeedHash: string;
-  layoutHash: string | null;
-  layoutSlots: WheelFairnessProofLayoutSlot[] | null;
-  layoutError: string | null;
-  clientSeed: string;
-  serverSeed: string;
-  proofHash: string;
-  algorithm: string;
-  jsonUrl: string;
-}): string {
-  const title = escapeHtml(params.summaryTitle);
-  const summary = escapeHtml(params.summary);
-  const wheelName = params.wheelName ? escapeHtml(params.wheelName) : "Unknown wheel";
-  const slotLabel = params.slotLabel || `Slot ${params.resultSlotNumber}`;
-  const spinLabel = params.spinNumber != null ? `Spin #${params.spinNumber}` : "Verified spin";
-  const resultText = `${slotLabel} • Slot ${params.resultSlotNumber} of ${params.slotCount}`;
-  const jsonUrl = escapeHtml(params.jsonUrl);
-  const serverSeedHash = escapeHtml(params.serverSeedHash);
-  const layoutHash = params.layoutHash ? escapeHtml(params.layoutHash) : "";
-  const clientSeed = escapeHtml(params.clientSeed);
-  const serverSeed = escapeHtml(params.serverSeed);
-  const proofHash = escapeHtml(params.proofHash);
-  const algorithm = escapeHtml(params.algorithm);
-  const serverSeedHashPreview = escapeHtml(truncateProofValue(params.serverSeedHash));
-  const layoutHashPreview = params.layoutHash ? escapeHtml(truncateProofValue(params.layoutHash)) : "";
-  const clientSeedPreview = escapeHtml(truncateProofValue(params.clientSeed));
-  const serverSeedPreview = escapeHtml(truncateProofValue(params.serverSeed));
-  const layoutError = params.layoutError ? escapeHtml(params.layoutError) : "";
-  const layoutMarkup = (params.layoutSlots || []).map((slot, index) => {
-    const badge = slot.isChase ? '<span class="layout-slot__badge">Chase</span>' : "";
-    return `<li class="layout-slot">
-      <span class="layout-slot__index">${index + 1}</span>
-      <span class="layout-slot__swatch" style="background:${escapeHtml(slot.color)}"></span>
-      <div class="layout-slot__content">
-        <div class="layout-slot__name">${escapeHtml(slot.name)} ${badge}</div>
-        <div class="layout-slot__meta">Tier: ${escapeHtml(slot.tier)} • ${escapeHtml(slot.color)}</div>
-      </div>
-    </li>`;
-  }).join("");
-
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${title}</title>
-    <style>
+const WHEEL_FAIRNESS_STYLES = `    <style>
       :root {
         color-scheme: dark;
         --bg: #171510;
@@ -421,7 +367,53 @@ export function buildWheelFairnessHtmlPage(params: {
           grid-row: span 2;
         }
       }
-    </style>
+    </style>`;
+
+export function buildWheelFairnessHtmlPage(params: {
+  summaryTitle: string;
+  summary: string;
+  wheelName: string | null;
+  slotLabel: string | null;
+  spinNumber: number | null;
+  resultSlotNumber: number;
+  slotCount: number;
+  serverSeedHash: string;
+  layoutHash: string | null;
+  layoutSlots: WheelFairnessProofLayoutSlot[] | null;
+  layoutError: string | null;
+  clientSeed: string;
+  serverSeed: string;
+  proofHash: string;
+  algorithm: string;
+  jsonUrl: string;
+}): string {
+  const title = escapeHtml(params.summaryTitle);
+  const summary = escapeHtml(params.summary);
+  const wheelName = params.wheelName ? escapeHtml(params.wheelName) : "Unknown wheel";
+  const slotLabel = params.slotLabel || `Slot ${params.resultSlotNumber}`;
+  const spinLabel = params.spinNumber != null ? `Spin #${params.spinNumber}` : "Verified spin";
+  const resultText = `${slotLabel} • Slot ${params.resultSlotNumber} of ${params.slotCount}`;
+  const jsonUrl = escapeHtml(params.jsonUrl);
+  const serverSeedHash = escapeHtml(params.serverSeedHash);
+  const layoutHash = params.layoutHash ? escapeHtml(params.layoutHash) : "";
+  const clientSeed = escapeHtml(params.clientSeed);
+  const serverSeed = escapeHtml(params.serverSeed);
+  const proofHash = escapeHtml(params.proofHash);
+  const algorithm = escapeHtml(params.algorithm);
+  const serverSeedHashPreview = escapeHtml(truncateProofValue(params.serverSeedHash));
+  const layoutHashPreview = params.layoutHash ? escapeHtml(truncateProofValue(params.layoutHash)) : "";
+  const clientSeedPreview = escapeHtml(truncateProofValue(params.clientSeed));
+  const serverSeedPreview = escapeHtml(truncateProofValue(params.serverSeed));
+  const layoutError = params.layoutError ? escapeHtml(params.layoutError) : "";
+  const layoutMarkup = renderLayoutSlots(params.layoutSlots);
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${title}</title>
+${WHEEL_FAIRNESS_STYLES}
   </head>
   <body>
     <main>
@@ -471,7 +463,25 @@ export function buildWheelFairnessHtmlPage(params: {
 
 
 
-          <div class="steps">
+${renderVerificationSteps({ serverSeedHashPreview, layoutHashPreview, resultText, clientSeedPreview, serverSeedPreview })}
+        </div>
+
+        <p class="helper">For advanced verification, the full technical proof is below.</p>
+
+${renderLayoutSection(params.layoutSlots, layoutMarkup)}
+
+${renderProofDetails({ serverSeedHash, layoutHash, clientSeed, serverSeed, proofHash, algorithm, jsonUrl })}
+      </section>
+    </main>
+  </body>
+</html>`;
+}
+
+
+function renderVerificationSteps({ serverSeedHashPreview, layoutHashPreview, resultText, clientSeedPreview, serverSeedPreview }: {
+  serverSeedHashPreview: string; layoutHashPreview: string; resultText: string; clientSeedPreview: string; serverSeedPreview: string;
+}): string {
+  return `          <div class="steps">
           <article class="step">
             <div class="step__top">
               <div class="step__kicker">Step 1</div>
@@ -519,18 +529,13 @@ export function buildWheelFairnessHtmlPage(params: {
               <div class="step__proof-value">${serverSeedPreview}</div>
             </div>
           </article>
-          </div>
-        </div>
+          </div>`;
+}
 
-        <p class="helper">For advanced verification, the full technical proof is below.</p>
-
-        ${params.layoutSlots && params.layoutSlots.length > 0 ? `<section class="card">
-        <h2>Exact wheel order used for this spin</h2>
-        <p class="trust-note">This is the full ordered slot list that was hashed into the proof for this spin. If someone changes the order, labels, colors, or chase markers, the layout hash will no longer match.</p>
-        <ol class="layout-list">${layoutMarkup}</ol>
-      </section>` : ""}
-
-        <details>
+function renderProofDetails({ serverSeedHash, layoutHash, clientSeed, serverSeed, proofHash, algorithm, jsonUrl }: {
+  serverSeedHash: string; layoutHash: string; clientSeed: string; serverSeed: string; proofHash: string; algorithm: string; jsonUrl: string;
+}): string {
+  return `        <details>
           <summary>Advanced proof details</summary>
           <div class="details-body">
             <div class="proof-list">
@@ -561,9 +566,27 @@ export function buildWheelFairnessHtmlPage(params: {
             </div>
             <a class="footer-link" href="${jsonUrl}" rel="noopener noreferrer">View raw JSON proof</a>
           </div>
-        </details>
-      </section>
-    </main>
-  </body>
-</html>`;
+        </details>`;
+}
+
+function renderLayoutSlots(layoutSlots: WheelFairnessProofLayoutSlot[] | null): string {
+  return (layoutSlots || []).map((slot, index) => {
+    const badge = slot.isChase ? '<span class="layout-slot__badge">Chase</span>' : "";
+    return `<li class="layout-slot">
+      <span class="layout-slot__index">${index + 1}</span>
+      <span class="layout-slot__swatch" style="background:${escapeHtml(slot.color)}"></span>
+      <div class="layout-slot__content">
+        <div class="layout-slot__name">${escapeHtml(slot.name)} ${badge}</div>
+        <div class="layout-slot__meta">Tier: ${escapeHtml(slot.tier)} • ${escapeHtml(slot.color)}</div>
+      </div>
+    </li>`;
+  }).join("");
+}
+
+function renderLayoutSection(layoutSlots: WheelFairnessProofLayoutSlot[] | null, layoutMarkup: string): string {
+  return `        ${layoutSlots && layoutSlots.length > 0 ? `<section class="card">
+        <h2>Exact wheel order used for this spin</h2>
+        <p class="trust-note">This is the full ordered slot list that was hashed into the proof for this spin. If someone changes the order, labels, colors, or chase markers, the layout hash will no longer match.</p>
+        <ol class="layout-list">${layoutMarkup}</ol>
+      </section>` : ""}`;
 }

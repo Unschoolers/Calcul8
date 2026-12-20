@@ -81,10 +81,23 @@ export function createShopifyAdminClient(shop: string, getToken: () => Promise<s
     if (!body.data) throw new Error("Shopify returned no data");
     return body.data as T;
   };
-  const checkErrors = (payload: { userErrors?: { message: string }[] } | null | undefined): void => {
-    if (!payload) throw new Error("Shopify returned no mutation result");
-    if (payload.userErrors?.length) throw Object.assign(new Error(payload.userErrors.map((error) => error.message).join("; ")), { definitive: true });
+  return {
+    ...createProductDetailsClient(graphql),
+    ...createLinkedDraftClient(graphql, fetcher),
+    ...createCatalogClient(graphql),
+    ...createListingProductClient(graphql),
+    ...createListingInventoryClient(graphql)
   };
+}
+
+type Graphql = <T>(query: string, variables: Record<string, unknown>, beforeMutation?: () => Promise<void>) => Promise<T>;
+
+function checkErrors(payload: { userErrors?: { message: string }[] } | null | undefined): void {
+  if (!payload) throw new Error("Shopify returned no mutation result");
+  if (payload.userErrors?.length) throw Object.assign(new Error(payload.userErrors.map((error) => error.message).join("; ")), { definitive: true });
+}
+
+function createProductDetailsClient(graphql: Graphql): ShopifyProductDetailsClient {
   return {
     async updateProductTitle(productId, title, beforeMutation) {
       const data = await graphql<{ productUpdate?: { product?: { id: string }; userErrors?: { message: string }[] } }>(
@@ -100,7 +113,12 @@ export function createShopifyAdminClient(shop: string, getToken: () => Promise<s
       checkErrors(data.productVariantsBulkUpdate);
       if (data.productVariantsBulkUpdate?.product?.id !== productId || data.productVariantsBulkUpdate.productVariants?.length !== 1 ||
         data.productVariantsBulkUpdate.productVariants[0]?.id !== variantId) throw new Error("Shopify variant identity mismatch");
-    },
+    }
+  };
+}
+
+function createLinkedDraftClient(graphql: Graphql, fetcher: Fetcher): ShopifyLinkedDraftClient {
+  return {
     async listActiveLocations() {
       const locations: { id: string; name: string; isActive: boolean }[] = [];
       let after: string | null = null;
@@ -152,7 +170,12 @@ export function createShopifyAdminClient(shop: string, getToken: () => Promise<s
         }, input.beforeMutation);
       checkErrors(data.productSet);
       return validateCreatedDraft(data.productSet?.product, variantTitle);
-    },
+    }
+  };
+}
+
+function createCatalogClient(graphql: Graphql): ShopifyCatalogClient {
+  return {
     async searchVariants(query, after) {
       // Treat text as literal search terms, never as caller-supplied Shopify filter syntax.
       const search = buildVariantSearchQuery(query);
@@ -193,7 +216,12 @@ export function createShopifyAdminClient(shop: string, getToken: () => Promise<s
       }
       if (!level.location.name.trim()) throw new Error("Shopify returned an invalid inventory location");
       return { locationId: level.location.id, locationName: level.location.name, available: available!, onHand: onHand!, committed: committed! };
-    },
+    }
+  };
+}
+
+function createListingProductClient(graphql: Graphql): Pick<ShopifyListingClient, "upsertBoxProduct" | "activateProduct" | "pauseProduct"> {
+  return {
     async upsertBoxProduct(input) {
       let locationId = input.locationId;
       if (!locationId) {
@@ -246,7 +274,12 @@ async pauseProduct(productId, beforeMutation) {
         `mutation PauseBox($product: ProductUpdateInput!) { productUpdate(product: $product) { userErrors { message } } }`,
     { product: { id: productId, status: "DRAFT" } }, beforeMutation);
       checkErrors(data.productUpdate);
-    },
+    }
+  };
+}
+
+function createListingInventoryClient(graphql: Graphql): Pick<ShopifyListingClient, "ensureOrderWebhooks" | "setAvailable"> {
+  return {
     async ensureOrderWebhooks(callbackUrl, beforeMutation) {
       const existing = await graphql<{ webhookSubscriptions?: { nodes?: { topic: string; uri: string }[] } }>(
         `query OrderWebhooks($uri: String!) { webhookSubscriptions(first: 50, uri: $uri) { nodes { topic uri } } }`,

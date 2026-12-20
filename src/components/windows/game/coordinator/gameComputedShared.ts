@@ -190,10 +190,8 @@ export function getWheelSessionProfit(vm: Record<string, unknown>): number {
     config,
     slots,
     spinCounts,
-    source,
-    lots,
-    source.whatnotFeeSummary as WhatnotFeePeriodSummary | null | undefined,
-    lots.find((lot) => lot.id === source.currentLotId)
+    { fallback: source, lots, summary: source.whatnotFeeSummary as WhatnotFeePeriodSummary | null | undefined,
+      fallbackLot: lots.find((lot) => lot.id === source.currentLotId) }
   );
   return netRevenue - getWheelSessionCost(vm);
 }

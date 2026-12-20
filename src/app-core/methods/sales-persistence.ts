@@ -301,6 +301,55 @@ async function handleDeleteSaleError(error: CaughtError, context: SalesPersisten
   };
 }
 
+function deleteLocalSale(
+  context: SalesPersistenceContext,
+  sale: SalesPersistenceContext["sales"][number],
+  currentLotId: SalesPersistenceContext["currentLotId"],
+  deps: DeleteAuthoritativeSaleDeps,
+  resolve: (outcome: PersistenceOutcome) => void
+): void {
+  const saleId = sale.id;
+  const isCurrentScope = captureWorkspaceScopeGuard(context);
+  const originalIndex = sale ? context.sales.indexOf(sale) : -1;
+  void (async () => {
+    try {
+      context.sales = removeById(context.sales, saleId);
+      const localOutcome = await context.saveSalesToStorage();
+      if (!isCurrentScope() || context.currentLotId !== currentLotId) {
+        resolve({ kind: "skipped", reason: "stale-scope" });
+        return;
+      }
+      if (localOutcome.kind !== "confirmed") {
+        if (sale && !context.sales.some((entry) => entry.id === saleId)) {
+          const nextSales = [...context.sales];
+          nextSales.splice(Math.min(Math.max(originalIndex, 0), nextSales.length), 0, sale);
+          context.sales = nextSales;
+        }
+        resolve(localOutcome);
+        return;
+      }
+      deps.refreshCharts(context);
+      resolve({
+        kind: "confirmed",
+        persistence: "local",
+        cache: "saved",
+        cloud: typeof navigator !== "undefined" && navigator.onLine === false ? "skipped-offline" : "unavailable"
+      });
+    } catch (error) {
+      if (!isCurrentScope() || context.currentLotId !== currentLotId) {
+        resolve({ kind: "skipped", reason: "stale-scope" });
+        return;
+      }
+      if (sale && !context.sales.some((entry) => entry.id === saleId)) {
+        const nextSales = [...context.sales];
+        nextSales.splice(Math.min(Math.max(originalIndex, 0), nextSales.length), 0, sale);
+        context.sales = nextSales;
+      }
+      resolve({ kind: "failure", error, stage: "local" });
+    }
+  })();
+}
+
 export function deleteSaleWithPersistence(
   context: SalesPersistenceContext,
   saleId: number,
@@ -326,45 +375,7 @@ export function deleteSaleWithPersistence(
         return;
       }
       if (!currentLotId || !deps.canUseAuthoritativeApi()) {
-        const isCurrentScope = captureWorkspaceScopeGuard(context);
-        const originalIndex = sale ? context.sales.indexOf(sale) : -1;
-        void (async () => {
-          try {
-            context.sales = removeById(context.sales, saleId);
-            const localOutcome = await context.saveSalesToStorage();
-            if (!isCurrentScope() || context.currentLotId !== currentLotId) {
-              resolve({ kind: "skipped", reason: "stale-scope" });
-              return;
-            }
-            if (localOutcome.kind !== "confirmed") {
-              if (sale && !context.sales.some((entry) => entry.id === saleId)) {
-                const nextSales = [...context.sales];
-                nextSales.splice(Math.min(Math.max(originalIndex, 0), nextSales.length), 0, sale);
-                context.sales = nextSales;
-              }
-              resolve(localOutcome);
-              return;
-            }
-            deps.refreshCharts(context);
-            resolve({
-              kind: "confirmed",
-              persistence: "local",
-              cache: "saved",
-              cloud: typeof navigator !== "undefined" && navigator.onLine === false ? "skipped-offline" : "unavailable"
-            });
-          } catch (error) {
-            if (!isCurrentScope() || context.currentLotId !== currentLotId) {
-              resolve({ kind: "skipped", reason: "stale-scope" });
-              return;
-            }
-            if (sale && !context.sales.some((entry) => entry.id === saleId)) {
-              const nextSales = [...context.sales];
-              nextSales.splice(Math.min(Math.max(originalIndex, 0), nextSales.length), 0, sale);
-              context.sales = nextSales;
-            }
-            resolve({ kind: "failure", error, stage: "local" });
-          }
-        })();
+        deleteLocalSale(context, sale, currentLotId, deps, resolve);
         return;
       }
       const lotId = currentLotId;

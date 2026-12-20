@@ -609,6 +609,177 @@ function canStartWheelSpin(vm: WheelSpinCommandContext, slots: WheelSlot[], shou
   return true;
 }
 
+type WheelSpinAnimation = {
+  operationId: number;
+  isCurrentOutcome: () => boolean;
+  plan: NonNullable<ReturnType<typeof createWheelSpinPlan>>;
+  startTime: number;
+  slots: WheelSlot[];
+  targetIndex: number;
+  shouldRecordLiveSession: boolean;
+  fairnessResult: Awaited<ReturnType<typeof resolveWheelFairnessSpin>>;
+  spinController: ReturnType<typeof getWheelController>;
+};
+
+function finishWheelSpin(vm: WheelSpinCommandContext, animation: WheelSpinAnimation, verificationUrl: string): void {
+  const { fairnessResult, slots, targetIndex, shouldRecordLiveSession } = animation;
+  const readableFairnessResult = { ...fairnessResult, verificationUrl };
+  vm._gameSpectatorSpinAnimation = null;
+  finalizeWheelSpinProof(vm, readableFairnessResult);
+  vm.appendWheelFairnessHistory(buildWheelSpinFairnessEntry(vm, {
+    fairnessResult: readableFairnessResult, slots, targetIndex, shouldRecordLiveSession
+  }), { preview: !shouldRecordLiveSession });
+  vm.saveWheelSession();
+  vm.landOnSlot(targetIndex, { recordSession: shouldRecordLiveSession });
+}
+
+function drawWheelSpinFrame(vm: WheelSpinCommandContext, frame: {
+  now: number; startTime: number; duration: number; startAngle: number; endAngle: number;
+  sliceAngle: number; previousBoundaryCount: number; lastFrameTime: number; frameInterval: number;
+  centerIcon: ReturnType<typeof getWheelCenterIcon>; pointer: HTMLElement | null;
+}): { t: number; boundaryCount: number; lastFrameTime: number } {
+  const { now, startTime, duration, startAngle, endAngle, sliceAngle, previousBoundaryCount,
+    frameInterval, centerIcon, pointer } = frame;
+  const t = Math.min((now - startTime) / duration, 1);
+  const currentOffset = startAngle + (endAngle - startAngle) * easeOutQuart(t);
+  let lastFrameTime = frame.lastFrameTime;
+  if (isWheelFrameDue(t, frameInterval, now - lastFrameTime)) {
+    lastFrameTime = now;
+    setWheelAnimatedAngle(vm, currentOffset, centerIcon);
+    vm.drawWheel(currentOffset);
+  }
+  const boundaryCount = wobbleWheelPointer(vm, pointer, {
+    currentOffset, startAngle, sliceAngle, prevBoundaryCount: previousBoundaryCount, t
+  });
+  return { t, boundaryCount, lastFrameTime };
+}
+
+function settleWheelSpinVisuals(vm: WheelSpinCommandContext, endAngle: number, pointer: HTMLElement | null): void {
+  vm.wheelCurrentAngle = endAngle;
+  clearWheelAnimatedAngle(vm);
+  vm.drawWheel(endAngle);
+  pointer?.classList.remove("wheel-pointer--tick");
+}
+
+function getWheelSpinVerificationContext(vm: WheelSpinCommandContext, animation: WheelSpinAnimation) {
+  const { spinController, shouldRecordLiveSession, slots, targetIndex, fairnessResult } = animation;
+  const config = vm.wheelDisplayConfig || vm.activeWheelConfig;
+  const spinNumber = getWheelSpinNumber(vm, spinController, shouldRecordLiveSession);
+  const verificationUrl = buildWheelReadableVerificationUrl(fairnessResult.verificationUrl, {
+    slotLabel: slots[targetIndex]?.name, wheelName: config?.name, spinNumber, slots
+  });
+  return { config, spinNumber, verificationUrl };
+}
+
+function getWheelPointer(vm: WheelSpinCommandContext): HTMLElement | null {
+  return (vm.$refs?.wheelOuter as HTMLElement | null)?.querySelector(".wheel-pointer") as HTMLElement | null;
+}
+
+function startWheelSpinAnimation(
+  vm: WheelSpinCommandContext,
+  animation: WheelSpinAnimation
+): void {
+  const { operationId, isCurrentOutcome, plan, startTime, slots, targetIndex,
+    fairnessResult } = animation;
+  const { sliceAngle, endAngle, durationMs: duration, startAngle } = plan;
+  let prevBoundaryCount = 0;
+  const pointerEl = getWheelPointer(vm);
+  const centerIcon = getWheelCenterIcon(vm);
+  const spinFrameIntervalMs = getSpinFrameIntervalMs(vm);
+  let lastSpinFrameTime = startTime - spinFrameIntervalMs;
+  let spinFrameId: number | undefined;
+  let spinCompleted = false;
+  let visibilityChangeHandler: (() => void) | undefined;
+  const cleanupSpinLoop = () => {
+    spinCompleted = true;
+    if (spinFrameId != null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(spinFrameId);
+      spinFrameId = undefined;
+    }
+    if (visibilityChangeHandler && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", visibilityChangeHandler);
+      visibilityChangeHandler = undefined;
+    }
+  };
+
+  const tick = async (now: number) => {
+    if (spinCompleted) return;
+    if (!ownsWheelSpin(vm, operationId)) {
+      cleanupSpinLoop();
+      return;
+    }
+    if (!isCurrentOutcome()) {
+      cleanupSpinLoop();
+      keepPendingChaseVisible(vm);
+      releaseWheelSpin(vm, operationId);
+      return;
+    }
+    try {
+      const frame = drawWheelSpinFrame(vm, {
+        now, startTime, duration, startAngle, endAngle, sliceAngle,
+        previousBoundaryCount: prevBoundaryCount, lastFrameTime: lastSpinFrameTime,
+        frameInterval: spinFrameIntervalMs, centerIcon, pointer: pointerEl
+      });
+      prevBoundaryCount = frame.boundaryCount;
+      lastSpinFrameTime = frame.lastFrameTime;
+      const { t } = frame;
+
+      if (t < 1) {
+        spinFrameId = requestAnimationFrame(tick);
+        return;
+      }
+
+      cleanupSpinLoop();
+      settleWheelSpinVisuals(vm, endAngle, pointerEl);
+      const verification = getWheelSpinVerificationContext(vm, animation);
+      const { config, spinNumber } = verification;
+      let { verificationUrl } = verification;
+      if (fairnessResult.seed && fairnessResult.clientSeed) {
+        try {
+          const proofLink = await createWheelFairnessProofLink({
+            serverSeed: fairnessResult.seed,
+            clientSeed: fairnessResult.clientSeed,
+            slotCount: slots.length,
+            layoutHash: fairnessResult.layoutHash,
+            layout: serializeWheelLayoutForFairness(slots),
+            slotLabel: slots[targetIndex]?.name,
+            wheelName: config?.name,
+            spinNumber
+          });
+          verificationUrl = proofLink.verificationUrl;
+        } catch (error) {
+          reportRecoverableError("wheel.fairness.proof-url", error);
+        }
+      }
+      if (!isOwnedWheelSpinCurrent(vm, operationId, isCurrentOutcome)) {
+        keepPendingChaseVisible(vm);
+        return;
+      }
+      finishWheelSpin(vm, animation, verificationUrl);
+    } catch (error) {
+      console.warn("[whatfees] Wheel spin completion failed", error);
+      // A failed visual or completion effect must not leave the owning spin locked.
+      cleanupSpinLoop();
+    } finally {
+      if (spinCompleted) releaseWheelSpin(vm, operationId);
+    }
+  };
+
+  if (typeof document !== "undefined") {
+    visibilityChangeHandler = () => {
+      if (document.visibilityState !== "visible" || spinCompleted) return;
+      if (spinFrameId != null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(spinFrameId);
+        spinFrameId = undefined;
+      }
+      void tick(performance.now());
+    };
+    document.addEventListener("visibilitychange", visibilityChangeHandler);
+  }
+
+  spinFrameId = requestAnimationFrame(tick);
+}
+
 export const wheelSpinMethods = {
   drawWheel(this: WheelSpinCommandContext, offset = 0): void {
     const canvasEl = this.$refs?.wheelCanvas as HTMLCanvasElement | null;
@@ -650,7 +821,7 @@ export const wheelSpinMethods = {
 
     const highlightTime = Number(this._wheelHighlightTime ?? 0);
 
-    renderWheelSurface(ctx, slots, size, offset, highlightedSlotIndex, highlightTime);
+    renderWheelSurface(ctx, slots, size, { offset, highlightedSlotIndex, highlightTime });
   },
 
   async spinWheel(this: WheelSpinCommandContext): Promise<void> {
@@ -753,7 +924,6 @@ export const wheelSpinMethods = {
         spinIdSeed: String(startedAt)
       });
       if (!plan) return;
-      const { sliceAngle, endAngle, durationMs: duration, startAngle } = plan;
       const startTime = performance.now();
       vm._gameSpectatorSpinAnimation = plan.spectatorAnimation;
       if (shouldRecordLiveSession) {
@@ -768,132 +938,10 @@ export const wheelSpinMethods = {
       }
       vm.saveWheelSession();
 
-      // Pointer wobble: detect when slice dividers cross the pointer position
-      let prevBoundaryCount = 0;
-      const pointerEl = (vm.$refs?.wheelOuter as HTMLElement | null)
-        ?.querySelector(".wheel-pointer") as HTMLElement | null;
-      const centerIcon = getWheelCenterIcon(vm);
-      const spinFrameIntervalMs = getSpinFrameIntervalMs(vm);
-      let lastSpinFrameTime = startTime - spinFrameIntervalMs;
-      let spinFrameId: number | undefined;
-      let spinCompleted = false;
-      let visibilityChangeHandler: (() => void) | undefined;
-      const cleanupSpinLoop = () => {
-        spinCompleted = true;
-        if (spinFrameId != null && typeof cancelAnimationFrame === "function") {
-          cancelAnimationFrame(spinFrameId);
-          spinFrameId = undefined;
-        }
-        if (visibilityChangeHandler && typeof document !== "undefined") {
-          document.removeEventListener("visibilitychange", visibilityChangeHandler);
-          visibilityChangeHandler = undefined;
-        }
-      };
-      const scheduleSpinFrame = () => {
-        spinFrameId = requestAnimationFrame(tick);
-      };
-
-      const tick = async (now: number) => {
-        if (spinCompleted) return;
-        if (!ownsWheelSpin(vm, operationId)) {
-          cleanupSpinLoop();
-          return;
-        }
-        if (!isCurrentOutcome()) {
-          cleanupSpinLoop();
-          keepPendingChaseVisible(vm);
-          releaseWheelSpin(vm, operationId);
-          return;
-        }
-        try {
-          const t = Math.min((now - startTime) / duration, 1);
-          const currentOffset = startAngle + (endAngle - startAngle) * easeOutQuart(t);
-          const shouldDrawFrame = isWheelFrameDue(t, spinFrameIntervalMs, now - lastSpinFrameTime);
-          if (shouldDrawFrame) {
-            lastSpinFrameTime = now;
-            setWheelAnimatedAngle(vm, currentOffset, centerIcon);
-            vm.drawWheel(currentOffset);
-          }
-
-          prevBoundaryCount = wobbleWheelPointer(vm, pointerEl, {
-            currentOffset, startAngle, sliceAngle, prevBoundaryCount, t
-          });
-
-          if (t < 1) {
-            scheduleSpinFrame();
-            return;
-          }
-
-          cleanupSpinLoop();
-          vm.wheelCurrentAngle = endAngle;
-          clearWheelAnimatedAngle(vm);
-          vm.drawWheel(endAngle);
-          pointerEl?.classList.remove("wheel-pointer--tick");
-          const config = vm.wheelDisplayConfig || vm.activeWheelConfig;
-          const spinNumber = getWheelSpinNumber(vm, spinController, shouldRecordLiveSession);
-          let verificationUrl = buildWheelReadableVerificationUrl(fairnessResult.verificationUrl, {
-            slotLabel: slots[targetIndex]?.name,
-            wheelName: config?.name,
-            spinNumber,
-            slots
-          });
-          if (fairnessResult.seed && fairnessResult.clientSeed) {
-            try {
-              const proofLink = await createWheelFairnessProofLink({
-                serverSeed: fairnessResult.seed,
-                clientSeed: fairnessResult.clientSeed,
-                slotCount: slots.length,
-                layoutHash: fairnessResult.layoutHash,
-                layout: serializeWheelLayoutForFairness(slots),
-                slotLabel: slots[targetIndex]?.name,
-                wheelName: config?.name,
-                spinNumber
-              });
-              verificationUrl = proofLink.verificationUrl;
-            } catch (error) {
-              reportRecoverableError("wheel.fairness.proof-url", error);
-            }
-          }
-          if (!isOwnedWheelSpinCurrent(vm, operationId, isCurrentOutcome)) {
-            keepPendingChaseVisible(vm);
-            return;
-          }
-          const readableFairnessResult = {
-            ...fairnessResult,
-            verificationUrl
-          };
-          vm._gameSpectatorSpinAnimation = null;
-          finalizeWheelSpinProof(vm, readableFairnessResult);
-          vm.appendWheelFairnessHistory(buildWheelSpinFairnessEntry(vm, {
-            fairnessResult: readableFairnessResult,
-            slots,
-            targetIndex,
-            shouldRecordLiveSession
-          }), { preview: !shouldRecordLiveSession });
-          vm.saveWheelSession();
-          vm.landOnSlot(targetIndex, { recordSession: shouldRecordLiveSession });
-        } catch (error) {
-          console.warn("[whatfees] Wheel spin completion failed", error);
-          // A failed visual or completion effect must not leave the owning spin locked.
-          cleanupSpinLoop();
-        } finally {
-          if (spinCompleted) releaseWheelSpin(vm, operationId);
-        }
-      };
-
-      if (typeof document !== "undefined") {
-        visibilityChangeHandler = () => {
-          if (document.visibilityState !== "visible" || spinCompleted) return;
-          if (spinFrameId != null && typeof cancelAnimationFrame === "function") {
-            cancelAnimationFrame(spinFrameId);
-            spinFrameId = undefined;
-          }
-          void tick(performance.now());
-        };
-        document.addEventListener("visibilitychange", visibilityChangeHandler);
-      }
-
-      scheduleSpinFrame();
+      startWheelSpinAnimation(vm, {
+        operationId, isCurrentOutcome, plan, startTime, slots, targetIndex,
+        shouldRecordLiveSession, fairnessResult, spinController
+      });
     animationStarted = true;
     } finally {
       if (!animationStarted) releaseWheelSpin(vm, operationId);

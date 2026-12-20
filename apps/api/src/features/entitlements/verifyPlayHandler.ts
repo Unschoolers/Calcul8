@@ -165,6 +165,29 @@ export async function verifyPlayEntitlementRequest(
       throw new HttpError(502, "Could not determine purchased product ID from Google Play response.");
     }
 
+    const successPayload = await persistVerifiedPlayPurchase({ config, userId, purchaseTokenHash, packageName, body, verification: { ...verification, productId: verification.productId } });
+
+    return jsonResponse(request, config, 200, successPayload);
+  } catch (error) {
+    logVerificationError(context, routeLabel, error);
+    return errorResponse(request, config, error, "Failed to verify Google Play purchase.");
+  }
+}
+
+function logVerificationError(context: InvocationContext, routeLabel: string, error: unknown): void {
+  if (!(error instanceof HttpError)) {
+    context.error(`POST ${routeLabel} failed`, error);
+    return;
+  }
+  const details = { status: error.status, message: error.message };
+  if (error.status >= 500) context.error(`POST ${routeLabel} failed`, details);
+  else context.warn(`POST ${routeLabel} rejected`, details);
+}
+
+async function persistVerifiedPlayPurchase({ config, userId, purchaseTokenHash, packageName, body, verification }: {
+  config: ApiConfig; userId: string; purchaseTokenHash: string; packageName: string;
+  body: VerifyPlayPurchaseBody; verification: Awaited<ReturnType<typeof verifyPlayProductPurchase>> & { productId: string };
+}): Promise<Record<string, unknown>> {
     const updatedAt = new Date().toISOString();
     try {
       await claimPlayPurchaseTokenForUser(config, {
@@ -228,19 +251,5 @@ export async function verifyPlayEntitlementRequest(
       createdAt: updatedAt
     });
 
-    return jsonResponse(request, config, 200, successPayload);
-  } catch (error) {
-    logVerificationError(context, routeLabel, error);
-    return errorResponse(request, config, error, "Failed to verify Google Play purchase.");
-  }
-}
-
-function logVerificationError(context: InvocationContext, routeLabel: string, error: unknown): void {
-  if (!(error instanceof HttpError)) {
-    context.error(`POST ${routeLabel} failed`, error);
-    return;
-  }
-  const details = { status: error.status, message: error.message };
-  if (error.status >= 500) context.error(`POST ${routeLabel} failed`, details);
-  else context.warn(`POST ${routeLabel} rejected`, details);
+    return successPayload;
 }

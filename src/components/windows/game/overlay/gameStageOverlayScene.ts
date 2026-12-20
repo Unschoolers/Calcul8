@@ -84,14 +84,10 @@ function ensureRendererSize(renderer: THREE.WebGLRenderer, camera: THREE.Perspec
 
 function createDieVisual(
   appearance: OverlayDieMaterialTheme,
-  dieGeometry: THREE.BufferGeometry,
-  pipRecessGeometry: THREE.BufferGeometry,
-  pipFloorGeometry: THREE.BufferGeometry,
-  shadowTexture: THREE.Texture,
-  baseX: number,
-  baseY: number,
-  baseZ: number
+  resources: { dieGeometry: THREE.BufferGeometry; pipRecessGeometry: THREE.BufferGeometry; pipFloorGeometry: THREE.BufferGeometry; shadowTexture: THREE.Texture },
+  position: { x: number; y: number; z: number }
 ): OverlayDieVisual {
+  const { dieGeometry, pipRecessGeometry, pipFloorGeometry, shadowTexture } = resources;
   const root = new THREE.Group();
   const materials = createOverlayDieMaterialSet(appearance);
   const body = new THREE.Mesh(dieGeometry, materials.materials);
@@ -137,9 +133,9 @@ function createDieVisual(
     pipGroup,
     pipMaterial,
     pipRecessMaterial,
-    baseX,
-    baseY,
-    baseZ,
+    baseX: position.x,
+    baseY: position.y,
+    baseZ: position.z,
     scale: 1,
     value: 3,
     materials
@@ -319,7 +315,7 @@ function projectAnchorToWorld(
   };
 }
 
-export function createGameStageOverlayScene(mountEl: HTMLElement): GameStageOverlaySceneHandle {
+function createSceneResources(mountEl: HTMLElement) {
   const visualSpec = getOverlayDieVisualSpec();
   const renderer = new THREE.WebGLRenderer({
     alpha: true,
@@ -328,12 +324,10 @@ export function createGameStageOverlayScene(mountEl: HTMLElement): GameStageOver
   });
   renderer.setPixelRatio(getOverlayRendererPixelRatio(globalThis.devicePixelRatio));
   mountEl.appendChild(renderer.domElement);
-
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
   camera.position.set(0, 1.95, 9.5);
   camera.lookAt(0, 0.15, 0);
-
   const ambientLight = new THREE.AmbientLight(0xffffff, 1.25);
   const keyLight = new THREE.DirectionalLight(0xfff1ca, 2.1);
   keyLight.position.set(-3.2, 4.6, 5.4);
@@ -342,7 +336,6 @@ export function createGameStageOverlayScene(mountEl: HTMLElement): GameStageOver
   const rimLight = new THREE.DirectionalLight(0xffd46e, 1.1);
   rimLight.position.set(2.8, -0.4, 3.4);
   scene.add(ambientLight, keyLight, fillLight, rimLight);
-
   const dieGeometry = new RoundedBoxGeometry(
     visualSpec.dieSize,
     visualSpec.dieSize,
@@ -360,13 +353,8 @@ export function createGameStageOverlayScene(mountEl: HTMLElement): GameStageOver
       shadowColor: "#070707",
       highlightColor: "#1f1b13"
     },
-    dieGeometry,
-    pipRecessGeometry,
-    pipFloorGeometry,
-    shadowTexture,
-    -1.16,
-    0.34,
-    0.08
+    { dieGeometry, pipRecessGeometry, pipFloorGeometry, shadowTexture },
+    { x: -1.16, y: 0.34, z: 0.08 }
   );
   const rightVisual = createDieVisual(
     {
@@ -375,34 +363,41 @@ export function createGameStageOverlayScene(mountEl: HTMLElement): GameStageOver
       shadowColor: "#cfc3ac",
       highlightColor: "#fff8ec"
     },
-    dieGeometry,
-    pipRecessGeometry,
-    pipFloorGeometry,
-    shadowTexture,
-    1.16,
-    0.34,
-    -0.08
+    { dieGeometry, pipRecessGeometry, pipFloorGeometry, shadowTexture },
+    { x: 1.16, y: 0.34, z: -0.08 }
   );
   scene.add(leftVisual.shadow, rightVisual.shadow, leftVisual.root, rightVisual.root);
+  return { mountEl, visualSpec, renderer, scene, camera, keyLight, rimLight, dieGeometry, pipRecessGeometry, pipFloorGeometry, shadowTexture, leftVisual, rightVisual };
+}
 
-  let animationFrameId: number | null = null;
-  let resultTimeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
-  let rollingStartedAt = 0;
-  let resolveStartedAt = 0;
-  let stageTransitionStartedAt = 0;
-  let finalExitStartedAt = 0;
-  let resolveStartPose: { left: OverlayDiePose; right: OverlayDiePose } | null = null;
-  let winnerSide: "left" | "right" | null = null;
-  let currentLeftAnchor: GameStageOverlayAnchor | undefined;
-  let currentRightAnchor: GameStageOverlayAnchor | undefined;
-  let diceVisible = false;
-  let reducedMotion = shouldReduceOverlayMotion();
+class GameStageOverlayScene implements GameStageOverlaySceneHandle {
+  private resources: ReturnType<typeof createSceneResources>;
+  private animationFrameId: number | null = null;
+  private resultTimeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
+  private rollingStartedAt = 0;
+  private resolveStartedAt = 0;
+  private stageTransitionStartedAt = 0;
+  private finalExitStartedAt = 0;
+  private resolveStartPose: { left: OverlayDiePose; right: OverlayDiePose } | null = null;
+  private winnerSide: "left" | "right" | null = null;
+  private currentLeftAnchor: GameStageOverlayAnchor | undefined;
+  private currentRightAnchor: GameStageOverlayAnchor | undefined;
+  private diceVisible = false;
+  private reducedMotion: boolean;
 
-  function applyAnchorToDie(
+  constructor(mountEl: HTMLElement) {
+    this.resources = createSceneResources(mountEl);
+    this.reducedMotion = shouldReduceOverlayMotion();
+    this.resources.leftVisual.value = 3;
+    this.resources.rightVisual.value = 4;
+    this.clearScene();
+  }
+
+  private applyAnchorToDie = (
     die: OverlayDieVisual,
     anchor: GameStageOverlayAnchor | undefined,
     fallback: { x: number; y: number; z: number }
-  ): void {
+  ): void => {
     if (!anchor) {
       die.baseX = fallback.x;
       die.baseY = fallback.y;
@@ -411,344 +406,349 @@ export function createGameStageOverlayScene(mountEl: HTMLElement): GameStageOver
       return;
     }
 
-    const worldPoint = projectAnchorToWorld(anchor, camera);
+    const worldPoint = projectAnchorToWorld(anchor, this.resources.camera);
     die.baseX = worldPoint.x;
     die.baseY = worldPoint.y;
     die.baseZ = 0;
     die.scale = getOverlayDieScaleForScreenSlot({
-      slotSizePx: anchor.size * Math.max(mountEl.clientWidth || 0, 1),
-      viewportHeightPx: Math.max(mountEl.clientHeight || 0, 1),
-      cameraDistance: Math.abs(camera.position.z),
-      cameraFovDegrees: camera.fov,
-      dieSize: visualSpec.dieSize,
+      slotSizePx: anchor.size * Math.max(this.resources.mountEl.clientWidth || 0, 1),
+      viewportHeightPx: Math.max(this.resources.mountEl.clientHeight || 0, 1),
+      cameraDistance: Math.abs(this.resources.camera.position.z),
+      cameraFovDegrees: this.resources.camera.fov,
+      dieSize: this.resources.visualSpec.dieSize,
       fillRatio: 0.82
     });
-  }
+  };
 
-  function applyCurrentAnchors(): void {
-    applyAnchorToDie(leftVisual, currentLeftAnchor, { x: -1.16, y: 0.34, z: 0.08 });
-    applyAnchorToDie(rightVisual, currentRightAnchor, { x: 1.16, y: 0.34, z: -0.08 });
-  }
+  private applyCurrentAnchors = (): void => {
+    this.applyAnchorToDie(this.resources.leftVisual, this.currentLeftAnchor, { x: -1.16, y: 0.34, z: 0.08 });
+    this.applyAnchorToDie(this.resources.rightVisual, this.currentRightAnchor, { x: 1.16, y: 0.34, z: -0.08 });
+  };
 
-  function prepareSceneFrame(): void {
-    reducedMotion = shouldReduceOverlayMotion();
-    ensureRendererSize(renderer, camera, mountEl);
-    applyCurrentAnchors();
-  }
+  private prepareSceneFrame = (): void => {
+    this.reducedMotion = shouldReduceOverlayMotion();
+    ensureRendererSize(this.resources.renderer, this.resources.camera, this.resources.mountEl);
+    this.applyCurrentAnchors();
+  };
 
-  function renderScene(): void {
-    leftVisual.root.visible = diceVisible;
-    rightVisual.root.visible = diceVisible;
-    applyDieShadow(leftVisual);
-    applyDieShadow(rightVisual);
-    renderer.render(scene, camera);
-  }
+  private renderScene = (): void => {
+    this.resources.leftVisual.root.visible = this.diceVisible;
+    this.resources.rightVisual.root.visible = this.diceVisible;
+    applyDieShadow(this.resources.leftVisual);
+    applyDieShadow(this.resources.rightVisual);
+    this.resources.renderer.render(this.resources.scene, this.resources.camera);
+  };
 
-  function stopAnimation(): void {
-    if (animationFrameId != null) {
-      cancelAnimationFrame(animationFrameId);
-      animationFrameId = null;
+  private stopAnimation = (): void => {
+    if (this.animationFrameId != null) {
+      cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
     }
-  }
+  };
 
-  function stopResultTimeout(): void {
-    if (resultTimeoutId != null) {
-      clearTimeout(resultTimeoutId);
-      resultTimeoutId = null;
+  private stopResultTimeout = (): void => {
+    if (this.resultTimeoutId != null) {
+      clearTimeout(this.resultTimeoutId);
+      this.resultTimeoutId = null;
     }
-  }
+  };
 
-  function resetLighting(): void {
-    keyLight.intensity = 2.1;
-    rimLight.intensity = 1.1;
-  }
+  private resetLighting = (): void => {
+    this.resources.keyLight.intensity = 2.1;
+    this.resources.rimLight.intensity = 1.1;
+  };
 
-  function clearScene(): void {
-    stopAnimation();
-    stopResultTimeout();
-    diceVisible = false;
-    winnerSide = null;
-    resetLighting();
-    prepareSceneFrame();
-    renderScene();
-  }
+  private clearScene = (): void => {
+    this.stopAnimation();
+    this.stopResultTimeout();
+    this.diceVisible = false;
+    this.winnerSide = null;
+    this.resetLighting();
+    this.prepareSceneFrame();
+    this.renderScene();
+  };
 
-  function renderIdleState(): void {
-    diceVisible = true;
-    prepareSceneFrame();
-    applyIdlePose(leftVisual, winnerSide, "left");
-    applyIdlePose(rightVisual, winnerSide, "right");
-    keyLight.intensity = 2.1;
-    rimLight.intensity = 1.1;
-    renderScene();
-  }
+  private renderIdleState = (): void => {
+    this.diceVisible = true;
+    this.prepareSceneFrame();
+    applyIdlePose(this.resources.leftVisual, this.winnerSide, "left");
+    applyIdlePose(this.resources.rightVisual, this.winnerSide, "right");
+    this.resources.keyLight.intensity = 2.1;
+    this.resources.rimLight.intensity = 1.1;
+    this.renderScene();
+  };
 
-  function animateRoll(now: number): void {
-    const elapsedMs = now - rollingStartedAt;
+  private animateRoll = (now: number): void => {
+    const elapsedMs = now - this.rollingStartedAt;
     const progress = Math.min(1, Math.max(0, elapsedMs / ROLL_ANIMATION_MS));
 
-    prepareSceneFrame();
-    applyRollingPose(leftVisual, progress, "left");
-    applyRollingPose(rightVisual, progress, "right");
-    keyLight.intensity = 2.2 + Math.sin(progress * Math.PI) * 0.55;
-    rimLight.intensity = 1.1 + Math.sin(progress * Math.PI) * 0.38;
-    renderScene();
-    animationFrameId = requestAnimationFrame(animateRoll);
-  }
+    this.prepareSceneFrame();
+    applyRollingPose(this.resources.leftVisual, progress, "left");
+    applyRollingPose(this.resources.rightVisual, progress, "right");
+    this.resources.keyLight.intensity = 2.2 + Math.sin(progress * Math.PI) * 0.55;
+    this.resources.rimLight.intensity = 1.1 + Math.sin(progress * Math.PI) * 0.38;
+    this.renderScene();
+    this.animationFrameId = requestAnimationFrame(this.animateRoll);
+  };
 
-  function animateResolveSettle(now: number): void {
-    if (!resolveStartPose) {
-      renderIdleState();
+  private animateResolveSettle = (now: number): void => {
+    if (!this.resolveStartPose) {
+      this.renderIdleState();
       return;
     }
 
-    prepareSceneFrame();
-    const progress = Math.min(1, Math.max(0, (now - resolveStartedAt) / ROLL_RESOLVE_SETTLE_MS));
+    this.prepareSceneFrame();
+    const progress = Math.min(1, Math.max(0, (now - this.resolveStartedAt) / ROLL_RESOLVE_SETTLE_MS));
     const eased = 1 - (1 - progress) ** 3;
-    const leftTarget = getIdlePose(leftVisual, winnerSide, "left");
-    const rightTarget = getIdlePose(rightVisual, winnerSide, "right");
+    const leftTarget = getIdlePose(this.resources.leftVisual, this.winnerSide, "left");
+    const rightTarget = getIdlePose(this.resources.rightVisual, this.winnerSide, "right");
 
-    leftVisual.root.position.copy(resolveStartPose.left.position).lerp(leftTarget.position, eased);
-    leftVisual.root.quaternion.copy(resolveStartPose.left.quaternion).slerp(leftTarget.quaternion, eased);
-    leftVisual.root.scale.setScalar(resolveStartPose.left.scale + (leftTarget.scale - resolveStartPose.left.scale) * eased);
-    rightVisual.root.position.copy(resolveStartPose.right.position).lerp(rightTarget.position, eased);
-    rightVisual.root.quaternion.copy(resolveStartPose.right.quaternion).slerp(rightTarget.quaternion, eased);
-    rightVisual.root.scale.setScalar(resolveStartPose.right.scale + (rightTarget.scale - resolveStartPose.right.scale) * eased);
+    this.resources.leftVisual.root.position.copy(this.resolveStartPose.left.position).lerp(leftTarget.position, eased);
+    this.resources.leftVisual.root.quaternion.copy(this.resolveStartPose.left.quaternion).slerp(leftTarget.quaternion, eased);
+    this.resources.leftVisual.root.scale.setScalar(this.resolveStartPose.left.scale + (leftTarget.scale - this.resolveStartPose.left.scale) * eased);
+    this.resources.rightVisual.root.position.copy(this.resolveStartPose.right.position).lerp(rightTarget.position, eased);
+    this.resources.rightVisual.root.quaternion.copy(this.resolveStartPose.right.quaternion).slerp(rightTarget.quaternion, eased);
+    this.resources.rightVisual.root.scale.setScalar(this.resolveStartPose.right.scale + (rightTarget.scale - this.resolveStartPose.right.scale) * eased);
 
-    keyLight.intensity = 2.1;
-    rimLight.intensity = 1.1;
-    renderScene();
+    this.resources.keyLight.intensity = 2.1;
+    this.resources.rimLight.intensity = 1.1;
+    this.renderScene();
 
     if (progress >= 1) {
-      resolveStartPose = null;
-      renderIdleState();
+      this.resolveStartPose = null;
+      this.renderIdleState();
       return;
     }
 
-    animationFrameId = requestAnimationFrame(animateResolveSettle);
-  }
+    this.animationFrameId = requestAnimationFrame(this.animateResolveSettle);
+  };
 
-  function animateFinalExit(now: number): void {
-    const progress = Math.min(1, (now - finalExitStartedAt) / FINAL_EXIT_MS);
-    const winnerDirection = winnerSide === "left" ? -1 : 1;
+  private animateFinalExit = (now: number): void => {
+    const progress = Math.min(1, (now - this.finalExitStartedAt) / FINAL_EXIT_MS);
+    const winnerDirection = this.winnerSide === "left" ? -1 : 1;
 
-    prepareSceneFrame();
-    applyIdlePose(leftVisual, winnerSide, "left");
-    applyIdlePose(rightVisual, winnerSide, "right");
+    this.prepareSceneFrame();
+    applyIdlePose(this.resources.leftVisual, this.winnerSide, "left");
+    applyIdlePose(this.resources.rightVisual, this.winnerSide, "right");
 
-    leftVisual.root.rotation.x += progress * Math.PI * 2.8;
-    leftVisual.root.rotation.y += progress * Math.PI * 1.8;
-    rightVisual.root.rotation.x += progress * Math.PI * 2.8;
-    rightVisual.root.rotation.y += progress * Math.PI * 1.8;
+    this.resources.leftVisual.root.rotation.x += progress * Math.PI * 2.8;
+    this.resources.leftVisual.root.rotation.y += progress * Math.PI * 1.8;
+    this.resources.rightVisual.root.rotation.x += progress * Math.PI * 2.8;
+    this.resources.rightVisual.root.rotation.y += progress * Math.PI * 1.8;
 
-    if (winnerSide === "left") {
-      leftVisual.root.position.x += winnerDirection * progress * 3.1;
-      leftVisual.root.position.y += progress * 1.45;
-      leftVisual.root.position.z -= progress * 1.2;
-      leftVisual.root.scale.setScalar(leftVisual.scale * (1 + progress * 0.18));
-      rightVisual.root.position.x -= winnerDirection * progress * 1.6;
-      rightVisual.root.position.y -= progress * 0.42;
+    if (this.winnerSide === "left") {
+      this.resources.leftVisual.root.position.x += winnerDirection * progress * 3.1;
+      this.resources.leftVisual.root.position.y += progress * 1.45;
+      this.resources.leftVisual.root.position.z -= progress * 1.2;
+      this.resources.leftVisual.root.scale.setScalar(this.resources.leftVisual.scale * (1 + progress * 0.18));
+      this.resources.rightVisual.root.position.x -= winnerDirection * progress * 1.6;
+      this.resources.rightVisual.root.position.y -= progress * 0.42;
     } else {
-      rightVisual.root.position.x += winnerDirection * progress * 3.1;
-      rightVisual.root.position.y += progress * 1.45;
-      rightVisual.root.position.z -= progress * 1.2;
-      rightVisual.root.scale.setScalar(rightVisual.scale * (1 + progress * 0.18));
-      leftVisual.root.position.x -= winnerDirection * progress * 1.6;
-      leftVisual.root.position.y -= progress * 0.42;
+      this.resources.rightVisual.root.position.x += winnerDirection * progress * 3.1;
+      this.resources.rightVisual.root.position.y += progress * 1.45;
+      this.resources.rightVisual.root.position.z -= progress * 1.2;
+      this.resources.rightVisual.root.scale.setScalar(this.resources.rightVisual.scale * (1 + progress * 0.18));
+      this.resources.leftVisual.root.position.x -= winnerDirection * progress * 1.6;
+      this.resources.leftVisual.root.position.y -= progress * 0.42;
     }
 
-    keyLight.intensity = 2.2 + progress * 0.55;
-    rimLight.intensity = 1.2 + progress * 0.42;
-    renderScene();
+    this.resources.keyLight.intensity = 2.2 + progress * 0.55;
+    this.resources.rimLight.intensity = 1.2 + progress * 0.42;
+    this.renderScene();
 
     if (progress >= 1) {
-      clearScene();
+      this.clearScene();
       return;
     }
 
-    animationFrameId = requestAnimationFrame(animateFinalExit);
-  }
+    this.animationFrameId = requestAnimationFrame(this.animateFinalExit);
+  };
 
-  function animateStageTransition(now: number, entering: boolean): void {
-    const progress = Math.min(1, (now - stageTransitionStartedAt) / STAGE_TRANSITION_MS);
+  private animateStageTransition = (now: number, entering: boolean): void => {
+    const progress = Math.min(1, (now - this.stageTransitionStartedAt) / STAGE_TRANSITION_MS);
     const offset = entering ? (1 - (1 - progress) ** 3) : progress ** 3;
     const transition = entering ? 1 - offset : offset;
 
-    prepareSceneFrame();
-    applyIdlePose(leftVisual, null, "left");
-    applyIdlePose(rightVisual, null, "right");
+    this.prepareSceneFrame();
+    applyIdlePose(this.resources.leftVisual, null, "left");
+    applyIdlePose(this.resources.rightVisual, null, "right");
 
-    leftVisual.root.position.x += transition * -2.4;
-    leftVisual.root.position.y += transition * 0.72;
-    leftVisual.root.position.z -= transition * 1.15;
-    rightVisual.root.position.x += transition * 2.4;
-    rightVisual.root.position.y += transition * 0.72;
-    rightVisual.root.position.z -= transition * 1.15;
+    this.resources.leftVisual.root.position.x += transition * -2.4;
+    this.resources.leftVisual.root.position.y += transition * 0.72;
+    this.resources.leftVisual.root.position.z -= transition * 1.15;
+    this.resources.rightVisual.root.position.x += transition * 2.4;
+    this.resources.rightVisual.root.position.y += transition * 0.72;
+    this.resources.rightVisual.root.position.z -= transition * 1.15;
 
-    leftVisual.root.rotation.x += transition * Math.PI * 1.6;
-    leftVisual.root.rotation.y += transition * Math.PI * 0.8;
-    rightVisual.root.rotation.x += transition * Math.PI * 1.6;
-    rightVisual.root.rotation.y -= transition * Math.PI * 0.8;
+    this.resources.leftVisual.root.rotation.x += transition * Math.PI * 1.6;
+    this.resources.leftVisual.root.rotation.y += transition * Math.PI * 0.8;
+    this.resources.rightVisual.root.rotation.x += transition * Math.PI * 1.6;
+    this.resources.rightVisual.root.rotation.y -= transition * Math.PI * 0.8;
 
     const scale = 1 - transition * 0.18;
-    leftVisual.root.scale.setScalar(leftVisual.scale * scale);
-    rightVisual.root.scale.setScalar(rightVisual.scale * scale);
+    this.resources.leftVisual.root.scale.setScalar(this.resources.leftVisual.scale * scale);
+    this.resources.rightVisual.root.scale.setScalar(this.resources.rightVisual.scale * scale);
 
-    renderScene();
+    this.renderScene();
 
     if (progress >= 1) {
       if (entering) {
-        renderIdleState();
+        this.renderIdleState();
       } else {
-        clearScene();
+        this.clearScene();
       }
       return;
     }
 
-    animationFrameId = requestAnimationFrame(entering ? animateStageEnter : animateStageExit);
-  }
-
-  function animateStageEnter(now: number): void {
-    animateStageTransition(now, true);
-  }
-
-  function animateStageExit(now: number): void {
-    animateStageTransition(now, false);
-  }
-
-  leftVisual.value = 3;
-  rightVisual.value = 4;
-  clearScene();
-
-  return {
-    enterIdle() {
-      stopAnimation();
-      stopResultTimeout();
-      if (diceVisible) {
-        renderIdleState();
-        return;
-      }
-      prepareSceneFrame();
-      renderScene();
-    },
-    clear() {
-      clearScene();
-    },
-    stageEnter(command) {
-      stopAnimation();
-      stopResultTimeout();
-      winnerSide = null;
-      currentLeftAnchor = command.leftAnchor ?? currentLeftAnchor;
-      currentRightAnchor = command.rightAnchor ?? currentRightAnchor;
-      leftVisual.value = 1;
-      rightVisual.value = 1;
-      diceVisible = true;
-      stageTransitionStartedAt = performance.now();
-      animationFrameId = requestAnimationFrame(animateStageEnter);
-    },
-    updateAnchors(command) {
-      currentLeftAnchor = command.leftAnchor ?? currentLeftAnchor;
-      currentRightAnchor = command.rightAnchor ?? currentRightAnchor;
-      if (diceVisible) {
-        renderIdleState();
-        return;
-      }
-      prepareSceneFrame();
-      renderScene();
-    },
-    stageExit(command) {
-      if (!diceVisible) {
-        clearScene();
-        return;
-      }
-      stopAnimation();
-      stopResultTimeout();
-      currentLeftAnchor = command.leftAnchor ?? currentLeftAnchor;
-      currentRightAnchor = command.rightAnchor ?? currentRightAnchor;
-      if (command.style === "champion" && command.winnerSide) {
-        winnerSide = command.winnerSide;
-        finalExitStartedAt = performance.now();
-        animationFrameId = requestAnimationFrame(animateFinalExit);
-        return;
-      }
-
-      winnerSide = null;
-      stageTransitionStartedAt = performance.now();
-      animationFrameId = requestAnimationFrame(animateStageExit);
-    },
-    startRoll(command: GameStageOverlayRollStartCommand) {
-      stopAnimation();
-      stopResultTimeout();
-      diceVisible = true;
-      winnerSide = null;
-      currentLeftAnchor = command.leftAnchor;
-      currentRightAnchor = command.rightAnchor;
-      rollingStartedAt = performance.now();
-      reducedMotion = shouldReduceOverlayMotion();
-      if (reducedMotion) {
-        renderIdleState();
-        return;
-      }
-      animationFrameId = requestAnimationFrame(animateRoll);
-    },
-    resolveRoll(command: GameStageOverlayRollResolveCommand) {
-      stopAnimation();
-      stopResultTimeout();
-      diceVisible = true;
-      resolveStartPose = {
-        left: {
-          position: leftVisual.root.position.clone(),
-          quaternion: leftVisual.root.quaternion.clone(),
-          scale: leftVisual.root.scale.x
-        },
-        right: {
-          position: rightVisual.root.position.clone(),
-          quaternion: rightVisual.root.quaternion.clone(),
-          scale: rightVisual.root.scale.x
-        }
-      };
-      currentLeftAnchor = command.leftAnchor ?? currentLeftAnchor;
-      currentRightAnchor = command.rightAnchor ?? currentRightAnchor;
-      leftVisual.value = clampDieValue(command.leftValue);
-      rightVisual.value = clampDieValue(command.rightValue);
-      winnerSide = command.winnerSide;
-      reducedMotion = shouldReduceOverlayMotion();
-      if (reducedMotion) {
-        resolveStartPose = null;
-        renderIdleState();
-        return;
-      }
-      resolveStartedAt = performance.now();
-      animationFrameId = requestAnimationFrame(animateResolveSettle);
-    },
-    dispose() {
-      clearScene();
-      if (renderer.domElement.parentElement === mountEl) {
-        mountEl.removeChild(renderer.domElement);
-      }
-      dieGeometry.dispose();
-      pipRecessGeometry.dispose();
-      pipFloorGeometry.dispose();
-      shadowTexture.dispose();
-      leftVisual.shadowMaterial.dispose();
-      rightVisual.shadowMaterial.dispose();
-      leftVisual.pipMaterial.dispose();
-      rightVisual.pipMaterial.dispose();
-      leftVisual.pipRecessMaterial.dispose();
-      rightVisual.pipRecessMaterial.dispose();
-      for (const texture of leftVisual.materials.textures) {
-        texture.dispose();
-      }
-      for (const material of leftVisual.materials.materials) {
-        material.dispose();
-      }
-      for (const texture of rightVisual.materials.textures) {
-        texture.dispose();
-      }
-      for (const material of rightVisual.materials.materials) {
-        material.dispose();
-      }
-      renderer.dispose();
-    }
+    this.animationFrameId = requestAnimationFrame(entering ? this.animateStageEnter : this.animateStageExit);
   };
+
+  private animateStageEnter = (now: number): void => {
+    this.animateStageTransition(now, true);
+  };
+
+  private animateStageExit = (now: number): void => {
+    this.animateStageTransition(now, false);
+  };
+
+  enterIdle = (): void => {
+    this.stopAnimation();
+    this.stopResultTimeout();
+    if (this.diceVisible) {
+      this.renderIdleState();
+      return;
+    }
+    this.prepareSceneFrame();
+    this.renderScene();
+  };
+
+  clear = (): void => {
+    this.clearScene();
+  };
+
+  stageEnter = (command: { leftAnchor?: GameStageOverlayAnchor; rightAnchor?: GameStageOverlayAnchor }): void => {
+    this.stopAnimation();
+    this.stopResultTimeout();
+    this.winnerSide = null;
+    this.currentLeftAnchor = command.leftAnchor ?? this.currentLeftAnchor;
+    this.currentRightAnchor = command.rightAnchor ?? this.currentRightAnchor;
+    this.resources.leftVisual.value = 1;
+    this.resources.rightVisual.value = 1;
+    this.diceVisible = true;
+    this.stageTransitionStartedAt = performance.now();
+    this.animationFrameId = requestAnimationFrame(this.animateStageEnter);
+  };
+
+  updateAnchors = (command: GameStageOverlayAnchorUpdateCommand): void => {
+    this.currentLeftAnchor = command.leftAnchor ?? this.currentLeftAnchor;
+    this.currentRightAnchor = command.rightAnchor ?? this.currentRightAnchor;
+    if (this.diceVisible) {
+      this.renderIdleState();
+      return;
+    }
+    this.prepareSceneFrame();
+    this.renderScene();
+  };
+
+  stageExit = (command: GameStageOverlayStageExitCommand): void => {
+    if (!this.diceVisible) {
+      this.clearScene();
+      return;
+    }
+    this.stopAnimation();
+    this.stopResultTimeout();
+    this.currentLeftAnchor = command.leftAnchor ?? this.currentLeftAnchor;
+    this.currentRightAnchor = command.rightAnchor ?? this.currentRightAnchor;
+    if (command.style === "champion" && command.winnerSide) {
+      this.winnerSide = command.winnerSide;
+      this.finalExitStartedAt = performance.now();
+      this.animationFrameId = requestAnimationFrame(this.animateFinalExit);
+      return;
+    }
+
+    this.winnerSide = null;
+    this.stageTransitionStartedAt = performance.now();
+    this.animationFrameId = requestAnimationFrame(this.animateStageExit);
+  };
+
+  startRoll = (command: GameStageOverlayRollStartCommand): void => {
+    this.stopAnimation();
+    this.stopResultTimeout();
+    this.diceVisible = true;
+    this.winnerSide = null;
+    this.currentLeftAnchor = command.leftAnchor;
+    this.currentRightAnchor = command.rightAnchor;
+    this.rollingStartedAt = performance.now();
+    this.reducedMotion = shouldReduceOverlayMotion();
+    if (this.reducedMotion) {
+      this.renderIdleState();
+      return;
+    }
+    this.animationFrameId = requestAnimationFrame(this.animateRoll);
+  };
+
+  resolveRoll = (command: GameStageOverlayRollResolveCommand): void => {
+    this.stopAnimation();
+    this.stopResultTimeout();
+    this.diceVisible = true;
+    this.resolveStartPose = {
+      left: {
+        position: this.resources.leftVisual.root.position.clone(),
+        quaternion: this.resources.leftVisual.root.quaternion.clone(),
+        scale: this.resources.leftVisual.root.scale.x
+      },
+      right: {
+        position: this.resources.rightVisual.root.position.clone(),
+        quaternion: this.resources.rightVisual.root.quaternion.clone(),
+        scale: this.resources.rightVisual.root.scale.x
+      }
+    };
+    this.currentLeftAnchor = command.leftAnchor ?? this.currentLeftAnchor;
+    this.currentRightAnchor = command.rightAnchor ?? this.currentRightAnchor;
+    this.resources.leftVisual.value = clampDieValue(command.leftValue);
+    this.resources.rightVisual.value = clampDieValue(command.rightValue);
+    this.winnerSide = command.winnerSide;
+    this.reducedMotion = shouldReduceOverlayMotion();
+    if (this.reducedMotion) {
+      this.resolveStartPose = null;
+      this.renderIdleState();
+      return;
+    }
+    this.resolveStartedAt = performance.now();
+    this.animationFrameId = requestAnimationFrame(this.animateResolveSettle);
+  };
+
+  dispose = (): void => {
+    this.clearScene();
+    if (this.resources.renderer.domElement.parentElement === this.resources.mountEl) {
+      this.resources.mountEl.removeChild(this.resources.renderer.domElement);
+    }
+    this.resources.dieGeometry.dispose();
+    this.resources.pipRecessGeometry.dispose();
+    this.resources.pipFloorGeometry.dispose();
+    this.resources.shadowTexture.dispose();
+    this.resources.leftVisual.shadowMaterial.dispose();
+    this.resources.rightVisual.shadowMaterial.dispose();
+    this.resources.leftVisual.pipMaterial.dispose();
+    this.resources.rightVisual.pipMaterial.dispose();
+    this.resources.leftVisual.pipRecessMaterial.dispose();
+    this.resources.rightVisual.pipRecessMaterial.dispose();
+    for (const texture of this.resources.leftVisual.materials.textures) {
+      texture.dispose();
+    }
+    for (const material of this.resources.leftVisual.materials.materials) {
+      material.dispose();
+    }
+    for (const texture of this.resources.rightVisual.materials.textures) {
+      texture.dispose();
+    }
+    for (const material of this.resources.rightVisual.materials.materials) {
+      material.dispose();
+    }
+    this.resources.renderer.dispose();
+  };
+}
+
+export function createGameStageOverlayScene(mountEl: HTMLElement): GameStageOverlaySceneHandle {
+  return new GameStageOverlayScene(mountEl);
 }

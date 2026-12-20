@@ -127,7 +127,7 @@ test("game boundary modules keep expected and realized wheel revenue in pricing 
   })];
 
   assert.equal(computeExpectedMargin(config, undefined, lots).margin, 80);
-  assert.equal(calculateWheelSessionNetRevenue(config, buildSlotsFromConfig(config), [2], undefined, lots), 18);
+  assert.equal(calculateWheelSessionNetRevenue(config, buildSlotsFromConfig(config), [2], { lots }), 18);
 });
 
 test("multi-lot wheel projections use each source lot vertical and retain processing fees", () => {
@@ -141,9 +141,9 @@ test("multi-lot wheel projections use each source lot vertical and retain proces
     makeLot({ id: 2, feeProfilePreset: "whatnot", whatnotVertical: "coins", platformFeePercent: 8, additionalFeePercent: 2.9, additionalFeeAppliesTo: "sale_only", fixedFeePerOrder: 0.3 })
   ];
   const summary = { currentTier: 2 as const, periodStart: "2026-09-21" };
-  const tcg = calculateWheelTierNetRevenuePerSpin(config, config.tiers[0]!, [lots[0]!], undefined, summary);
-  const mixed = calculateWheelTierNetRevenuePerSpin(config, config.tiers[0]!, lots, undefined, summary);
-  const coins = calculateWheelTierNetRevenuePerSpin(config, { ...config.tiers[0]!, boundLotIds: [2], boundLotId: 2 }, lots, undefined, summary);
+  const tcg = calculateWheelTierNetRevenuePerSpin(config, config.tiers[0]!, { lots: [lots[0]!], summary });
+  const mixed = calculateWheelTierNetRevenuePerSpin(config, config.tiers[0]!, { lots, summary });
+  const coins = calculateWheelTierNetRevenuePerSpin(config, { ...config.tiers[0]!, boundLotIds: [2], boundLotId: 2 }, { lots, summary });
   assert.ok(coins > mixed && mixed > tcg, "the mixed tier averages TCG and coin commission independently");
   assert.ok(tcg < 100 * (1 - 0.075) - 0.3, "configured processing percentage is retained in addition to commission");
 });
@@ -155,6 +155,6 @@ test("unbound wheel tier keeps current-lot fallback fee input", () => {
   }] });
   const fallback = { platformFeePercent: 5, additionalFeePercent: 2.9, additionalFeeAppliesTo: "sale_only" as const, fixedFeePerOrder: 0.3 };
   const currentLot = makeLot({ id: 6, feeProfilePreset: "whatnot", whatnotVertical: "tcg", platformFeePercent: 8, additionalFeePercent: 2.9, additionalFeeAppliesTo: "sale_only", fixedFeePerOrder: 0.3 });
-  const projected = calculateWheelTierNetRevenuePerSpin(config, config.tiers[0]!, [currentLot], fallback, { currentTier: 6, periodStart: "2026-09-21" }, currentLot);
+  const projected = calculateWheelTierNetRevenuePerSpin(config, config.tiers[0]!, { lots: [currentLot], fallback, summary: { currentTier: 6, periodStart: "2026-09-21" }, fallbackLot: currentLot });
   assert.equal(projected, 20 * (1 - 0.065 - 0.029) - 0.3);
 });
