@@ -132,7 +132,7 @@
       margin: 0;
       font-weight: var(--app-font-weight-emphasis);
       letter-spacing: 0.02em;
-      color: var(--app-splash-accent);
+      color: var(--app-splash-accent, var(--app-brand-gold));
       font-size: 1.25rem;
       line-height: 1.25;
       min-height: 1.56rem;
@@ -140,7 +140,7 @@
     .splash-subtitle {
       margin: 0.18rem 0 0.65rem;
       font-size: 0.8rem;
-      color: var(--app-splash-subtitle);
+      color: var(--app-splash-subtitle, rgba(255, 255, 255, 0.78));
       line-height: 1.2;
       min-height: 0.96rem;
     }
@@ -150,7 +150,7 @@
       display: block;
     }
     .splash-trend path {
-      stroke: var(--app-splash-accent);
+      stroke: var(--app-splash-accent, var(--app-brand-gold));
       stroke-width: 3;
       fill: none;
       stroke-linecap: round;

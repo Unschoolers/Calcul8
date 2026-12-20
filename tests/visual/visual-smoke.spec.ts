@@ -166,11 +166,20 @@ test.describe("@visual-smoke real app screens", () => {
     await expect(page.locator(".sales-speed-action").first()).toBeVisible();
   });
 
-  test("auth startup resolves into a visible sign-in gate without exposing app actions", async ({ page }) => {
+  test("@startup auth startup resolves into a visible sign-in gate without exposing app actions", async ({ page }) => {
+    const failures: string[] = [];
+    page.on("pageerror", error => failures.push(error.message));
+    page.on("console", message => {
+      if (message.type() === "error" && message.text().includes("[bootstrap]")) failures.push(message.text());
+    });
     await page.goto("/", { waitUntil: "domcontentloaded" });
 
     const gate = page.locator(".auth-gate-card");
-    await expect(gate).toBeVisible({ timeout: 30_000 });
+    await expect(gate.or(page.locator('#startup-splash-actions[data-visible="true"]'))).toBeVisible({ timeout: 20_000 });
+    expect(failures).toEqual([]);
+    await expect(gate).toBeVisible();
+    await expect(page.locator("body")).toHaveClass(/app-ready/);
+    await expect(page.locator("#startup-splash")).toHaveCount(0);
     await expect(page.locator("#google-signin-button, .auth-gate-btn").first()).toBeVisible();
     await expect(page.locator(".app-shell-bottom-nav")).toHaveCount(0);
   });

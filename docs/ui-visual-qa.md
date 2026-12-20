@@ -24,3 +24,7 @@ The mobile Game capture keeps its secondary-action menu open and verifies that S
 Use the smoke path for UI work that touches the app shell, responsive spacing, shared cards/panels/dialogs/tables/forms, top-level tabs, mobile navigation, theme tokens, or French copy fit.
 
 This is not a replacement for the broader visual QA backlog. The remaining full matrix still needs tracked visual baselines, tablet coverage, high-risk modals, Whatnot review/import, games and spectator pages, public reports, and more targeted component overflow assertions.
+
+## Production startup
+
+Run `npm run build:prod` and then `WHATFEES_TEST_DIST=1 npx playwright test --grep @startup` from a POSIX shell. This serves the built entry point using Vite preview and checks the sign-in screen and splash removal on mobile and desktop. The development server does not reproduce Rollup chunk initialization failures. Every build rejects circular output chunks.
