@@ -15,7 +15,7 @@
     </div>
   </template>
   <app-form-layout sticky-actions>
-    <div ref="editorContent" class="sale-editor-card sale-editor-content" :aria-busy="saleEditorBusy || null">
+    <div ref="editorContent" class="sale-editor-card sale-editor-content" :aria-busy="saleEditorBusy">
       <div v-if="saleEditorConflict" ref="conflictSummary" class="sale-editor-conflict" tabindex="-1">
         <app-error-state :title="t('saleEditorConflictTitle')" :body="conflictBody" tone="warning" surface compact>
           <div v-if="saleConflictChanges.length" class="sale-editor-conflict-details">

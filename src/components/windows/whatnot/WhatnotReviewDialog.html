@@ -133,8 +133,8 @@
               </div>
             </div>
 
-            <p v-if="whatnotReviewIssueLabel(row)" class="text-body-2 mb-3" role="status">
-              {{ t(whatnotReviewIssueLabel(row)) }}
+            <p v-if="activeReviewIssueLabel" class="text-body-2 mb-3" role="status">
+              {{ t(activeReviewIssueLabel) }}
             </p>
 
             <div
@@ -326,7 +326,7 @@
                 variant="tonal"
                 class="whatnot-review-nav"
                 append-icon="mdi-arrow-right"
-                :disabled="isConfirmingWhatnotImport || !!whatnotReviewIssueLabel(row)"
+                :disabled="isConfirmingWhatnotImport || !!activeReviewIssueLabel"
                 @click="resolveReviewRow(row)"
               >
                 {{ t('whatnotReviewResolveDecision') }}

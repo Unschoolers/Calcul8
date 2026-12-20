@@ -408,6 +408,11 @@ export const WhatnotReviewDialog = {
       return this.reviewQueues.skipped.filter(isWhatnotAlreadyImportedRow).length;
     },
 
+    activeReviewIssueLabel(this: { activeReviewRow?: WhatnotImportReviewRow }): string | null {
+      const issue = this.activeReviewRow && getWhatnotReviewBlockingIssue(this.activeReviewRow);
+      return issue ? reviewIssueLabels[issue] : null;
+    },
+
     activeReviewRow(this: Pick<WhatnotReviewDialogContext, "whatnotReviewRows"> & { activeReviewRowId: string | null }): WhatnotImportReviewRow | undefined {
       return this.whatnotReviewRows.find(row => row.rowId === this.activeReviewRowId);
     }
@@ -469,11 +474,6 @@ export const WhatnotReviewDialog = {
         ? this.reviewQueues.attention[0]?.rowId ?? null
         : null;
       this.focusReviewHeading();
-    },
-
-    whatnotReviewIssueLabel(row: WhatnotImportReviewRow): string | null {
-      const issue = getWhatnotReviewBlockingIssue(row);
-      return issue ? reviewIssueLabels[issue] : null;
     },
 
     whatnotReviewQueueRowSubtitle(this: Pick<WhatnotReviewDialogContext, "preferredLanguage" | "lotItems">, row: WhatnotImportReviewRow): string {

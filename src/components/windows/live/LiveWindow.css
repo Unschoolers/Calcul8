@@ -81,6 +81,12 @@
 }
 @media (min-width: 1145px) {
   .live-window-shell { padding-top: var(--app-dashboard-desktop-gap) !important; }
+  .live-pricing-grid { align-items: stretch; }
+  .live-pricing-card__hero { flex-wrap: nowrap; gap: 6px; }
+  .live-pricing-card__price { font-size: clamp(1.25rem, 1.8vw, 1.65rem); }
+  .live-pricing-card__identity { flex-basis: 72px; }
+  .live-pricing-card__insights { margin-top: auto; }
+  .live-pricing-card__projection { flex-basis: 100%; align-items: baseline; }
   .live-bulk-pricing { width: min(100%, var(--app-dashboard-card-max-width)); }
   .live-pricing-card__scenario-tile { order: 0; }
   .live-pricing-card__scenario-tile--desktop-extra { display: flex; }
