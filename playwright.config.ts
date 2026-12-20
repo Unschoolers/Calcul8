@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = 4177;
 const baseURL = `http://127.0.0.1:${port}`;
+const testBuiltApp = process.env.WHATFEES_TEST_DIST === "1";
 const manageWebServer = process.env.VISUAL_SMOKE_SKIP_WEBSERVER !== "1";
 
 export default defineConfig({
@@ -22,8 +23,8 @@ export default defineConfig({
     video: "off"
   },
   webServer: manageWebServer ? {
-    command: `node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${port}`,
-    url: `${baseURL}/nologin`,
+    command: `node ./node_modules/vite/bin/vite.js ${testBuiltApp ? "preview" : ""} --strictPort --host 127.0.0.1 --port ${port}`,
+    url: testBuiltApp ? baseURL : `${baseURL}/nologin`,
     reuseExistingServer: false,
     gracefulShutdown: { signal: "SIGTERM", timeout: 500 },
     timeout: 120_000
