@@ -1322,6 +1322,27 @@
 
 }
 
+@media (max-width: 350px) {
+  .singles-mobile-row-content {
+    padding-inline: 0;
+  }
+
+  .singles-mobile-meta {
+    column-gap: var(--app-space-1);
+  }
+}
+
+@media (max-height: 630px) and (max-width: 600px) {
+  /* Keep the heading accessible and leave room for four rows above the Add button. */
+  .singles-grid-card > .app-section-title-bar {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 @media (min-width: 960px) {
   .singles-editor-sheet-dialog .v-overlay__content {
     width: min(calc(100vw - 3.5rem), 980px) !important;

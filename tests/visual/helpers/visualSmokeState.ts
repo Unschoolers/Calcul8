@@ -15,6 +15,7 @@ type VisualSmokeSeedOptions = {
   language: VisualSmokeLanguage;
   theme: VisualSmokeTheme;
   lotType?: "bulk" | "singles";
+  extraSingles?: number;
 };
 
 const smokeDate = "2026-06-15";
@@ -134,6 +135,17 @@ export async function seedVisualSmokeState(page: Page, options: VisualSmokeSeedO
     theme: STORAGE_KEYS.THEME
   };
 
+  const lot = { ...smokeLot };
+  if (options.lotType === "bulk") {
+    lot.lotType = "bulk";
+    lot.singlesPurchases = [];
+  } else if (options.extraSingles && lot.singlesPurchases?.length) {
+    const [sample] = lot.singlesPurchases;
+    lot.singlesPurchases = lot.singlesPurchases.concat(Array.from({ length: options.extraSingles }, (_, index) => ({
+      ...sample, id: 91100 + index, item: `Sample card ${index + 1}`
+    })));
+  }
+
   await page.addInitScript(({ storageKeys, language, theme, lot, sales, now }) => {
     window.localStorage.setItem(storageKeys.activeScopeType, "personal");
     window.localStorage.setItem(storageKeys.language, language);
@@ -153,7 +165,7 @@ export async function seedVisualSmokeState(page: Page, options: VisualSmokeSeedO
     storageKeys: keys,
     language: options.language,
     theme: options.theme,
-    lot: options.lotType === "bulk" ? { ...smokeLot, lotType: "bulk", singlesPurchases: [] } : smokeLot,
+    lot,
     sales: options.lotType === "bulk" ? [] : smokeSales,
     now: smokeNow
   });

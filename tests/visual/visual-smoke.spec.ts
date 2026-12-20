@@ -40,6 +40,22 @@ function seedOptionsForProject(testInfo: TestInfo): Parameters<typeof seedVisual
 }
 
 test.describe("@visual-smoke real app screens", () => {
+  test("@layout-regression four singles fit above the add button on a short phone", async ({ page }, testInfo) => {
+    await seedVisualSmokeState(page, { ...seedOptionsForProject(testInfo), extraSingles: 4 });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/nologin");
+    await waitForVisualAppReady(page);
+    const fourth = page.locator(".singles-mobile-item:visible").nth(3);
+    const add = page.locator(".app-shell-action-zone .v-fab .v-btn:visible");
+    await expect(fourth).toBeVisible();
+    await expect(add).toBeVisible();
+    await expect.poll(async () => {
+      const row = (await fourth.boundingBox())!;
+      const button = (await add.boundingBox())!;
+      return row.y + row.height - button.y;
+    }).toBeLessThanOrEqual(1);
+  });
+
   test("@layout-regression paired profit amounts fit in the sales ledger", async ({ page }, testInfo) => {
     await seedVisualSmokeState(page, seedOptionsForProject(testInfo));
     await page.goto("/nologin");
