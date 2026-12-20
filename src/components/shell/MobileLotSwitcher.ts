@@ -35,10 +35,9 @@ export const MobileLotSwitcher = {
       return this.lotItems.length >= 6;
     },
     lotSummarySubtitle(this: MobileLotSwitcherContext): string {
-      const lotSubtitle = this.selectedLotItem?.subtitle ?? this.t("shellNoLotTitle");
-      return this.activeScopeType === "workspace"
-        ? `${this.currentWorkspaceName} · ${lotSubtitle}`
-        : lotSubtitle;
+      const lotSubtitle = this.selectedLotItem?.subtitle ?? "";
+      const workspaceName = this.activeScopeType === "workspace" ? this.currentWorkspaceName : "";
+      return [workspaceName, lotSubtitle].filter(Boolean).join(" · ");
     },
     lotSwitcherAriaLabel(this: MobileLotSwitcherContext): string {
       return this.t("shellOpenLotSwitcherAction", {

@@ -3,12 +3,13 @@ import { useDisplay } from "vuetify";
 import AppStickyActionFooter from "./AppStickyActionFooter.vue";
 import "./AppDialogShell.css";
 
-export type AppDialogVariant = "standard" | "report" | "checkout" | "media";
+export type AppDialogVariant = "standard" | "report" | "checkout" | "media" | "compact";
 
 const dialogVariantDefaultMaxWidths: Record<AppDialogVariant, number> = {
   standard: 560,
   report: 980,
   checkout: 720,
+  compact: 480,
   media: 560
 };
 
@@ -62,7 +63,7 @@ export const AppDialogShell = defineComponent({
       return this.maxWidth ?? dialogVariantDefaultMaxWidths[this.variant];
     },
     isMobileFullscreen(): boolean {
-      return this.variant !== "media" && this.display.width.value <= 600;
+      return this.display.width.value <= 600 && this.variant !== "media" && this.variant !== "compact";
     }
   },
   watch: {

@@ -1268,8 +1268,7 @@
   }
 
   .singles-mobile-sticky-tools__content {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+    row-gap: 0;
     padding: var(--app-space-1) var(--app-space-2) 0 !important;
   }
 
@@ -1283,6 +1282,7 @@
 
   .singles-mobile-toolbar,
   .singles-mobile-batch-bar {
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     gap: var(--app-space-1);

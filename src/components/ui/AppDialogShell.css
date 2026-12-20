@@ -66,13 +66,13 @@
 }
 
 @media (max-width: 600px) {
-  .app-dialog-overlay:not(.app-dialog-overlay--media),
-  .app-dialog-overlay:not(.app-dialog-overlay--media) .app-dialog-card {
+  .app-dialog-overlay:not(.app-dialog-overlay--media, .app-dialog-overlay--compact),
+  .app-dialog-overlay:not(.app-dialog-overlay--media, .app-dialog-overlay--compact) .app-dialog-card {
     height: var(--app-overlay-mobile-height);
     max-height: var(--app-overlay-mobile-height);
   }
 
-  .app-dialog-overlay:not(.app-dialog-overlay--media) .app-dialog-card {
+  .app-dialog-overlay:not(.app-dialog-overlay--media, .app-dialog-overlay--compact) .app-dialog-card {
     border-radius: 0 !important;
   }
 
@@ -88,8 +88,13 @@
     padding-bottom: max(var(--app-space-4), var(--app-safe-area-bottom));
   }
 
+  .app-dialog-overlay--compact {
+    width: calc(100vw - (2 * var(--app-space-4))) !important;
+    margin-inline: var(--app-space-4);
+    max-height: calc(var(--app-overlay-mobile-height) - (2 * var(--app-space-4)));
+  }
+
   .app-dialog-overlay--media {
-    width: min(calc(100vw - (2 * var(--app-space-4))), 42rem) !important;
     margin-top: var(--app-overlay-mobile-top);
   }
 }

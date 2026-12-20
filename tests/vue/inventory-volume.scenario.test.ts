@@ -253,7 +253,7 @@ test("mobile singles settings start collapsed and search stays in the toolbar", 
   const scope = within(card);
   const search = scope.getByRole("textbox", { name: "Search by item name or number" });
   expect(search.closest(".singles-mobile-sticky-tools")).not.toBeNull();
-  expect(search).toHaveAttribute("placeholder", "Search by name or number");
+  expect(search).toHaveAttribute("placeholder", "Name or number");
   expect(scope.queryByText("Default purchase currency")).toBeNull();
 
   const settings = scope.getByRole("button", { name: "Inventory settings" });

@@ -55,7 +55,7 @@ describe("AppDialogShell", () => {
     expect(update).not.toHaveBeenCalledWith(false);
   });
 
-  test("uses fullscreen at the inclusive 600px boundary except for media previews", async () => {
+  test("uses fullscreen at the inclusive 600px boundary except for media previews and compact forms", async () => {
     setViewportWidth(600);
     await nextTick();
 
@@ -64,6 +64,10 @@ describe("AppDialogShell", () => {
     renderWithApp(AppDialogShell, { props: { modelValue: true, title: "Checkout", variant: "checkout" } });
     renderWithApp(AppDialogShell, { props: { modelValue: true, title: "Media", variant: "media" } });
 
+    renderWithApp(AppDialogShell, { props: { modelValue: true, title: "Compact", variant: "compact" } });
+
+    expect(await screen.findByRole("dialog", { name: "Compact" })).not.toHaveClass("v-dialog--fullscreen");
+    expect(getDialogContent("Compact")).toHaveStyle({ maxWidth: "480px" });
     expect(await screen.findByRole("dialog", { name: "Standard" })).toHaveClass("v-dialog--fullscreen");
     expect(await screen.findByRole("dialog", { name: "Report" })).toHaveClass("v-dialog--fullscreen");
     expect(await screen.findByRole("dialog", { name: "Checkout" })).toHaveClass("v-dialog--fullscreen");

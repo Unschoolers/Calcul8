@@ -89,7 +89,20 @@
           :placeholder="t(isMobileInventory ? 'singlesMobileSearchPlaceholder' : 'singlesSearchPlaceholder')"
           @update:model-value="onSinglesSearchInput"
         ></v-text-field>
-        <div v-if="!isMobileInventory" class="singles-search-actions">
+        <v-btn
+          v-if="isMobileInventory"
+          id="guided-onboarding-singles-add-fab"
+          data-driver-target="guided-onboarding-singles-add-fab"
+          icon="mdi-plus"
+          size="44"
+          color="primary"
+          variant="flat"
+          :title="t('shellAddSinglesPurchaseAction')"
+          :aria-label="t('shellAddSinglesPurchaseAction')"
+          :disabled="currentLotId == null"
+          @click="openSinglesRowEditor()"
+        ></v-btn>
+        <div v-else class="singles-search-actions">
           <v-tooltip :text="t('singlesImportCsvAction')" location="top">
             <template #activator="{ props }">
               <app-action-button
@@ -569,6 +582,7 @@
         :model-value="batchReview !== null"
         :title="t('singlesBatchEditAction')"
         :description="t('singlesBatchDescription', { count: batchReview?.length ?? 0 })"
+        variant="compact"
         @update:model-value="!$event && closeBatchReview()"
       >
         <app-form-layout :responsive="false">
@@ -580,6 +594,7 @@
             :disabled="!batchPriceCurrency"
             :hint="!batchPriceCurrency ? t('singlesBatchMixedCurrency') : undefined"
             :persistent-hint="!batchPriceCurrency"
+            hide-details="auto"
           ></v-text-field>
           <v-text-field
             v-model="batchQuantity"

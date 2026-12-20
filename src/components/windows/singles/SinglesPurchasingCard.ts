@@ -1,4 +1,4 @@
-import { nextTick, reactive, ref, toRefs, useId } from "vue";
+import { computed, nextTick, reactive, ref, toRefs, useId } from "vue";
 import { useDisplay } from "vuetify";
 import AppDialogShell from "../../ui/AppDialogShell.vue";
 import AppActionButton from "../../ui/AppActionButton.vue";
@@ -22,6 +22,7 @@ export const SinglesPurchasingCard = {
     AppToolbarCard
   },
   setup() {
+    const config = useSinglesConfigPorts();
     const purchasing = useSinglesPurchasingPorts();
     const showInventorySettings = ref(false);
     const inventoryControlId = useId();
@@ -35,7 +36,8 @@ export const SinglesPurchasingCard = {
     }
 
     return {
-      ...useSinglesMobileSelection(useSinglesConfigPorts(), purchasing),
+      ...useSinglesMobileSelection(config, purchasing),
+      currentLotId: computed(() => config.currentLotId),
       isMobileInventory: useDisplay().smAndDown,
       showInventorySettings, inventoryControlId, toggleInventorySettings,
       ...toRefs(reactive(purchasing))

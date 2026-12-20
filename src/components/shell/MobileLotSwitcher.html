@@ -22,7 +22,7 @@
         {{ selectedLotItem?.title || t('shellNoLotTitle') }}
         <v-chip v-if="selectedLotItem?.isAwaitingReceipt" size="x-small" color="warning" variant="tonal">{{ t('lotReceiptAwaitingBadge') }} · {{ selectedLotItem.expectedReceiptDate }}</v-chip>
       </span>
-      <span class="mobile-lot-switcher__subtitle">{{ lotSummarySubtitle }}</span>
+      <span v-if="lotSummarySubtitle" class="mobile-lot-switcher__subtitle">{{ lotSummarySubtitle }}</span>
     </span>
     <span class="mobile-lot-switcher__trailing">
       <shopify-link-indicator v-if="selectedLotItem?.shopifyLink" :link="selectedLotItem.shopifyLink" :t="t" />

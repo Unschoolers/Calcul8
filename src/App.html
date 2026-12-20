@@ -123,7 +123,7 @@
           @click.capture="onTabClickCapture"
         >
         <v-fab
-          v-if="currentTab === 'config' && currentLotType === 'singles'"
+          v-if="currentTab === 'config' && currentLotType === 'singles' && !$vuetify?.display?.smAndDown"
           id="guided-onboarding-singles-add-fab"
           data-driver-target="guided-onboarding-singles-add-fab"
           icon="mdi-plus"
@@ -180,12 +180,15 @@
         <system-configuration-dialog></system-configuration-dialog>
 
         <!-- New Lot Modal -->
-        <app-dialog-shell v-model="showNewLotModal" :title="t('newLotTitle')" :max-width="400" @update:model-value="!$event && (newLotImage = '', firstInventoryPurchaseDraft && stopGuidedOnboarding())">
+        <app-dialog-shell v-model="showNewLotModal" :title="t('newLotTitle')" :max-width="400"
+          :variant="firstInventoryPurchaseDraft ? 'compact' : 'standard'"
+          @update:model-value="!$event && (newLotImage = '', firstInventoryPurchaseDraft && stopGuidedOnboarding())">
           <app-form-layout id="guided-onboarding-new-lot-card" data-driver-target="guided-onboarding-new-lot-card">
               <v-text-field id="guided-onboarding-lot-name-field" v-model="lotNameDraft" :label="t('lotNameLabel')" variant="outlined"
+                :density="firstInventoryPurchaseDraft ? 'comfortable' : 'default'" :hide-details="!!firstInventoryPurchaseDraft"
                 @keyup.enter="createNewLot"></v-text-field>
               <v-text-field v-if="firstInventoryPurchaseDraft?.lotType === 'singles'" v-model="firstInventoryItemName"
-                :label="t('onboardingPreviewItemName')" variant="outlined" class="mt-2" required
+                :label="t('onboardingPreviewItemName')" variant="outlined" density="comfortable" hide-details required
                 @keyup.enter="createNewLot"></v-text-field>
               <v-text-field v-if="!firstInventoryPurchaseDraft" v-model="newLotExpectedReceiptDate" type="date" clearable :label="t('lotReceiptExpectedDateLabel')" :hint="t('lotReceiptDateHint')" persistent-hint variant="outlined" density="compact" class="mt-2" />
               <lot-image-editor v-if="showNewLotModal && !firstInventoryPurchaseDraft" v-model="newLotImage" :t="t" @busy="newLotImageBusy = $event" />
@@ -207,12 +210,12 @@
                 :label="t('configWhatnotVerticalLabel')"
                 :placeholder="t('configWhatnotVerticalRequired')"
                 variant="outlined"
-                density="compact"
-                class="mt-3"
+                :density="firstInventoryPurchaseDraft ? 'comfortable' : 'compact'"
+                :class="{ 'mt-3': !firstInventoryPurchaseDraft }"
                 hide-details
                 required
               ></v-select>
-              <div v-if="firstInventoryPurchaseDraft && newLotPriceEstimate !== null" class="onboarding-intro-card__result mt-3" role="status">
+              <div v-if="firstInventoryPurchaseDraft && newLotPriceEstimate !== null" class="onboarding-intro-card__result" role="status">
                 <span>{{ t('onboardingPreviewSuggested') }}</span>
                 <strong>{{ formatCurrency(newLotPriceEstimate) }} {{ firstInventoryPurchaseDraft.currency }}</strong>
               </div>

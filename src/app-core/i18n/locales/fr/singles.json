@@ -121,7 +121,7 @@
   "singlesInventoryCountOne": "{{count}} item",
   "singlesInventoryCountOther": "{{count}} items",
   "singlesInventorySettingsAction": "Paramètres d’inventaire",
-  "singlesMobileSearchPlaceholder": "Rechercher par nom ou numéro",
+  "singlesMobileSearchPlaceholder": "Nom ou numéro",
   "singlesMobileSelectRowsAction": "Sélectionner des lignes",
   "singlesMobileSortAction": "Trier l’inventaire ({{sort}})",
   "singlesMobileStockLabel": "En stock / total : {{count}}",

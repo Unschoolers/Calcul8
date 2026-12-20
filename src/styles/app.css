@@ -1287,6 +1287,7 @@
   }
 
   .whatnot-review-row .v-btn-toggle {
+    gap: var(--app-space-1);
     display: grid !important;
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
@@ -1468,6 +1469,12 @@
         font-size: 1.2rem;
       }
     }
+    @media (max-width: 400px) {
+      .app-shell-bottom-nav .v-btn {
+        flex-basis: auto;
+      }
+    }
+
     @keyframes sync-spin {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
