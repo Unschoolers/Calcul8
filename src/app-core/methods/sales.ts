@@ -199,6 +199,7 @@ async function persistSaleEditorDraft(
     return { kind: "failure", error: new Error(saveResult.message), stage: "local" };
   }
 
+  saleDraftScopes.set(context.newSale, isCurrentScope);
   if (requiresSaleReceiptConfirmation(currentLot, saveResult.sale, previousSale)) {
     const skipped = await confirmSaleReceipt(context, currentLot);
     if (skipped) return skipped;
@@ -348,7 +349,6 @@ export const salesMethods = {
     }
     const draft = this.newSale;
     const isCurrentScope = saleDraftScopes.get(draft) ?? captureSaleEditorScope(this);
-    saleDraftScopes.set(draft, isCurrentScope);
     const isOriginatingDraft = () => isCurrentScope() && this.newSale === draft;
     if (!isCurrentScope()) {
       this.saleEditorValidation = {

@@ -48,7 +48,7 @@ function purchaseSetupOverrides(lotType: LotType, mode: CreateNewLotOptions["pur
 
 function firstPurchaseSetup(initialPurchase: FirstInventoryPurchaseDraft | null): Partial<LotSetup> {
   if (!initialPurchase) return {};
-  if (initialPurchase.lotType === "singles") return { currency: initialPurchase.currency };
+  if (isSinglesLot(initialPurchase)) return { currency: initialPurchase.currency };
   return {
     currency: initialPurchase.currency,
     costInputMode: "total",

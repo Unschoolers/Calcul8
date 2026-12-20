@@ -10,7 +10,7 @@ import type {
 } from "../context/commerce.ts";
 import { replaceRootLotSales } from "../shared/sales-root-state.ts";
 import { voidBackgroundPersistence } from "../shared/persistence-outcomes.ts";
-import { getLotType, isSinglesLot, normalizeLotType } from "../shared/lot-types.ts";
+import { getLotType, isBulkLot, isSinglesLot, normalizeLotType } from "../shared/lot-types.ts";
 import { normalizeSinglesCatalogSource } from "../shared/singles-catalog-source.ts";
 import {
   getScopedLastLotStorageKey,
@@ -80,7 +80,7 @@ function readFirstInventoryPurchase(context: LotConfigurationContext): {
     return null;
   }
   const itemName = context.firstInventoryItemName.trim();
-  if (purchase.lotType === "singles" && !itemName) {
+  if (isSinglesLot(purchase) && !itemName) {
     context.notify(context.t("onboardingPreviewItemNameRequired"), "warning");
     return null;
   }
@@ -312,7 +312,7 @@ export const configLotMethods = {
       throw error;
     }
     const { lot: newLot, nextLotType, nextLotCatalogSource } = created;
-    if (firstPurchase.firstPurchase?.lotType === "bulk") {
+    if (isBulkLot(firstPurchase.firstPurchase)) {
       setFirstBulkPrices(this, newLot, firstPurchase.firstPurchase);
     }
     this.lots.push(newLot);
