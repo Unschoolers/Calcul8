@@ -23,7 +23,7 @@ export type SinglesRowsContext = {
   currency: "CAD" | "USD";
   lots: Lot[];
   singlesPurchases: SinglesPurchaseEntry[];
-  recalculateDefaultPrices(): void;
+  recalculateDefaultPrices(): boolean | void;
 };
 
 export type SinglesCsvWorkflowContext = SinglesCsvImportStateTarget & {
@@ -61,7 +61,7 @@ export function removeSinglesPurchaseRowById(rows: SinglesPurchaseEntry[], rowId
   return removeById(rows, rowId);
 }
 
-export function syncSinglesPurchaseRows(context: SinglesRowsContext): void {
+export function syncSinglesPurchaseRows(context: SinglesRowsContext): boolean | void {
   if (context.currentLotType !== "singles") return;
   const lot = resolveCurrentLot(context.lots, context.currentLotId);
   const defaultMarketValueCurrency = resolveDefaultSinglesMarketValueCurrency(
@@ -78,8 +78,11 @@ export function syncSinglesPurchaseRows(context: SinglesRowsContext): void {
 
   if (!isSinglesLot(lot)) return;
 
+  const previous = lot.singlesPurchases;
   lot.singlesPurchases = [...normalizedRows];
-  context.recalculateDefaultPrices();
+  const saved = context.recalculateDefaultPrices();
+  if (saved === false) lot.singlesPurchases = previous;
+  return saved;
 }
 
 export function beginSinglesCsvImport(context: SinglesCsvWorkflowContext, rawCsv: string): boolean {

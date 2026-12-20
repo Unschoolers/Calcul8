@@ -13,6 +13,10 @@
 }
 
 .sale-editor-form {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
   display: grid;
   gap: var(--app-space-3);
 }
@@ -223,4 +227,45 @@
   .sale-editor-singles-add-btn {
     width: auto;
   }
+}
+
+.sale-editor-conflict,
+.sale-editor-validation {
+  margin-block-end: var(--app-space-3);
+  overflow-wrap: anywhere;
+}
+
+.sale-editor-conflict-details {
+  inline-size: 100%;
+  text-align: start;
+}
+
+.sale-editor-conflict-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--app-space-2);
+  margin-block-start: var(--app-space-2);
+}
+
+.sale-editor-conflict-fields dd {
+  white-space: pre-line;
+  margin: 0;
+}
+
+.sale-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--app-space-2);
+  width: 100%;
+}
+
+.sale-editor-actions .v-btn {
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
+.sale-editor-actions .v-btn__content {
+  text-align: end;
+  white-space: normal;
 }

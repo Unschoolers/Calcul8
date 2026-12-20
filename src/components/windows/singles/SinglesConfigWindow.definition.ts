@@ -352,6 +352,7 @@ export const singlesConfigWindowDefinition = {
       showSinglesInfoNotice: true,
       isSinglesMarketRefreshBusy: false,
       showSinglesRowEditor: false,
+      singlesEditorSubmitted: false,
       showFullySoldSingles: false,
       singlesSearchQuery: "",
       isDesktopSelectMode: false,

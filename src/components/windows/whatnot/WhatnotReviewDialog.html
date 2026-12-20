@@ -10,103 +10,61 @@
         <v-icon class="mr-2">mdi-shopping</v-icon>
         {{ t('whatnotReviewTitle') }}
       </div>
-      <app-action-button
-        action="close"
-        icon-only
+      <v-btn
+        icon="mdi-close"
+        class="app-touch-target"
         variant="text"
-        :label="t('whatnotReviewCloseAction')"
         :title="t('whatnotReviewCloseAction')"
         :aria-label="t('whatnotReviewCloseAction')"
         @click="closeWhatnotReviewDialog"
-      ></app-action-button>
+      ></v-btn>
     </div>
   </template>
-  <app-form-layout :responsive="false" sticky-actions>
+  <app-form-layout :responsive="false">
     <div class="whatnot-review-content">
-      <div class="whatnot-review-summary app-summary-panel mb-4">
-        <div class="text-medium-emphasis">
+      <div v-if="whatnotReviewRows.length && !whatnotConfirmationRetryPayload" class="whatnot-review-summary app-summary-panel mb-4">
+        <p class="text-body-2 text-medium-emphasis">
           {{ t('whatnotReviewSummaryIntro', { scope: activeScopeType === 'workspace' ? currentWorkspaceName : t('personalLabel') }) }}
-        </div>
-        <div class="whatnot-review-summary__chips">
-          <v-chip size="small" color="warning" variant="tonal">
-            {{ t('whatnotReviewNeedsReviewCount', { count: whatnotReviewDecisionSummary.manualReviewCount }) }}
-          </v-chip>
-          <v-chip size="small" color="success" variant="tonal">
-            {{ t('whatnotReviewActionCreateSelectedCount', { count: whatnotReviewDecisionSummary.createCount }) }}
-          </v-chip>
-          <v-chip
-            v-if="whatnotReviewDecisionSummary.splitCount > 0"
-            size="small"
-            color="info"
-            variant="tonal"
-          >
-            {{ t('whatnotReviewActionSplitSelectedCount', { count: whatnotReviewDecisionSummary.splitCount }) }}
-          </v-chip>
-          <v-chip size="small" color="warning" variant="tonal">
-            {{ t('whatnotReviewActionUpdateSelectedCount', { count: whatnotReviewDecisionSummary.updateCount }) }}
-          </v-chip>
-          <v-chip size="small" variant="tonal">
-            {{ t('whatnotReviewActionSkipSelectedCount', { count: whatnotReviewDecisionSummary.skipCount }) }}
-          </v-chip>
-          <v-chip
-            v-if="whatnotReviewDecisionSummary.alreadyImportedCount > 0"
-            size="small"
-            color="info"
-            variant="tonal"
-          >
-            {{ t('whatnotReviewAlreadyImportedCount', { count: whatnotReviewDecisionSummary.alreadyImportedCount }) }}
-          </v-chip>
-          <v-chip
-            v-if="whatnotReviewDecisionSummary.changedCount > 0"
-            size="small"
+        </p>
+        <div class="whatnot-review-summary__queues" role="group" :aria-label="t('whatnotReviewQueuesLabel')">
+          <v-btn
             color="warning"
-            variant="tonal"
+            :variant="reviewQueue === 'attention' ? 'tonal' : 'outlined'"
+            :aria-pressed="reviewQueue === 'attention'"
+            @click="selectReviewQueue('attention')"
           >
-            {{ t('whatnotReviewChangedCount', { count: whatnotReviewDecisionSummary.changedCount }) }}
-          </v-chip>
-          <v-chip
-            v-if="whatnotReviewDecisionSummary.missingIdentityCount > 0"
-            size="small"
-            color="error"
-            variant="tonal"
+            {{ t('whatnotReviewNeedsReviewCount', { count: reviewQueues.attention.length }) }}
+          </v-btn>
+          <v-btn
+            color="success"
+            :variant="reviewQueue === 'ready' ? 'tonal' : 'outlined'"
+            :aria-pressed="reviewQueue === 'ready'"
+            @click="selectReviewQueue('ready')"
           >
-            {{ t('whatnotReviewMissingIdentityCount', { count: whatnotReviewDecisionSummary.missingIdentityCount }) }}
-          </v-chip>
-          <v-chip
-            v-if="whatnotReviewDecisionSummary.blockedCount > 0"
-            size="small"
-            color="error"
-            variant="outlined"
+            {{ t('whatnotReviewConfirmReadyCount', { count: reviewQueues.ready.length }) }}
+          </v-btn>
+          <v-btn
+            :variant="reviewQueue === 'skipped' ? 'tonal' : 'outlined'"
+            :aria-pressed="reviewQueue === 'skipped'"
+            @click="selectReviewQueue('skipped')"
           >
-            {{ t('whatnotReviewBlockedCount', { count: whatnotReviewDecisionSummary.blockedCount }) }}
-          </v-chip>
+            {{ t('whatnotReviewSkippedQueueCount', { count: reviewQueues.skipped.length }) }}
+          </v-btn>
         </div>
+        <p v-if="reviewQueue === 'skipped' && skippedDuplicateCount" class="text-caption text-medium-emphasis">
+          {{ t('whatnotReviewAlreadyImportedCount', { count: skippedDuplicateCount }) }}
+        </p>
       </div>
 
-      <div
-        v-if="whatnotReviewRows.length > 0"
-        class="whatnot-review-mobile-summary app-summary-panel"
+      <v-alert
+        v-if="whatnotConfirmationRetryPayload"
+        type="info"
+        variant="tonal"
+        density="compact"
+        class="mb-4"
       >
-        <div class="whatnot-review-mobile-summary__copy">
-          <div class="whatnot-review-mobile-summary__title">
-            {{ t('whatnotReviewMobileProgressLabel') }}
-          </div>
-          <div class="whatnot-review-mobile-summary__body">
-            {{ t('whatnotReviewMobileReadySummary', {
-              ready: whatnotReviewDecisionSummary.readyCount,
-              total: whatnotReviewRows.length
-            }) }}
-          </div>
-        </div>
-        <div class="whatnot-review-mobile-summary__chips">
-          <v-chip size="small" color="warning" variant="tonal">
-            {{ t('whatnotReviewNeedsReviewCount', { count: whatnotReviewDecisionSummary.manualReviewCount }) }}
-          </v-chip>
-          <v-chip size="small" color="info" variant="tonal">
-            {{ t('whatnotReviewConfirmReadyCount', { count: whatnotReviewDecisionSummary.readyCount }) }}
-          </v-chip>
-        </div>
-      </div>
+        {{ t('whatnotReviewRetryLockedNotice') }}
+      </v-alert>
 
       <v-alert
         v-if="activeScopeType === 'workspace' && !isCurrentWorkspaceOwner && whatnotConnectionSummary?.connected"
@@ -128,41 +86,26 @@
         :body="t('whatnotReviewEmptyState')"
       ></app-empty-state>
 
-      <div v-else class="whatnot-review-rows">
-        <div
-          v-for="group in whatnotReviewGroups"
-          :key="group.key"
-          class="whatnot-review-group mb-4"
-        >
-          <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-2 px-1">
-            <div>
-              <div class="text-subtitle-2 font-weight-bold">
-                {{ group.buyerLabel }}
-              </div>
-              <div class="text-caption text-medium-emphasis">
-                {{ group.listingLabel }}
-                <template v-if="group.orderDateLabel">
-                  • {{ formatDate(group.orderDateLabel) }}
-                </template>
-              </div>
-            </div>
-            <div class="d-flex flex-wrap ga-2">
-              <v-chip size="small" variant="outlined">
-                {{ t('whatnotReviewRowCountLabel', { count: group.rows.length, suffix: group.rows.length === 1 ? '' : 's' }) }}
-              </v-chip>
-            </div>
-          </div>
-
+      <div v-else ref="reviewContent" class="whatnot-review-rows">
+        <template v-if="activeReviewRow && !whatnotConfirmationRetryPayload">
+          <v-btn
+            variant="text"
+            prepend-icon="mdi-arrow-left"
+            class="whatnot-review-nav mb-2"
+            @click="showReviewQueueList"
+          >
+            {{ t('whatnotReviewBackToRows') }}
+          </v-btn>
           <v-card
-            v-for="row in group.rows"
+            v-for="row in [activeReviewRow]"
             :key="row.rowId"
-            :class="['mb-3', 'whatnot-review-row', 'app-section-card', { 'whatnot-review-row--skipped': row.skipImport }]"
+            class="whatnot-review-row app-section-card"
             variant="outlined"
           >
           <v-card-text>
             <div class="d-flex flex-wrap align-center justify-space-between ga-2 mb-3">
               <div class="whatnot-review-row__copy">
-                <div class="text-subtitle-1 font-weight-bold">{{ row.title || row.externalOrderId }}</div>
+                <h3 class="text-subtitle-1 font-weight-bold" tabindex="-1">{{ row.title || row.externalOrderId }}</h3>
                 <div class="text-caption text-medium-emphasis whatnot-review-row__headline-meta">
                   {{ t('whatnotReviewOrderLabel', { id: row.externalOrderId }) }}
                   <template v-if="row.sku"> • SKU {{ row.sku }}</template>
@@ -182,35 +125,17 @@
                 </v-chip>
                 <v-chip
                   size="small"
-                  variant="tonal"
-                  :color="row.action === 'update' ? 'warning' : (row.action === 'skip' ? 'default' : 'success')"
-                >
-                  {{ whatnotAutomaticActionLabel(row) }}
-                </v-chip>
-                <v-chip
-                  size="small"
-                  variant="tonal"
-                  :color="whatnotReviewActionColor(whatnotSelectedImportAction(row))"
-                >
-                  {{ whatnotSelectedImportActionLabel(row) }}
-                </v-chip>
-                <v-chip
-                  size="small"
                   variant="outlined"
                   :color="row.matchSource === 'remembered' ? 'success' : (row.matchSource === 'title' ? 'info' : 'default')"
                 >
                   {{ row.matchSource === 'remembered' ? t('whatnotReviewRememberedMatchLabel') : (row.matchSource === 'title' ? t('whatnotReviewTitleSuggestionLabel') : t('whatnotReviewNeedsMappingLabel')) }}
                 </v-chip>
-                <v-chip
-                  v-if="row.requiresManualReview && !row.skipImport"
-                  size="small"
-                  color="warning"
-                  variant="tonal"
-                >
-                  {{ t('whatnotReviewManualReviewLabel') }}
-                </v-chip>
               </div>
             </div>
+
+            <p v-if="whatnotReviewIssueLabel(row)" class="text-body-2 mb-3" role="status">
+              {{ t(whatnotReviewIssueLabel(row)) }}
+            </p>
 
             <div
               v-if="row.manualDuplicateCandidate"
@@ -371,7 +296,7 @@
               <v-col cols="12" md="2">
                 <v-text-field
                   v-if="row.selectedSaleType === 'rtyh'"
-                  v-model.number="row.selectedPacksCount"
+                  :model-value="row.selectedPacksCount"
                   :label="t('whatnotReviewSinglesItemsSoldLabel')"
                   type="number"
                   min="1"
@@ -395,13 +320,47 @@
                 • {{ t('whatnotReviewReadyToUpdateNotice') }}
               </template>
             </div>
+            <div class="whatnot-review-resolution mt-4">
+              <v-btn
+                color="primary"
+                variant="tonal"
+                class="whatnot-review-nav"
+                append-icon="mdi-arrow-right"
+                :disabled="isConfirmingWhatnotImport || !!whatnotReviewIssueLabel(row)"
+                @click="resolveReviewRow(row)"
+              >
+                {{ t('whatnotReviewResolveDecision') }}
+              </v-btn>
+            </div>
           </v-card-text>
           </v-card>
-        </div>
+        </template>
+        <template v-else-if="!whatnotConfirmationRetryPayload">
+          <h3 class="text-subtitle-1 font-weight-bold mb-2" tabindex="-1">
+            {{ t(reviewQueueLabels[reviewQueue]) }}
+          </h3>
+          <p v-if="!reviewQueues[reviewQueue].length" class="text-body-2 text-medium-emphasis" role="status">
+            {{ t(reviewQueue === 'attention' ? 'whatnotReviewQueueResolved' : 'whatnotReviewQueueEmpty') }}
+          </p>
+          <v-list v-else class="whatnot-review-queue" lines="two">
+            <v-list-item
+              v-for="row in reviewQueues[reviewQueue]"
+              :key="row.rowId"
+              :title="row.title || row.externalOrderId"
+              :subtitle="whatnotReviewQueueRowSubtitle(row)"
+              append-icon="mdi-chevron-right"
+              tag="button"
+              type="button"
+              role="button"
+              @click="editReviewRow(row)"
+            ></v-list-item>
+          </v-list>
+        </template>
       </div>
     </div>
-    <template #actions>
-      <div class="d-flex align-center justify-space-between flex-wrap ga-2 w-100">
+  </app-form-layout>
+  <template #actions>
+      <div class="whatnot-review-footer">
         <div class="d-flex align-center ga-2">
           <app-action-button
             v-if="whatnotReviewRows.length > 0"
@@ -423,20 +382,13 @@
             {{ t('commonClose') }}
           </app-action-button>
         </div>
-        <div class="d-flex align-center ga-2">
-          <v-chip
-            v-if="whatnotReviewRows.length > 0"
-            size="small"
-            variant="tonal"
-            color="info"
-          >
-            {{ t('whatnotReviewConfirmReadyCount', { count: whatnotReviewDecisionSummary.readyCount }) }}
-          </v-chip>
+        <div class="whatnot-review-footer__confirm">
           <app-action-button
             action="import"
+            block
             color="primary"
             icon="mdi-check-bold"
-            :disabled="isConfirmingWhatnotImport || whatnotReviewRows.length === 0 || whatnotReviewDecisionSummary.blockedCount > 0"
+            :disabled="isConfirmingWhatnotImport || whatnotReviewRows.length === 0 || (!whatnotConfirmationRetryPayload && (reviewQueues.attention.length > 0 || !!activeReviewRow))"
             :loading="isConfirmingWhatnotImport"
             :label="t('whatnotReviewImportReviewedSalesAction')"
             @click="confirmWhatnotImportBatch"
@@ -445,6 +397,5 @@
           </app-action-button>
         </div>
       </div>
-    </template>
-  </app-form-layout>
+  </template>
 </app-dialog-shell>

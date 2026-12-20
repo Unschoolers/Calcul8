@@ -14,7 +14,8 @@ export const singlesConfigPortKeys = [
   "singlesCsvMapLanguage", "singlesCsvMapCost", "singlesCsvMapQuantity", "singlesCsvMapMarketValue",
   "saveLotsToStorage", "removeSinglesPurchaseRow", "onSinglesPurchaseRowsChange", "importSinglesPurchasesCsv",
   "confirmSinglesPurchasesCsvImport", "cancelSinglesPurchasesCsvImport", "formatCurrency", "t", "onPurchaseConfigChange", "notify",
-  "askConfirmation"
+  "askConfirmation", "sales", "activeScopeType", "activeWorkspaceId", "googleAuthEpoch", "shopifyConnectionShop",
+  "shopifyBindingsScope", "shopifyBindingsSummary"
 ] as const;
 
 type SinglesConfigCapabilitySource = AppState & CommerceComputedState & CommerceMethodState & RuntimeMethodState;
@@ -52,7 +53,7 @@ export const singlesPurchasingPortKeys = [
   "isSinglesEntryFullySold", "getSinglesEntryStockLabel", "getSinglesEntryMarketTotalInSellingCurrency",
   "getSinglesEntryMarketValueInSellingCurrency", "confirmRemoveSinglesPurchaseRow", "mobileRenderedSinglesPurchases",
   "openSinglesRowEditor", "hasMoreMobileSinglesRows", "loadMoreMobileRows", "nextMobileSinglesBatchCount",
-  "remainingMobileSinglesRows", "mobileSortLabel", "cycleMobileSort"
+  "remainingMobileSinglesRows", "mobileSortLabel", "cycleMobileSort", "getSinglesSoldQuantity", "getSinglesEntryMarketValueCurrency"
 ] as const satisfies readonly (keyof SinglesWindowThis)[];
 
 const singlesPurchasingRequiredFunctionKeys = [
@@ -63,7 +64,7 @@ const singlesPurchasingRequiredFunctionKeys = [
   "conditionShortLabel", "languageShortLabel", "openSinglesImagePreview", "getSinglesEntryPreviewImage",
   "isSinglesEntryFullySold", "getSinglesEntryStockLabel", "getSinglesEntryMarketTotalInSellingCurrency",
   "getSinglesEntryMarketValueInSellingCurrency", "confirmRemoveSinglesPurchaseRow", "openSinglesRowEditor",
-  "loadMoreMobileRows", "cycleMobileSort", "fmtCurrency"
+  "loadMoreMobileRows", "cycleMobileSort", "fmtCurrency", "getSinglesSoldQuantity", "getSinglesEntryMarketValueCurrency"
 ] as const satisfies readonly (keyof SinglesWindowThis)[];
 
 export type SinglesPurchasingPorts = Pick<SinglesWindowThis, typeof singlesPurchasingPortKeys[number]>

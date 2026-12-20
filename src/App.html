@@ -180,13 +180,16 @@
         <system-configuration-dialog></system-configuration-dialog>
 
         <!-- New Lot Modal -->
-        <app-dialog-shell v-model="showNewLotModal" :title="t('newLotTitle')" :max-width="400" @update:model-value="!$event && (newLotImage = '')">
+        <app-dialog-shell v-model="showNewLotModal" :title="t('newLotTitle')" :max-width="400" @update:model-value="!$event && (newLotImage = '', firstInventoryPurchaseDraft && stopGuidedOnboarding())">
           <app-form-layout id="guided-onboarding-new-lot-card" data-driver-target="guided-onboarding-new-lot-card">
               <v-text-field id="guided-onboarding-lot-name-field" v-model="lotNameDraft" :label="t('lotNameLabel')" variant="outlined"
                 @keyup.enter="createNewLot"></v-text-field>
-              <v-text-field v-model="newLotExpectedReceiptDate" type="date" clearable :label="t('lotReceiptExpectedDateLabel')" :hint="t('lotReceiptDateHint')" persistent-hint variant="outlined" density="compact" class="mt-2" />
-              <lot-image-editor v-if="showNewLotModal" v-model="newLotImage" :t="t" @busy="newLotImageBusy = $event" />
-              <v-btn-toggle v-model="newLotType" mandatory divided density="compact" variant="outlined"
+              <v-text-field v-if="firstInventoryPurchaseDraft?.lotType === 'singles'" v-model="firstInventoryItemName"
+                :label="t('onboardingPreviewItemName')" variant="outlined" class="mt-2" required
+                @keyup.enter="createNewLot"></v-text-field>
+              <v-text-field v-if="!firstInventoryPurchaseDraft" v-model="newLotExpectedReceiptDate" type="date" clearable :label="t('lotReceiptExpectedDateLabel')" :hint="t('lotReceiptDateHint')" persistent-hint variant="outlined" density="compact" class="mt-2" />
+              <lot-image-editor v-if="showNewLotModal && !firstInventoryPurchaseDraft" v-model="newLotImage" :t="t" @busy="newLotImageBusy = $event" />
+              <v-btn-toggle v-if="!firstInventoryPurchaseDraft" v-model="newLotType" mandatory divided density="compact" variant="outlined"
                 class="mt-2 segment-toggle app-form-row app-responsive-segment-toggle">
                 <v-btn class="app-touch-target" value="bulk" size="small">{{ t('commonBulk') }}</v-btn>
                 <v-btn class="app-touch-target" value="singles" size="small">{{ t('commonSingles') }}</v-btn>
@@ -209,7 +212,11 @@
                 hide-details
                 required
               ></v-select>
-              <div v-if="newLotType === 'singles'" class="mt-3">
+              <div v-if="firstInventoryPurchaseDraft && newLotPriceEstimate !== null" class="onboarding-intro-card__result mt-3" role="status">
+                <span>{{ t('onboardingPreviewSuggested') }}</span>
+                <strong>{{ formatCurrency(newLotPriceEstimate) }} {{ firstInventoryPurchaseDraft.currency }}</strong>
+              </div>
+              <div v-if="newLotType === 'singles' && !firstInventoryPurchaseDraft" class="mt-3">
                 <div class="text-caption text-medium-emphasis mb-2">{{ t('itemCatalogSourceLabel') }}</div>
                 <v-btn-toggle v-model="newLotCatalogSource" mandatory divided density="compact" variant="outlined"
                   class="segment-toggle app-responsive-segment-toggle">
@@ -220,8 +227,8 @@
               </div>
             <template #actions>
               <v-spacer></v-spacer>
-              <v-btn class="app-touch-target" variant="text" @click="showNewLotModal = false; newLotImage = ''">{{ t('commonCancel') }}</v-btn>
-              <v-btn id="guided-onboarding-create-lot-btn" class="app-touch-target" color="primary" :disabled="newLotImageBusy" @click="createNewLot">{{ t('commonCreate') }}</v-btn>
+              <v-btn class="app-touch-target" variant="text" @click="showNewLotModal = false; newLotImage = ''; if (firstInventoryPurchaseDraft) stopGuidedOnboarding()">{{ t('commonCancel') }}</v-btn>
+              <v-btn id="guided-onboarding-create-lot-btn" class="app-touch-target" color="primary" :disabled="newLotImageBusy || (!!firstInventoryPurchaseDraft && !newLotWhatnotVertical)" @click="createNewLot">{{ t('commonCreate') }}</v-btn>
             </template>
           </app-form-layout>
         </app-dialog-shell>

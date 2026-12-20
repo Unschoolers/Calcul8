@@ -16,7 +16,7 @@ import { configLotMethods } from "../../src/app-core/methods/config-lots.ts";
 import WorkspaceModals from "../../src/components/shell/WorkspaceModals.vue";
 import WheelCreateGameDialog from "../../src/components/windows/game/dialogs/WheelCreateGameDialog.vue";
 import WhatnotCsvImportDialog from "../../src/components/windows/whatnot/WhatnotCsvImportDialog.vue";
-import { commerceDialogPortsKey } from "../../src/components/modals/commerceDialogPorts.ts";
+import { createCommerceDialogPorts, commerceDialogPortsKey } from "../../src/components/modals/commerceDialogPorts.ts";
 import { shellPortsKey } from "../../src/components/shell/shellPorts.ts";
 import { createWorkspaceDialogPorts, workspaceDialogPortsKey } from "../../src/components/shell/workspaceDialogPorts.ts";
 import { createConfigWindowPorts, configWindowPortsKey } from "../../src/components/windows/config/configWindowPorts.ts";
@@ -520,6 +520,46 @@ describe("workflow dialog scenarios", () => {
 
     expect(cancelSale).toHaveBeenCalledOnce();
     expect(saveSale).not.toHaveBeenCalled();
+  });
+
+  test("reviews the latest version and retains the sale draft after a conflict", async () => {
+    const original = { id: 5, type: "pack", quantity: 1, price: 18, date: "2026-07-15", buyerShipping: 0, memo: "First note" };
+    const ctx = saleEditorContext();
+    renderWithCapabilities(SaleEditorModal, commerceDialogPortsKey, {
+      ...ctx,
+      currentLotType: "bulk",
+      editingSale: original,
+      t: (key: string) => translateAppMessage("en", key),
+      saleEditorConflict: { state: "review", pendingSaleId: 5, latest: { ...original, price: 35, memo: "Cloud note" } }
+    });
+
+    expect(screen.getByText("Cloud note")).toBeVisible();
+    expect(screen.getByText("$35.00")).toBeVisible();
+    expect(screen.getByRole("spinbutton", { name: "Price per item" })).toHaveValue(20);
+    expect(ctx.saveSale).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Apply my edits" }));
+    expect(ctx.saveSale).toHaveBeenCalledExactlyOnceWith(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(ctx.cancelSale).toHaveBeenCalledOnce();
+  });
+
+  test("focuses the invalid sale field and clears its message after correction", async () => {
+    const ctx = reactive({
+      ...saleEditorContext(),
+      saleEditorValidation: null as { message: string; field: "quantity" } | null
+    });
+    ctx.saveSale.mockImplementation(() => {
+      ctx.saleEditorValidation = { message: "Enter a quantity above zero", field: "quantity" };
+    });
+    renderWithCapabilities(SaleEditorModal, commerceDialogPortsKey, createCommerceDialogPorts(ctx as never));
+
+    await fireEvent.click(screen.getByRole("button", { name: "Add sale" }));
+    const quantity = screen.getByRole("spinbutton", { name: "Quantity" });
+    expect(screen.getByText("Enter a quantity above zero")).toBeVisible();
+    expect(quantity).toHaveFocus();
+
+    await fireEvent.update(quantity, "2");
+    expect(screen.queryByText("Enter a quantity above zero")).toBeNull();
   });
 
   test("renders the French sale editor labels through the real translator", () => {

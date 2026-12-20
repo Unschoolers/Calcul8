@@ -3,8 +3,10 @@ import { afterEach, beforeEach, test, vi } from "vitest";
 import { appWatch } from "../src/app-core/watch.ts";
 import type { Lot } from "../src/types/app.ts";
 import { makeLot } from "./helpers/fixtures.ts";
+import { createDefaultSystemPricingDefaults } from "../src/app-core/shared/system-pricing-defaults.ts";
 
 import { configLotMethods } from "../src/app-core/methods/config-lots.ts";
+import { commerceProxyComputed } from "../src/app-core/computed/commerce-proxies.ts";
 
 type Ctx = Record<string, unknown>;
 
@@ -1192,4 +1194,65 @@ test("creating a lot stores only its own image and clears the next draft", () =>
   ctx.newLotName = "Next"; ctx.newLotWhatnotVertical = "tcg";
   configLotMethods.createNewLot.call(ctx as never);
   assert.equal((ctx.lots as Lot[]).at(-1)?.image, undefined);
+});
+
+test.each(["bulk", "singles"] as const)("explicit %s creation saves the preview purchase in the new lot", (lotType) => {
+  const ctx = createContext({
+    lots: [],
+    currentLotId: null,
+    activeScopeType: "personal",
+    guidedOnboardingStatus: "running",
+    firstInventoryPurchaseDraft: { lotType, totalCost: 20, quantity: 2, currency: "CAD" },
+    firstInventoryItemName: "First item",
+    newLotName: "First inventory",
+    newLotType: lotType,
+    newLotWhatnotVertical: null,
+    systemPricingDefaults: createDefaultSystemPricingDefaults(15),
+    whatnotFeeSummary: { currentTier: 0, periodStart: "2026-10-19" },
+    getCurrentSetup: () => configLotMethods.getCurrentSetup.call(ctx as never)
+  });
+
+  assert.equal(commerceProxyComputed.newLotPriceEstimate.call(ctx as never), null);
+  configLotMethods.createNewLot.call(ctx as never);
+  assert.equal((ctx.lots as Lot[]).length, 0);
+
+  ctx.newLotWhatnotVertical = "sports";
+  assert.equal(commerceProxyComputed.newLotPriceEstimate.call(ctx as never), 13.25);
+
+  ctx.newLotWhatnotVertical = "coins";
+  const updatedPrice = commerceProxyComputed.newLotPriceEstimate.call(ctx as never);
+  assert.equal(updatedPrice, 12.68);
+  configLotMethods.createNewLot.call(ctx as never);
+  const [lot] = ctx.lots as Lot[];
+  assert.ok(lot);
+  assert.equal(lot.lotType, lotType);
+  if (lotType === "bulk") {
+    assert.equal(lot.boxPriceCost, 20);
+    assert.equal(lot.boxesPurchased, 1);
+    assert.equal(lot.packsPerBox, 2);
+    assert.equal(lot.packPrice, updatedPrice);
+  } else {
+    assert.deepEqual(lot.singlesPurchases, [{
+      id: 1, item: "First item", cost: 10, quantity: 2, currency: "CAD", marketValue: 0
+    }]);
+  }
+});
+
+test("a failed first purchase write keeps the unsaved draft open for retry", () => {
+  const ctx = createContext({
+    lots: [], currentLotId: null, activeScopeType: "personal",
+    guidedOnboardingStatus: "running", showNewLotModal: true,
+    firstInventoryPurchaseDraft: { lotType: "singles", totalCost: 20, quantity: 2, currency: "CAD" },
+    firstInventoryItemName: "First item", newLotName: "First inventory", newLotType: "singles",
+    newLotWhatnotVertical: "tcg", saveLotsToStorage: vi.fn().mockReturnValueOnce(false),
+    getCurrentSetup: () => configLotMethods.getCurrentSetup.call(ctx as never)
+  });
+  configLotMethods.createNewLot.call(ctx as never);
+  assert.deepEqual(ctx.lots, []);
+  assert.equal(ctx.currentLotId, null);
+  assert.equal(ctx.showNewLotModal, true);
+  assert.equal(ctx.newLotName, "First inventory");
+  configLotMethods.createNewLot.call(ctx as never);
+  assert.equal((ctx.lots as Lot[]).length, 1);
+  assert.equal(ctx.showNewLotModal, false);
 });

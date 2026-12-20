@@ -19,7 +19,7 @@ const singlesConfigData = singlesConfigWindowDefinition.data as () => Record<str
 const singlesConfigMethods = Object.entries(singlesConfigWindowDefinition.methods as Record<string, unknown>)
   .filter(([, method]) => typeof method === "function") as Array<[string, (...args: unknown[]) => unknown]>;
 
-test("singles inventory table uses a larger unframed card image row", async () => {
+test("desktop singles inventory keeps its unframed card image row and mobile uses compact rows", async () => {
   const source = await readFile("src/components/windows/singles/SinglesConfigWindow.definition.ts", "utf8");
   const css = await readFile("src/components/windows/singles/SinglesConfigWindow.css", "utf8");
 
@@ -28,9 +28,8 @@ test("singles inventory table uses a larger unframed card image row", async () =
   assert.match(css, /\.singles-row-thumb \{[\s\S]*width: 64px;[\s\S]*height: 90px;/);
   assert.match(css, /\.singles-row-thumb \{[\s\S]*border: 0;/);
   assert.match(css, /\.singles-row-thumb img \{[\s\S]*object-fit: contain;/);
-  assert.match(css, /\.singles-mobile-item \{[\s\S]*min-height: 132px;/);
-  assert.match(css, /\.singles-mobile-thumb \{[\s\S]*width: 64px;[\s\S]*height: 90px;/);
-  assert.match(css, /\.singles-mobile-thumb \{[\s\S]*border: 0;/);
+  assert.match(css, /\.singles-mobile-item \{[^}]*min-height: 58px;/);
+  assert.match(css, /\.singles-mobile-thumb,\n\.singles-mobile-checkbox \{[^}]*width: var\(--app-touch-target-min\);[^}]*border: 0;/);
 });
 
 test("manual singles editor exposes image upload controls for custom inventory", async () => {

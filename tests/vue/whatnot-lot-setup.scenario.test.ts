@@ -1,5 +1,4 @@
 import { fireEvent, screen } from "@testing-library/vue";
-import { readFileSync } from "node:fs";
 import { defineComponent, h, reactive } from "vue";
 import { expect, test, vi } from "vitest";
 import { createInitialState } from "../../src/app-core/state.ts";
@@ -19,9 +18,6 @@ const summary: WhatnotFeePeriodSummary = {
   previousPeriodStart: "2026-08-24", previousPeriodEndExclusive: "2026-09-21"
 };
 const t = (key: string, values?: Record<string, unknown>) => `${key} ${Object.values(values ?? {}).join(" ")}`;
-const enConfig = JSON.parse(readFileSync("src/app-core/i18n/locales/en/config.json", "utf8")) as Record<string, string>;
-const frConfig = JSON.parse(readFileSync("src/app-core/i18n/locales/fr/config.json", "utf8")) as Record<string, string>;
-
 function SelectStub() {
   return defineComponent({
     name: "VSelect",
@@ -109,7 +105,7 @@ test("bulk setup renders the qualified French Whatnot estimate from its existing
   expect(document.querySelector(".whatnot-fee-summary")?.textContent).not.toMatch(/\{\{.*?\}\}/);
 });
 
-test("bulk setup explains starter values with no inventory and hides the explanation for a selected lot", async () => {
+test("bulk setup renders purchase values only for a selected lot", async () => {
   const state = createState("bulk");
   state.boxPriceCost = 70;
   state.boxesPurchased = 16;
@@ -117,7 +113,6 @@ test("bulk setup explains starter values with no inventory and hides the explana
   state.currentLotId = null;
   state.hasLotSelected = false;
   state.lots = [];
-  state.t = ((key: string) => (state.preferredLanguage === "en" ? enConfig[key] : frConfig[key]) ?? key) as typeof state.t;
   const view = renderWithApp(ConfigWindow, {
     global: {
       provide: { [configWindowPortsKey as symbol]: createConfigWindowPorts(state as never) },
@@ -125,20 +120,15 @@ test("bulk setup explains starter values with no inventory and hides the explana
     }
   });
 
-  expect(screen.getByText(enConfig.configNoInventoryExampleValues!)).toBeVisible();
-  expect(view.container.querySelector(".config-summary-hero")?.textContent).toContain("$1288 CAD");
-  expect(view.container.querySelector(".config-summary-hero")?.textContent).toContain("16 boxes");
-  expect(view.container.querySelector(".config-summary-hero")?.textContent).toContain("256 items");
-  expect(view.container.querySelector<HTMLInputElement>("#guided-onboarding-bulk-cost-input")?.value).toBe("70");
-  expect(view.container.querySelector<HTMLInputElement>("#guided-onboarding-bulk-boxes-input")?.value).toBe("16");
-  expect(view.container.querySelector<HTMLInputElement>("#guided-onboarding-bulk-packs-input")?.value).toBe("16");
+  expect(view.container.querySelector(".config-summary-hero")).toBeNull();
+  expect(view.container.querySelector("#guided-onboarding-bulk-cost-input")).toBeNull();
+  expect(view.container.textContent).not.toContain("1288");
 
-  state.preferredLanguage = "fr";
-  await vi.waitFor(() => expect(screen.getByText(frConfig.configNoInventoryExampleValues!)).toBeVisible());
   state.currentLotId = 1;
   state.hasLotSelected = true;
   state.lots = [{ id: 1, name: "Test lot", lotType: "bulk", singlesCatalogSource: "pokemon", whatnotVertical: "tcg", feeProfilePreset: "whatnot" }];
-  await vi.waitFor(() => expect(screen.queryByText(frConfig.configNoInventoryExampleValues!)).toBeNull());
+  await vi.waitFor(() => expect(view.container.querySelector(".config-summary-hero")?.textContent).toContain("$1288 CAD"));
+  expect(view.container.querySelector<HTMLInputElement>("#guided-onboarding-bulk-cost-input")?.value).toBe("70");
 });
 
 test("singles setup retains the live fee summary without exposing the category editor", async () => {

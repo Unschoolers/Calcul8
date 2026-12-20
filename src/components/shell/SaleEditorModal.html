@@ -1,4 +1,5 @@
-<app-dialog-shell v-model="showAddSaleModal"
+<app-dialog-shell :model-value="showAddSaleModal" :persistent="saleEditorBusy || !!saleEditorConflict"
+  @update:model-value="!$event && cancelSale()"
   :title="editingSale ? t('saleEditorEditTitle') : t('saleEditorAddTitle')" :max-width="560">
   <template #title>
     <div class="sale-editor-title">
@@ -14,7 +15,23 @@
     </div>
   </template>
   <app-form-layout sticky-actions>
-    <div class="sale-editor-card sale-editor-content">
+    <div ref="editorContent" class="sale-editor-card sale-editor-content" :aria-busy="saleEditorBusy || null">
+      <div v-if="saleEditorConflict" ref="conflictSummary" class="sale-editor-conflict" tabindex="-1">
+        <app-error-state :title="t('saleEditorConflictTitle')" :body="conflictBody" tone="warning" surface compact>
+          <div v-if="saleConflictChanges.length" class="sale-editor-conflict-details">
+            <p class="font-weight-medium">{{ t('saleEditorConflictLatestValues') }}</p>
+            <dl class="sale-editor-conflict-fields">
+              <template v-for="field in saleConflictChanges" :key="field.label">
+                <dt>{{ field.label }}</dt>
+                <dd>{{ field.value || '—' }}</dd>
+              </template>
+            </dl>
+          </div>
+          <p v-if="saleEditorConflict.cacheFailed" class="app-state-view__body">{{ t('saleEditorConflictCacheFailed') }}</p>
+        </app-error-state>
+      </div>
+      <p v-if="saleEditorValidation && !saleEditorValidation.field" ref="validationSummary"
+        class="sale-editor-validation text-error" role="alert" tabindex="-1">{{ saleEditorValidation.message }}</p>
       <v-alert v-if="hasLotSelected && !hasProAccess" type="info" variant="tonal" density="compact"
         icon="mdi-lock" class="mb-3">
         {{ t('saleEditorLockedNotice') }}
@@ -31,7 +48,7 @@
         </div>
       </v-alert>
 
-      <div class="sale-editor-form">
+      <fieldset class="sale-editor-form" :disabled="saleEditorBusy">
         <div v-if="currentLotType === 'singles'" class="sale-editor-section sale-editor-section--singles">
           <div class="sale-editor-section-label">{{ t('saleEditorItemsSoldSectionLabel') }}</div>
           <div class="sale-editor-singles-lines">
@@ -50,7 +67,9 @@
                     <v-col :cols="$vuetify?.display?.smAndDown ? 12 : 6">
                       <v-autocomplete v-model="line.singlesPurchaseEntryId" :items="singlesSaleCardOptions"
                         item-title="title" item-value="value" :label="t('saleEditorItemOptionalLabel')" variant="outlined"
-                        density="compact" :disabled="!hasLotSelected" clearable hide-details="auto"
+                        density="compact" :disabled="saleEditorBusy || !hasLotSelected" clearable hide-details="auto"
+                        :data-sale-field="'singlesPurchaseEntryId-' + lineIndex"
+                        :error-messages="saleFieldError('singlesPurchaseEntryId', lineIndex)"
                         @update:model-value="onSinglesSaleLineCardSelectionChange(lineIndex, $event)">
                         <template #item="{ props, item }">
                           <v-list-item v-bind="props" class="sale-editor-dropdown-item">
@@ -79,20 +98,22 @@
                     </v-col>
                     <v-col :cols="$vuetify?.display?.smAndDown ? 5 : 2">
                       <v-text-field v-model.number="line.quantity" :label="t('saleEditorQtyShortLabel')" type="number" variant="outlined"
-                        density="compact" :disabled="!hasLotSelected" :min="1"
+                        density="compact" :disabled="saleEditorBusy || !hasLotSelected" :min="1"
                         :max="line.singlesPurchaseEntryId ? (getSinglesSaleLineMaxQuantity(lineIndex) ?? null) : null"
                         hide-details="auto"
+                        :data-sale-field="'quantity-' + lineIndex" :error-messages="saleFieldError('quantity', lineIndex)"
                         @update:model-value="onSinglesSaleLineQuantityChange(lineIndex, $event)"></v-text-field>
                     </v-col>
                     <v-col :cols="$vuetify?.display?.smAndDown ? 5 : 3">
                       <v-text-field v-model.number="line.price" :label="t('saleEditorLineTotalLabel')" type="number" variant="outlined"
-                        density="compact" :disabled="!hasLotSelected" prefix="$" hide-details="auto"
+                        density="compact" :disabled="saleEditorBusy || !hasLotSelected" prefix="$" hide-details="auto"
+                        :data-sale-field="'price-' + lineIndex" :error-messages="saleFieldError('price', lineIndex)"
                         @update:model-value="onSinglesSaleLinePriceChange"></v-text-field>
                     </v-col>
                     <v-col v-if="(newSale.singlesItems?.length || 0) > 1"
                       :cols="$vuetify?.display?.smAndDown ? 2 : 1" class="d-flex align-center justify-end">
                       <v-btn icon size="small" variant="text" color="error"
-                        class="sale-editor-singles-line-delete app-touch-target" :title="t('saleEditorRemoveLineAction')" :aria-label="t('saleEditorRemoveLineAction')"
+                        :disabled="saleEditorBusy" class="sale-editor-singles-line-delete app-touch-target" :title="t('saleEditorRemoveLineAction')" :aria-label="t('saleEditorRemoveLineAction')"
                         @click="removeSinglesSaleLine(lineIndex)">
                         <v-icon size="18">mdi-trash-can-outline</v-icon>
                       </v-btn>
@@ -155,7 +176,7 @@
             </div>
             <div class="sale-editor-singles-add-wrap">
               <v-btn size="small" variant="tonal" color="secondary" prepend-icon="mdi-plus-circle-outline"
-                class="sale-editor-singles-add-btn" @click="addSinglesSaleLine">
+                :disabled="saleEditorBusy" class="sale-editor-singles-add-btn" @click="addSinglesSaleLine">
                 {{ t('saleEditorAddItemAction') }}
               </v-btn>
             </div>
@@ -170,25 +191,26 @@
                 { title: t('saleEditorTypeItemLabel'), value: 'pack' },
                 { title: t('saleEditorTypeBoxLabel'), value: 'box' },
                 { title: t('saleEditorTypeRandomHitLabel'), value: 'rtyh' }
-              ]" :label="t('saleEditorTypeLabel')" variant="outlined" :disabled="!hasLotSelected" hide-details="auto"
+              ]" :label="t('saleEditorTypeLabel')" variant="outlined" :disabled="saleEditorBusy || !hasLotSelected" hide-details="auto"
                 @update:model-value="onNewSaleTypeChange"></v-select>
             </v-col>
 
             <v-col v-if="newSale.type !== 'rtyh'" cols="12" sm="6">
               <v-text-field ref="saleQuantityInput" v-model.number="newSale.quantity" :label="t('saleEditorQuantityLabel')"
-                type="number" variant="outlined" :disabled="!hasLotSelected" :min="1"
-                hide-details="auto"></v-text-field>
+                type="number" variant="outlined" :disabled="saleEditorBusy || !hasLotSelected" :min="1"
+                data-sale-field="quantity" :error-messages="saleFieldError('quantity')" hide-details="auto"></v-text-field>
             </v-col>
 
             <v-col cols="12" sm="6">
               <v-text-field v-model.number="newSale.price" :label="newSale.type === 'rtyh' ? t('saleEditorRtyhSpotPriceLabel') : t('saleEditorPricePerItemLabel')" type="number"
-                variant="outlined" :disabled="!hasLotSelected" prefix="$" hide-details="auto"></v-text-field>
+                variant="outlined" :disabled="saleEditorBusy || !hasLotSelected" prefix="$" data-sale-field="price"
+                :error-messages="saleFieldError('price')" hide-details="auto"></v-text-field>
             </v-col>
 
             <v-col v-if="newSale.type === 'rtyh'" cols="12" sm="6">
               <v-text-field v-model.number="newSale.packsCount" :label="t('saleEditorRtyhItemsWonLabel')" type="number"
-                variant="outlined" :disabled="!hasLotSelected" :min="1"
-                :rules="[(v) => !!v || t('saleEditorRtyhItemsWonRequiredLabel')]" hide-details="auto"></v-text-field>
+                variant="outlined" :disabled="saleEditorBusy || !hasLotSelected" :min="1"
+                data-sale-field="packsCount" :error-messages="saleFieldError('packsCount')" hide-details="auto"></v-text-field>
             </v-col>
           </v-row>
         </div>
@@ -198,31 +220,44 @@
           <v-row density="comfortable">
             <v-col cols="12" sm="6">
               <v-text-field v-model="newSale.customer" :label="t('salesCustomerLabel')" variant="outlined"
-                :disabled="!hasLotSelected" hide-details="auto"></v-text-field>
+                :disabled="saleEditorBusy || !hasLotSelected" hide-details="auto"></v-text-field>
             </v-col>
             <v-col cols="12" sm="6">
               <v-text-field v-model.number="newSale.buyerShipping" :label="t('saleEditorBuyerShippingLabel')"
-                type="number" variant="outlined" :disabled="!hasLotSelected" prefix="$" :min="0"
-                hide-details="auto"></v-text-field>
+                type="number" variant="outlined" :disabled="saleEditorBusy || !hasLotSelected" prefix="$" :min="0"
+                data-sale-field="buyerShipping" :error-messages="saleFieldError('buyerShipping')" hide-details="auto"></v-text-field>
             </v-col>
             <v-col cols="12" sm="6">
               <v-text-field v-model="newSale.date" :label="t('saleEditorDateLabel')" type="date" variant="outlined"
-                :disabled="!hasLotSelected" hide-details="auto"></v-text-field>
+                :disabled="saleEditorBusy || !hasLotSelected" hide-details="auto"></v-text-field>
             </v-col>
             <v-col cols="12">
-              <v-text-field v-model="newSale.memo" :label="t('saleEditorNotesLabel')" variant="outlined" :disabled="!hasLotSelected"
+              <v-text-field v-model="newSale.memo" :label="t('saleEditorNotesLabel')" variant="outlined" :disabled="saleEditorBusy || !hasLotSelected"
                 hide-details></v-text-field>
             </v-col>
           </v-row>
         </div>
-      </div>
+      </fieldset>
     </div>
 
     <template #actions>
-      <v-spacer></v-spacer>
-      <v-btn class="app-touch-target" variant="text" @click="cancelSale">{{ t('commonCancel') }}</v-btn>
-      <v-btn class="app-touch-target" color="primary" @click="saveSale" :disabled="!canUsePaidActions">{{ editingSale ? t('saleEditorUpdateAction') : t('saleEditorAddAction')
-        }}</v-btn>
+      <div class="sale-editor-actions">
+        <v-btn class="app-touch-target" variant="text" :disabled="saleEditorBusy" @click="cancelSale">
+          {{ t(saleEditorConflict ? 'saleEditorConflictDiscard' : 'commonCancel') }}
+        </v-btn>
+        <v-btn v-if="saleEditorConflict?.state === 'unavailable'" class="app-touch-target" color="primary"
+          :loading="saleEditorBusy" :disabled="saleEditorBusy" @click="refreshSaleConflict()">
+          {{ t('saleEditorConflictRefresh') }}
+        </v-btn>
+        <v-btn v-else-if="saleEditorConflict?.state === 'review'" class="app-touch-target" color="primary"
+          :loading="saleEditorBusy" :disabled="saleEditorBusy || !canUsePaidActions" @click="saveSale(true)">
+          {{ t(editingSale ? 'saleEditorConflictSaveEdits' : 'saleEditorConflictRetrySave') }}
+        </v-btn>
+        <v-btn v-else-if="!saleEditorConflict" class="app-touch-target" color="primary"
+          :loading="saleEditorBusy" :disabled="saleEditorBusy || !canUsePaidActions" @click="saveSale()">
+          {{ t(editingSale ? 'saleEditorUpdateAction' : 'saleEditorAddAction') }}
+        </v-btn>
+      </div>
     </template>
   </app-form-layout>
 </app-dialog-shell>

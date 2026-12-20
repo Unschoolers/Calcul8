@@ -2,11 +2,13 @@ import type {
     LotType,
     NewSaleDraft,
     Sale,
+    SaleEditorValidation,
     SinglesPurchaseEntry,
     SinglesSaleDraftLine,
     SinglesSaleLine,
     UiColor
 } from "../../types/app.ts";
+import { calculateBulkSaleAvailability } from "../../domain/box-inventory.ts";
 import { translateAppMessage } from "../i18n/index.ts";
 import { toPositiveIntOrNull as normalizeSinglesPurchaseEntryId } from "../shared/singles-normalizers.ts";
 import { getTodayDate, toDateOnly } from "./config-shared.ts";
@@ -19,6 +21,9 @@ export interface SaleSaveParams {
   sales: Sale[];
   editingSale: Sale | null;
   newSale: NewSaleDraft;
+  currentLotId?: number | null;
+  scopeKey?: string;
+  boxesPurchased?: number;
   packsPerBox: number;
   singlesPurchases: SinglesPurchaseEntry[];
   singlesSoldCountByPurchaseId?: Record<number, number>;
@@ -26,10 +31,9 @@ export interface SaleSaveParams {
   isWhatnotLot?: boolean;
 }
 
-type SaleValidationFailure = {
+type SaleValidationFailure = SaleEditorValidation & {
   ok: false;
   color: UiColor;
-  message: string;
 };
 
 export type SaleSaveResult =
@@ -200,26 +204,43 @@ function validateSinglesStock(params: SaleSaveParams, lines: SinglesSaleLine[]):
   const previous = getLinkedQuantityMapForSale(params.editingSale);
   const requested = getLinkedQuantityMapForSinglesLines(lines);
   for (const [entryId, quantity] of requested) {
+    const lineIndex = lines.findIndex((line) => line.singlesPurchaseEntryId === entryId);
     const entry = getSinglesPurchaseEntryById(params.singlesPurchases, entryId);
-    if (!entry) return fail(params.preferredLanguage, "saleValidationItemUnavailable");
+    if (!entry) {
+      return { ...fail(params.preferredLanguage, "saleValidationItemUnavailable"), field: "singlesPurchaseEntryId", lineIndex };
+    }
     const capacity = normalizeWholeQuantity(entry.quantity) ?? 0;
     const sold = getSinglesSoldQuantityForEntry({
       entryId, sales: params.sales, singlesSoldCountByPurchaseId: params.singlesSoldCountByPurchaseId
     });
     const available = Math.max(0, capacity - sold + (previous.get(entryId) || 0));
     if (quantity > available) {
-      return fail(params.preferredLanguage, "saleValidationStockExceeded", { count: available });
+      return { ...fail(params.preferredLanguage, "saleValidationStockExceeded", { count: available }), field: "quantity", lineIndex };
     }
   }
   return null;
 }
 
 function validateSinglesContent(params: SaleSaveParams): ValidatedContent {
+  const draftLines = params.newSale.singlesItems;
+  if (draftLines?.length) {
+    for (const [lineIndex, line] of draftLines.entries()) {
+      const quantity = Number(line.quantity);
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        return { ...fail(params.preferredLanguage, "saleValidationQuantityWholeNumber"), field: "quantity", lineIndex };
+      }
+      if (normalizeNonNegativePrice(line.price) == null) {
+        return { ...fail(params.preferredLanguage, "saleValidationPriceNonNegative"), field: "price", lineIndex };
+      }
+    }
+  }
   const lines = normalizeDraftSinglesSaleLines(params.newSale);
-  if (lines.length === 0) return fail(params.preferredLanguage, "saleValidationSinglesLineRequired");
-  // Normalization already guarantees positive whole quantities and nonnegative prices.
-  if (lines.some(line => !line.singlesPurchaseEntryId && line.price <= 0)) {
-    return fail(params.preferredLanguage, "saleValidationUnlinkedTotalPrice");
+  if (lines.length === 0) {
+    return { ...fail(params.preferredLanguage, "saleValidationSinglesLineRequired"), field: "price", lineIndex: 0 };
+  }
+  const unlinkedLineIndex = lines.findIndex(line => !line.singlesPurchaseEntryId && line.price <= 0);
+  if (unlinkedLineIndex !== -1) {
+    return { ...fail(params.preferredLanguage, "saleValidationUnlinkedTotalPrice"), field: "price", lineIndex: unlinkedLineIndex };
   }
   const stockFailure = validateSinglesStock(params, lines);
   if (stockFailure) return stockFailure;
@@ -241,20 +262,42 @@ function validateSinglesContent(params: SaleSaveParams): ValidatedContent {
   };
 }
 
+function validateLiveBulkStock(params: SaleSaveParams, packsRequested: number): SaleValidationFailure | null {
+  if (!Number.isInteger(packsRequested) || packsRequested <= 0) {
+    return { ...fail(params.preferredLanguage, "saleValidationQuantityWholeNumber"), field: "quantity" };
+  }
+  const available = calculateBulkSaleAvailability({
+    boxesPurchased: params.boxesPurchased ?? 0,
+    packsPerBox: params.packsPerBox
+  }, params.sales);
+  const isBox = params.newSale.type === "box";
+  const count = isBox ? available.boxes : available.packs;
+  const requested = isBox ? packsRequested / params.packsPerBox : packsRequested;
+  if (requested <= count) return null;
+  const message = isBox ? "liveSaleBoxStockExceeded" : "liveSaleStockExceeded";
+  return {
+    ...fail(params.preferredLanguage, message, { count }),
+    field: params.newSale.type === "rtyh" ? "packsCount" : "quantity"
+  };
+}
+
 function validateBulkContent(params: SaleSaveParams): ValidatedContent {
   const draft = params.newSale;
   const rtyhPacks = Number(draft.packsCount);
   const manualRtyh = draft.type === "rtyh";
-  if (manualRtyh && (!Number.isFinite(rtyhPacks) || rtyhPacks <= 0)) {
-    return fail(params.preferredLanguage, "saleValidationRtyhItems");
+  if (manualRtyh && (!Number.isInteger(rtyhPacks) || rtyhPacks <= 0)) {
+    return { ...fail(params.preferredLanguage, "saleValidationRtyhItems"), field: "packsCount" };
   }
   const quantity = manualRtyh ? 1 : Number(draft.quantity);
-  const price = Number(draft.price);
+  const price = normalizeNonNegativePrice(draft.price);
   if (!Number.isFinite(quantity) || quantity <= 0) {
-    return fail(params.preferredLanguage, "saleValidationQuantityPositive");
+    return { ...fail(params.preferredLanguage, "saleValidationQuantityPositive"), field: "quantity" };
   }
-  if (!Number.isFinite(price) || price < 0) {
-    return fail(params.preferredLanguage, "saleValidationPriceNonNegative");
+  if (!Number.isInteger(quantity)) {
+    return { ...fail(params.preferredLanguage, "saleValidationQuantityWholeNumber"), field: "quantity" };
+  }
+  if (price == null) {
+    return { ...fail(params.preferredLanguage, "saleValidationPriceNonNegative"), field: "price" };
   }
   const packCounts = {
     pack: quantity,
@@ -262,18 +305,31 @@ function validateBulkContent(params: SaleSaveParams): ValidatedContent {
     wheel: draft.packsCount ?? 0,
     rtyh: rtyhPacks
   };
+  const packsCount = packCounts[draft.type];
+  const stockFailure = draft.liveOrigin ? validateLiveBulkStock(params, packsCount) : null;
+  if (stockFailure) return stockFailure;
   return {
     ok: true,
     content: {
       type: draft.type,
       quantity,
       price,
-      packsCount: packCounts[draft.type],
+      packsCount,
       singlesPurchaseEntryId: undefined,
       singlesItems: undefined,
       priceIsTotal: draft.type === "wheel" ? true : params.editingSale?.priceIsTotal
     }
   };
+}
+
+function validateSaleContent(params: SaleSaveParams): ValidatedContent {
+  const liveOrigin = params.newSale.liveOrigin;
+  if (liveOrigin && (params.currentLotType !== "bulk"
+    || liveOrigin.lotId !== params.currentLotId || liveOrigin.scopeKey !== params.scopeKey)) {
+    return fail(params.preferredLanguage, "liveSaleLotChanged");
+  }
+
+  return params.currentLotType === "singles" ? validateSinglesContent(params) : validateBulkContent(params);
 }
 
 function optionalTrimmedText(value: unknown): string | undefined {
@@ -286,7 +342,7 @@ export function buildSaleSaveResult(params: SaleSaveParams): SaleSaveResult {
   }
   const buyerShipping = Number(params.newSale.buyerShipping);
   if (!Number.isFinite(buyerShipping) || buyerShipping < 0) {
-    return fail(params.preferredLanguage, "saleValidationBuyerShipping");
+    return { ...fail(params.preferredLanguage, "saleValidationBuyerShipping"), field: "buyerShipping" };
   }
 
   const previous = params.editingSale;
@@ -294,7 +350,7 @@ export function buildSaleSaveResult(params: SaleSaveParams): SaleSaveResult {
   if (previous && editingIndex === -1) {
     return fail(params.preferredLanguage, "saleValidationEditMissing", undefined, "error");
   }
-  const validated = params.currentLotType === "singles" ? validateSinglesContent(params) : validateBulkContent(params);
+  const validated = validateSaleContent(params);
   if (!validated.ok) return validated;
 
   const sale: Sale = {

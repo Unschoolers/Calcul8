@@ -1,4 +1,7 @@
-import type { LotSetup, SinglesCatalogSource, WhatnotVertical } from "../../types/app.ts";
+import type { FirstInventoryPurchaseDraft, Lot, LotSetup, SinglesCatalogSource, WhatnotVertical } from "../../types/app.ts";
+import { calculateDefaultSellingPrices } from "../../domain/calculations.ts";
+import { calculateFirstInventoryEstimate, getFirstInventoryCostBasis } from "../shared/first-inventory-pricing.ts";
+import { resolveEffectiveWhatnotFeeInput } from "../shared/whatnot-fee-summary.ts";
 import { translateAppMessage } from "../i18n/index.ts";
 import { normalizeWhatnotVertical } from "../../domain/whatnot-fees.ts";
 import type {
@@ -64,6 +67,43 @@ function shouldHydrateAuthoritativeSales(
   return context.getSalesCacheEntry(lotId).status !== "loaded";
 }
 
+function readFirstInventoryPurchase(context: LotConfigurationContext): {
+  firstPurchase: FirstInventoryPurchaseDraft | null;
+  firstItemName: string;
+} | null {
+  const purchase = context.firstInventoryPurchaseDraft;
+  if (!purchase) return { firstPurchase: null, firstItemName: "" };
+  if (context.activeScopeType !== "personal" || context.currentLotId || context.lots.length > 0
+    || context.guidedOnboardingStatus !== "running" || purchase.lotType !== context.newLotType) {
+    context.stopGuidedOnboarding();
+    context.notify(context.t("onboardingPreviewStale"), "warning");
+    return null;
+  }
+  const itemName = context.firstInventoryItemName.trim();
+  if (purchase.lotType === "singles" && !itemName) {
+    context.notify(context.t("onboardingPreviewItemNameRequired"), "warning");
+    return null;
+  }
+  return { firstPurchase: purchase, firstItemName: itemName };
+}
+
+function setFirstBulkPrices(context: LotConfigurationContext, lot: Lot, purchase: FirstInventoryPurchaseDraft): void {
+  const defaults = { ...context.systemPricingDefaults, whatnotVertical: lot.whatnotVertical };
+  const feeSummary = context.whatnotFeeSummary;
+  const prices = calculateDefaultSellingPrices({
+    totalCaseCost: getFirstInventoryCostBasis(purchase),
+    targetProfitPercent: context.hasProAccess ? defaults.targetProfitPercent : 0,
+    boxesPurchased: 1,
+    totalSpots: defaults.spotsPerBox,
+    totalPacks: purchase.quantity,
+    sellingTaxPercent: defaults.sellingTaxPercent,
+    sellingShippingPerOrder: defaults.sellingShippingPerOrder,
+    feeProfileInput: resolveEffectiveWhatnotFeeInput(defaults, feeSummary)
+  });
+  const estimate = calculateFirstInventoryEstimate(purchase, defaults, context.hasProAccess, feeSummary);
+  Object.assign(lot, prices, { packPrice: estimate?.price ?? prices.packPrice });
+}
+
 export const configLotMethods = {
   getCurrentSetup(): LotSetup {
     return {
@@ -97,15 +137,16 @@ export const configLotMethods = {
     };
   },
 
-  autoSaveSetup(): void {
+  autoSaveSetup(): boolean | void {
     if (!this.currentLotId) return;
     const lot = this.lots.find((p) => p.id === this.currentLotId);
     if (!lot) return;
 
     Object.assign(lot, this.getCurrentSetup());
-    this.saveLotsToStorage();
+    const saved = this.saveLotsToStorage();
     queueWorkspaceConfigSyncPush(this);
     queueCloudConfigSyncPush(this);
+    return saved;
   },
 
   setCurrentLotWhatnotVertical(value: WhatnotVertical | null): void {
@@ -180,8 +221,8 @@ export const configLotMethods = {
     this.notify("Cleared singles purchase rows.", "info");
   },
 
-  onSinglesPurchaseRowsChange(): void {
-    syncSinglesPurchaseRows(this);
+  onSinglesPurchaseRowsChange(): boolean | void {
+    return syncSinglesPurchaseRows(this);
   },
 
   importSinglesPurchasesCsv(): void {
@@ -246,6 +287,9 @@ export const configLotMethods = {
       return this.notify(this.t("configWhatnotVerticalRequired"), "warning");
     }
 
+    const firstPurchase = readFirstInventoryPurchase(this);
+    if (!firstPurchase) return;
+
     let created: ReturnType<typeof createNewLotRecord>;
     try {
       created = createNewLotRecord({
@@ -258,6 +302,7 @@ export const configLotMethods = {
         newLotWhatnotVertical: this.newLotWhatnotVertical,
         newLotExpectedReceiptDate: this.newLotExpectedReceiptDate,
         purchaseUiMode: this.purchaseUiMode,
+        ...firstPurchase,
         setup: this.getCurrentSetup(),
         systemPricingDefaults: this.systemPricingDefaults,
         todayDate: getTodayDate()
@@ -267,8 +312,14 @@ export const configLotMethods = {
       throw error;
     }
     const { lot: newLot, nextLotType, nextLotCatalogSource } = created;
+    if (firstPurchase.firstPurchase?.lotType === "bulk") {
+      setFirstBulkPrices(this, newLot, firstPurchase.firstPurchase);
+    }
     this.lots.push(newLot);
-    this.saveLotsToStorage();
+    if (this.saveLotsToStorage() === false) {
+      this.lots.pop();
+      return;
+    }
 
     this.currentLotId = newLot.id;
     this.loadLot();

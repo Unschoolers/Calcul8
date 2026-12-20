@@ -1079,23 +1079,55 @@
   gap: var(--app-space-2);
 }
 
-.whatnot-review-summary__chips {
+.whatnot-review-summary__queues,
+.whatnot-review-resolution {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--app-space-2);
 }
 
-.whatnot-review-mobile-summary,
+.whatnot-review-summary__queues .v-btn,
+.whatnot-review-nav {
+  min-height: var(--app-touch-target-min);
+  max-width: 100%;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.whatnot-review-summary__queues .v-btn {
+  padding-inline: var(--app-space-2);
+}
+
+.whatnot-review-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--app-space-2);
+  width: 100%;
+}
+
+.whatnot-review-queue .v-list-item {
+  width: 100%;
+  text-align: start;
+}
+
+.whatnot-review-queue .v-list-item-title,
+.whatnot-review-queue .v-list-item-subtitle,
+.whatnot-review-row__copy {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 .singles-csv-mobile-summary {
   display: none;
 }
 
-.whatnot-review-mobile-summary__copy,
 .singles-csv-mobile-summary__copy {
   min-width: 0;
 }
 
-.whatnot-review-mobile-summary__title,
 .singles-csv-mobile-summary__title {
   color: var(--app-text-strong);
   font-size: var(--app-font-size-body-sm);
@@ -1105,7 +1137,6 @@
   text-transform: uppercase;
 }
 
-.whatnot-review-mobile-summary__body,
 .singles-csv-mobile-summary__body {
   margin-top: var(--app-space-1);
   color: var(--app-text-muted);
@@ -1113,7 +1144,6 @@
   line-height: var(--app-line-height-normal);
 }
 
-.whatnot-review-mobile-summary__chips,
 .singles-csv-mobile-summary__chips {
   display: flex;
   flex-wrap: wrap;
@@ -1122,10 +1152,6 @@
 
 .whatnot-review-row {
   border-radius: var(--app-radius-card);
-}
-
-.whatnot-review-row--skipped {
-  opacity: 0.76;
 }
 
 .whatnot-review-row__copy {
@@ -1239,7 +1265,6 @@
 }
 
 @media (max-width: 700px) {
-  .whatnot-review-mobile-summary,
   .singles-csv-mobile-summary {
     position: sticky;
     top: 0;
@@ -1250,6 +1275,11 @@
     background: var(--app-surface-sticky);
     backdrop-filter: blur(var(--app-backdrop-blur-sticky));
     box-shadow: var(--app-shadow-sticky-top);
+  }
+
+  .whatnot-review-footer__confirm {
+    flex: 1 0 100%;
+    min-width: 0;
   }
 
   .whatnot-review-row__chips {
@@ -1266,6 +1296,7 @@
   .whatnot-review-row .v-btn-toggle .v-btn {
     justify-content: flex-start;
     min-width: 0;
+    min-height: var(--app-touch-target-min);
   }
 
   .whatnot-review-row .v-btn-toggle .v-btn__content {

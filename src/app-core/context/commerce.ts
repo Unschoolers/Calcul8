@@ -43,6 +43,7 @@ export interface CommerceComputedState {
   liveProfitTargetBadgeLabel: string;
   hasVisibleContextActions: boolean;
   lotNameDraft: string;
+  newLotPriceEstimate: number | null;
   canUsePaidActions: boolean;
   currentLotType: LotType;
   currentLotCatalogSource: SinglesCatalogSource;
@@ -141,11 +142,11 @@ export interface CommerceMethodState {
   loadSalesForLotId(lotId: number): Sale[];
   netFromGross(grossRevenue: number, buyerShippingPerOrder?: number, orderCount?: number): number;
   loadLotsFromStorage(): void;
-  saveLotsToStorage(): void;
+  saveLotsToStorage(): boolean | void;
   loadSystemPricingDefaultsFromStorage(): void;
   saveSystemPricingDefaultsToStorage(): void;
   getCurrentSetup(): LotSetup;
-  autoSaveSetup(): void;
+  autoSaveSetup(): boolean | void;
   setCurrentLotShopifyEnabled(enabled: boolean): void;
   syncLivePricesFromDefaults(): void;
   resetLivePrices(): void;
@@ -159,7 +160,7 @@ export interface CommerceMethodState {
   addSinglesPurchaseRow(): void;
   removeSinglesPurchaseRow(rowId: number): void;
   clearSinglesPurchases(): void;
-  onSinglesPurchaseRowsChange(): void;
+  onSinglesPurchaseRowsChange(): boolean | void;
   importSinglesPurchasesCsv(): void;
   confirmSinglesPurchasesCsvImport(): void;
   cancelSinglesPurchasesCsvImport(): void;
@@ -190,7 +191,7 @@ export interface CommerceMethodState {
   importLotsFromUserId(): Promise<void>;
   exportSales(): void;
   calculateProfit(units: number, pricePerUnit: number): number;
-  recalculateDefaultPrices(opts?: { closeModal?: boolean }): void;
+  recalculateDefaultPrices(opts?: { closeModal?: boolean }): boolean | void;
   calculateOptimalPrices(): void;
   setFeeProfilePreset(preset: FeeProfilePreset): void;
   setSystemFeeProfilePreset(preset: FeeProfilePreset): void;
@@ -201,7 +202,7 @@ export interface CommerceMethodState {
   calculatePriceForUnits(units: number, targetNetRevenue: number): number;
   loadSalesFromStorage(): void;
   saveSalesToStorage(): Promise<PersistenceOutcome>;
-  openAddSaleModal(saleType?: SaleType): void;
+  openAddSaleModal(saleType?: SaleType, options?: { liveUnitPrice: number }): void;
   openConvertLiveSinglesSaleModal(lines: SinglesSaleLine[], options?: { buyerShipping?: number; memo?: string; date?: string }): void;
   onNewSaleTypeChange(type: SaleType): void;
   onSinglesSaleCardSelectionChange(value: number | null): void;
@@ -211,7 +212,8 @@ export interface CommerceMethodState {
   onSinglesSaleLineQuantityChange(lineIndex: number, value?: number | string | null): void;
   onSinglesSaleLinePriceChange(): void;
   getSinglesSaleLineMaxQuantity(lineIndex: number): number | null;
-  saveSale(): Promise<PersistenceOutcome>;
+  saveSale(reviewedConflict?: boolean): Promise<PersistenceOutcome>;
+  refreshSaleConflict(): Promise<void>;
   editSale(sale: Sale): void;
   deleteSale(id: number): Promise<PersistenceOutcome>;
   cancelSale(): void;
@@ -236,6 +238,7 @@ type CommerceState = Pick<
   | "editingSale"
   | "exchangeRate"
   | "feeProfilePreset"
+  | "firstInventoryPurchaseDraft"
   | "fixedFeePerOrder"
   | "hasProAccess"
   | "includeTax"
@@ -248,6 +251,7 @@ type CommerceState = Pick<
   | "lots"
   | "newLotExpectedReceiptDate"
   | "newLotName"
+  | "newLotWhatnotVertical"
   | "newSale"
   | "packsPerBox"
   | "packPrice"
@@ -267,6 +271,7 @@ type CommerceState = Pick<
   | "singlesPurchases"
   | "spotPrice"
   | "spotsPerBox"
+  | "systemPricingDefaults"
   | "targetProfitPercent"
   | "visibleShellContextActionIds"
 >;
@@ -491,6 +496,9 @@ export type LotConfigurationContext = Pick<
   | "newLotExpectedReceiptDate"
   | "newLotCatalogSource"
   | "newLotName"
+  | "firstInventoryPurchaseDraft"
+  | "firstInventoryItemName"
+  | "guidedOnboardingStatus"
   | "newLotType"
   | "newLotWhatnotVertical"
   | "packPrice"
@@ -561,7 +569,7 @@ export type LotConfigurationContext = Pick<
   | "targetProfitPercent"
   > & Partial<Pick<AppState, "preferredLanguage">> &
   Pick<WorkspaceComputedState, "isCurrentWorkspaceOwner"> &
-  Pick<CommerceComputedState, "currentLotType"> &
+  Pick<CommerceComputedState, "currentLotType" | "whatnotFeeSummary"> &
   Pick<CommerceMethodState,
     | "autoSaveSetup"
     | "getCurrentSetup"
@@ -592,6 +600,7 @@ export type LotConfigurationContext = Pick<
     | "notify"
     | "t"
     | "syncGuidedOnboarding"
+    | "stopGuidedOnboarding"
   > &
   Pick<SyncMethodState, "pushCloudSync"> &
   Pick<AppVueContext, "$nextTick"> &
@@ -646,11 +655,15 @@ export type SalesMethodContext = SalesChartContext &
   Pick<
   AppState,
   | "activeWheelConfigId"
+  | "boxesPurchased"
   | "editingSale"
   | "newSale"
   | "packsPerBox"
   | "salesByLotId"
   | "showAddSaleModal"
+  | "saleEditorBusy"
+  | "saleEditorConflict"
+  | "saleEditorValidation"
   | "singlesPurchases"
   | "targetProfitPercent"
   | "currency"
@@ -769,6 +782,7 @@ export type SalesMethodImplementation = FeatureMethodImplementation<
     | "onSinglesSaleLineQuantityChange"
     | "onSinglesSaleLinePriceChange"
     | "saveSale"
+    | "refreshSaleConflict"
     | "editSale"
     | "deleteSale"
     | "cancelSale"

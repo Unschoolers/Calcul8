@@ -5,11 +5,19 @@ type ProfitCalculator = (units: number, pricePerUnit: number) => number;
 type CurrencyFormatter = (value: number, decimals?: number) => string;
 type PriceProfitEstimator = (price: number) => number | null;
 
+const unitPriceFormatter = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 2,
+  useGrouping: false
+});
+
 export const LivePriceCard = defineComponent({
   name: "LivePriceCard",
   components: { AppDialogShell },
   props: {
     compact: { type: Boolean, default: false },
+    saleEnabled: { type: Boolean, default: false },
+    sellableUnits: { type: Number as PropType<number | null>, default: null },
+    saleStockLabel: { type: String, default: "" },
     translateText: {
       type: Function as PropType<(key: string) => string>,
       default: null
@@ -91,9 +99,23 @@ export const LivePriceCard = defineComponent({
       default: null
     }
   },
-  emits: ["update:modelValue"],
+  emits: {
+    "update:modelValue": (price: number) => typeof price === "number",
+    sell: (price: number) => typeof price === "number"
+  },
+  computed: {
+    canSell(): boolean {
+      return this.saleEnabled
+        && (this.sellableUnits ?? 0) > 0
+        && Number.isFinite(this.modelValue)
+        && this.modelValue >= 0;
+    }
+  },
   data: () => ({ detailsOpen: false }),
   methods: {
+    sellAtDisplayedPrice(): void {
+      if (this.canSell) this.$emit("sell", Number(unitPriceFormatter.format(this.modelValue)));
+    },
     t(key: string, fallback = ""): string {
       return this.translate(key, fallback);
     },
@@ -163,24 +185,24 @@ export const LivePriceCard = defineComponent({
       return this.profitPercentAt(price);
     },
     displayProfit(): number {
-      const explicit = Number(this.forecastProfit);
-      if (Number.isFinite(explicit)) return explicit;
+      const explicit = this.forecastProfit;
+      if (explicit != null && Number.isFinite(explicit)) return explicit;
       return this.displayProfitAtPrice(this.modelValue);
     },
     displayProfitPercent(): number {
-      const explicit = Number(this.forecastPercent);
-      if (Number.isFinite(explicit)) return explicit;
+      const explicit = this.forecastPercent;
+      if (explicit != null && Number.isFinite(explicit)) return explicit;
       return this.displayProfitPercentAtPrice(this.modelValue);
     },
     neededDisplayProfit(): number | null {
-      const explicit = Number(this.neededProfit);
-      if (Number.isFinite(explicit)) return explicit;
+      const explicit = this.neededProfit;
+      if (explicit != null && Number.isFinite(explicit)) return explicit;
       if (this.avgPriceNeeded == null) return null;
       return this.displayProfitAtPrice(this.avgPriceNeeded);
     },
     neededDisplayPercent(): number | null {
-      const explicit = Number(this.neededPercent);
-      if (Number.isFinite(explicit)) return explicit;
+      const explicit = this.neededPercent;
+      if (explicit != null && Number.isFinite(explicit)) return explicit;
       if (this.avgPriceNeeded == null) return null;
       return this.displayProfitPercentAtPrice(this.avgPriceNeeded);
     },

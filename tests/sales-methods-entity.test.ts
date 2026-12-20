@@ -530,7 +530,7 @@ test("saveSale does not duplicate a sale already inserted by realtime before the
   assert.equal((ctx.sales as Array<{ id: number }>)[0]?.id, 1);
 });
 
-test("saveSale cancels the stale editor and reloads latest sales on authoritative conflict", async () => {
+test("saveSale keeps the draft open and requires explicit review before retrying an authoritative conflict", async () => {
   const cancelSale = vi.fn();
   const initSalesChart = vi.fn();
   const latestSales = [
@@ -572,15 +572,92 @@ test("saveSale cancels the stale editor and reloads latest sales on authoritativ
   saveAuthoritativeSaleMock.mockRejectedValue(new SalesLiveApiError(409, "stale"));
   fetchAuthoritativeSalesMock.mockResolvedValue(latestSales);
 
+  assert.deepEqual(await salesMethods.saveSale.call(ctx as never, true), { kind: "skipped", reason: "not-ready" });
   await salesMethods.saveSale.call(ctx as never);
 
   assert.deepEqual(ctx.sales, latestSales);
-  assert.equal(cancelSale.mock.calls.length, 1);
+  assert.equal(cancelSale.mock.calls.length, 0);
+  assert.equal(ctx.newSale.price, 10);
   assert.equal(initSalesChart.mock.calls.length, 1);
-  assert.deepEqual((ctx.notify as ReturnType<typeof vi.fn>).mock.calls.at(-1), [
-    "Sales changed in the cloud. Latest sales were loaded and your save was canceled.",
-    "warning"
-  ]);
+  assert.deepEqual(await salesMethods.saveSale.call(ctx as never), { kind: "skipped", reason: "not-ready" });
+  assert.equal(saveAuthoritativeSaleMock.mock.calls.length, 1);
+  saveAuthoritativeSaleMock.mockResolvedValueOnce({ ...latestSales[0], price: 10, version: 13 });
+  assert.equal((await salesMethods.saveSale.call(ctx as never, true)).kind, "confirmed");
+  assert.equal(saveAuthoritativeSaleMock.mock.calls[1]?.[3], 12);
+  assert.equal(saveAuthoritativeSaleMock.mock.calls[1]?.[2].price, 10);
+  assert.equal(cancelSale.mock.calls.length, 1);
+});
+
+test("unavailable sale recovery uses a fetch-only refresh and blocks an edit of a deleted sale", async () => {
+  const existing = { id: 11, type: "pack", quantity: 1, packsCount: 1, buyerShipping: 0, price: 10, date: "2026-03-08", version: 1 };
+  const ctx = createContext({ editingSale: existing, sales: [existing] }) as ReturnType<typeof createContext> & {
+    saleEditorConflict: { state: string };
+  };
+  saveAuthoritativeSaleMock.mockRejectedValue(new SalesLiveApiError(409, "stale"));
+  fetchAuthoritativeSalesMock.mockResolvedValueOnce(null).mockResolvedValueOnce([]);
+
+  await salesMethods.saveSale.call(ctx as never);
+  assert.equal(ctx.saleEditorConflict.state, "unavailable");
+  assert.deepEqual(await salesMethods.saveSale.call(ctx as never, true), { kind: "skipped", reason: "not-ready" });
+  await salesMethods.refreshSaleConflict.call(ctx as never);
+
+  assert.equal(ctx.saleEditorConflict.state, "deleted");
+  assert.deepEqual(await salesMethods.saveSale.call(ctx as never, true), { kind: "skipped", reason: "not-ready" });
+  assert.equal(saveAuthoritativeSaleMock.mock.calls.length, 1);
+  assert.equal(fetchAuthoritativeSalesMock.mock.calls.length, 2);
+  assert.equal(ctx.newSale.price, 10);
+  assert.equal(ctx.cancelSale.mock.calls.length, 0);
+});
+
+test("create conflict with an existing ID blocks retry to prevent a duplicate sale", async () => {
+  const ctx = createContext() as ReturnType<typeof createContext> & { saleEditorConflict: { state: string } };
+  saveAuthoritativeSaleMock.mockRejectedValue(new SalesLiveApiError(409, "already exists"));
+  fetchAuthoritativeSalesMock.mockImplementationOnce(async () => [saveAuthoritativeSaleMock.mock.calls[0]?.[2]]);
+
+  await salesMethods.saveSale.call(ctx as never);
+  assert.equal(ctx.saleEditorConflict.state, "existing");
+  assert.deepEqual(await salesMethods.saveSale.call(ctx as never, true), { kind: "skipped", reason: "not-ready" });
+  assert.equal(saveAuthoritativeSaleMock.mock.calls.length, 1);
+  assert.equal(ctx.cancelSale.mock.calls.length, 0);
+});
+
+test("a reviewed conflict cannot save while unavailable", async () => {
+  const ctx = createContext();
+  saveAuthoritativeSaleMock.mockRejectedValue(new SalesLiveApiError(409, "stale"));
+  fetchAuthoritativeSalesMock.mockResolvedValueOnce([]);
+
+  await salesMethods.saveSale.call(ctx as never);
+  canUseAuthoritativeSalesLiveApiMock.mockReturnValueOnce(false);
+  assert.deepEqual(await salesMethods.saveSale.call(ctx as never, true), { kind: "skipped", reason: "unavailable" });
+  assert.equal(saveAuthoritativeSaleMock.mock.calls.length, 1);
+});
+
+test("an explicit retry cannot write an originating draft in a different workspace", async () => {
+  const existing = { id: 11, type: "pack", quantity: 1, packsCount: 1, buyerShipping: 0, price: 10, date: "2026-03-08", version: 1 };
+  const ctx = createContext({ editingSale: existing, sales: [existing] });
+  salesMethods.editSale.call(ctx as never, existing as never);
+  saveAuthoritativeSaleMock.mockRejectedValue(new SalesLiveApiError(409, "stale"));
+  fetchAuthoritativeSalesMock.mockResolvedValueOnce([{ ...existing, version: 2 }]);
+
+  await salesMethods.saveSale.call(ctx as never);
+  ctx.activeScopeType = "workspace";
+  ctx.activeWorkspaceId = "different-workspace";
+  assert.deepEqual(await salesMethods.saveSale.call(ctx as never, true), { kind: "skipped", reason: "stale-scope" });
+  assert.equal(saveAuthoritativeSaleMock.mock.calls.length, 1);
+});
+
+test("duplicate sale submissions remain blocked while resolving an authoritative conflict", async () => {
+  let finishFetch: ((sales: []) => void) | undefined;
+  const ctx = createContext();
+  saveAuthoritativeSaleMock.mockRejectedValue(new SalesLiveApiError(409, "stale"));
+  fetchAuthoritativeSalesMock.mockImplementationOnce(() => new Promise<[]>((resolve) => { finishFetch = resolve; }));
+
+  const first = salesMethods.saveSale.call(ctx as never);
+  await Promise.resolve();
+  assert.deepEqual(await salesMethods.saveSale.call(ctx as never), { kind: "skipped", reason: "duplicate" });
+  finishFetch?.([]);
+  assert.equal((await first).kind, "conflict");
+  assert.equal(saveAuthoritativeSaleMock.mock.calls.length, 1);
 });
 
 test("save conflict does not claim latest sales loaded when recovery fetch is unavailable", async () => {

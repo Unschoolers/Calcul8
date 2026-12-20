@@ -1,6 +1,6 @@
 import { normalizeSyncLotImage } from "./ui/sync/sync-contracts.ts";
 import { DEFAULT_VALUES } from "../../constants.ts";
-import type { Lot, LotSetup, LotType, SinglesCatalogSource, SinglesPurchaseEntry, SystemPricingDefaults, WhatnotVertical } from "../../types/app.ts";
+import type { FirstInventoryPurchaseDraft, Lot, LotSetup, LotType, SinglesCatalogSource, SinglesPurchaseEntry, SystemPricingDefaults, WhatnotVertical } from "../../types/app.ts";
 import { normalizeWhatnotVertical } from "../../domain/whatnot-fees.ts";
 import { isSinglesLot, normalizeLotType } from "../shared/lot-types.ts";
 import { pickSystemPricingFieldsForLot } from "../shared/system-pricing-defaults.ts";
@@ -20,6 +20,8 @@ export type CreateNewLotOptions = {
   setup: LotSetup;
   systemPricingDefaults?: SystemPricingDefaults | null;
   todayDate: string;
+  firstPurchase?: FirstInventoryPurchaseDraft | null;
+  firstItemName?: string;
   generatedId?: number;
 };
 
@@ -44,6 +46,38 @@ function purchaseSetupOverrides(lotType: LotType, mode: CreateNewLotOptions["pur
   return mode === "simple" ? { purchaseShippingCost: 0, purchaseTaxPercent: 0 } : {};
 }
 
+function firstPurchaseSetup(initialPurchase: FirstInventoryPurchaseDraft | null): Partial<LotSetup> {
+  if (!initialPurchase) return {};
+  if (initialPurchase.lotType === "singles") return { currency: initialPurchase.currency };
+  return {
+    currency: initialPurchase.currency,
+    costInputMode: "total",
+    boxPriceCost: initialPurchase.totalCost,
+    boxesPurchased: 1,
+    packsPerBox: initialPurchase.quantity,
+    purchaseShippingCost: 0,
+    purchaseTaxPercent: 0,
+    includeTax: false
+  };
+}
+
+function createInitialSinglesRows(
+  lotType: LotType,
+  initialPurchase: FirstInventoryPurchaseDraft | null,
+  firstItemName?: string
+): SinglesPurchaseEntry[] | undefined {
+  if (lotType !== "singles") return undefined;
+  if (!initialPurchase || !firstItemName) return [];
+  return [{
+    id: 1,
+    item: firstItemName,
+    cost: initialPurchase.totalCost / initialPurchase.quantity,
+    currency: initialPurchase.currency,
+    quantity: initialPurchase.quantity,
+    marketValue: 0
+  }];
+}
+
 export function createNewLotRecord({
   lots,
   currentLotId,
@@ -57,6 +91,8 @@ export function createNewLotRecord({
   setup,
   systemPricingDefaults,
   todayDate,
+  firstPurchase,
+  firstItemName,
   generatedId = Date.now()
 }: CreateNewLotOptions): {
   lot: Lot;
@@ -70,34 +106,36 @@ export function createNewLotRecord({
     isSinglesLot(selectedLot) ? selectedLot.singlesCatalogSource : undefined
   );
   const nextLotType: LotType = normalizeLotType(newLotType);
+  const initialPurchase = firstPurchase?.lotType === nextLotType ? firstPurchase : null;
   const nextLotCatalogSource = nextLotType === "singles"
-    ? normalizeSinglesCatalogSource(newLotCatalogSource, selectedLotCatalogSource)
+    ? normalizeSinglesCatalogSource(initialPurchase ? "none" : newLotCatalogSource, selectedLotCatalogSource)
     : "none";
   const systemPricingFields = systemPricingDefaults
     ? pickSystemPricingFieldsForLot({ lotType: nextLotType }, systemPricingDefaults)
     : null;
   const nextSetup: LotSetup = {
     ...setup,
-    expectedReceiptDate: normalizeExpectedReceiptDate(newLotExpectedReceiptDate),
+    expectedReceiptDate: normalizeExpectedReceiptDate(initialPurchase ? "" : newLotExpectedReceiptDate),
     ...(systemPricingFields ?? {}),
     externalSku: "",
     sellingTaxPercent: systemPricingFields
       ? systemPricingFields.sellingTaxPercent
       : inheritedSellingTax(selectedLot, lots[lots.length - 1]),
     purchaseDate: todayDate,
-    ...purchaseSetupOverrides(nextLotType, purchaseUiMode)
+    ...purchaseSetupOverrides(nextLotType, purchaseUiMode),
+    ...firstPurchaseSetup(initialPurchase)
   };
 
   return {
     lot: {
       id: generatedId,
       name: newLotName.trim(),
-      image: normalizeSyncLotImage(newLotImage),
+      image: initialPurchase ? undefined : normalizeSyncLotImage(newLotImage),
       createdAt: todayDate,
       lotType: nextLotType,
       usesSystemPricingDefaults: systemPricingFields ? true : undefined,
       singlesCatalogSource: nextLotType === "singles" ? nextLotCatalogSource : undefined,
-      singlesPurchases: nextLotType === "singles" ? [] as SinglesPurchaseEntry[] : undefined,
+      singlesPurchases: createInitialSinglesRows(nextLotType, initialPurchase, firstItemName),
       ...nextSetup,
       whatnotVertical
     },

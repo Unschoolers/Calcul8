@@ -1,4 +1,11 @@
 {
+  "livePriceCardSellAction": "Vendre",
+  "livePriceCardStockLabel": "Stock",
+  "livePriceCardRemainingItemsLabel": "Items",
+  "livePriceCardProjectedLotProfitLabel": "Profit projeté du lot",
+  "liveSaleStockExceeded": "Il reste {{count}} items dans ce lot.",
+  "liveSaleBoxStockExceeded": "Il reste {{count}} boîtes complètes dans ce lot.",
+  "liveSaleLotChanged": "Revenez au lot de cette vente en direct avant de l’enregistrer.",
   "liveWindowIntroBody": "Testez vos prix ici avant de les utiliser en direct. Comparez le prix actuel, le profit attendu et le prix nécessaire pour atteindre votre cible.",
   "livePriceCardBoxHelper": "Utilisez cette vue pour voir ce qu'une vente complète de boîte rapporterait.",
   "livePriceCardBoxLabel": "Boîte",

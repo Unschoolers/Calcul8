@@ -29,7 +29,7 @@ test("resolveAppTranslationLocale falls back to English unless French is request
 
 test("translateAppMessage returns the configured string and interpolates params", () => {
   assert.equal(translateAppMessage("en", "personalLabel"), "Personal");
-  assert.equal(translateAppMessage("en", "onboardingIntroTitle"), "What are you selling?");
+  assert.equal(translateAppMessage("en", "onboardingIntroTitle"), "Price your first item");
   assert.equal(translateAppMessage("fr-CA", "shellLanguageLabel"), "Langue de l'application");
   assert.equal(
     translateAppMessage("en", "whatnotConnectedSummary", { name: "A", pendingCountSuffix: " (2)" }),

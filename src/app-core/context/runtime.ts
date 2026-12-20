@@ -1,5 +1,6 @@
 import type {
     AppTab,
+    FirstInventoryPurchaseDraft,
     LotType,
     UiColor
 } from "../../types/app.ts";
@@ -19,7 +20,7 @@ export interface RuntimeMethodState {
   onTabClickCapture(event: MouseEvent): void;
   setPreferredLanguage(language: string): void;
   syncGuidedOnboarding(): void;
-  startGuidedOnboarding(lotType: LotType): void;
+  startGuidedOnboarding(lotType: LotType, purchase?: FirstInventoryPurchaseDraft): void;
   dismissGuidedOnboarding(): void;
   stopGuidedOnboarding(): void;
   handleGuidedOnboardingLotCreated(lotType: LotType, lotId: number): void;

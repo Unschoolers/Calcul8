@@ -107,8 +107,8 @@ test("buildSaleSaveResult localizes controlled validation and keeps English as t
   });
   const english = buildSaleSaveResult({ ...base, newSale: makeDraft({ price: -1 }) });
 
-  assert.deepEqual(french, { ok: false, color: "warning", message: "Entrez un prix égal ou supérieur à 0." });
-  assert.deepEqual(english, { ok: false, color: "warning", message: "Please enter a valid price (0 or greater)" });
+  assert.deepEqual(french, { ok: false, color: "warning", field: "price", message: "Entrez un prix égal ou supérieur à 0." });
+  assert.deepEqual(english, { ok: false, color: "warning", field: "price", message: "Please enter a valid price (0 or greater)" });
   const zero = buildSaleSaveResult({ ...base, preferredLanguage: "fr", newSale: makeDraft({ price: 0 }) });
   assert.equal(zero.ok, true);
 });
@@ -128,6 +128,8 @@ test("buildSaleSaveResult localizes stock validation without changing available 
   assert.deepEqual(result, {
     ok: false,
     color: "warning",
+    field: "quantity",
+    lineIndex: 0,
     message: "La quantité dépasse le stock de l’item sélectionné. Stock disponible : 2."
   });
 });
@@ -169,6 +171,8 @@ test("buildSaleSaveResult keeps zero-price linked items valid and requires a pos
   assert.deepEqual(unlinked, {
     ok: false,
     color: "warning",
+    field: "price",
+    lineIndex: 0,
     message: "Entrez un prix total supérieur à 0 lorsqu’aucun item n’est lié."
   });
   assert.deepEqual(unlinkedDraft, unlinkedBefore);
@@ -315,6 +319,8 @@ test("buildSaleSaveResult rejects singles quantity that exceeds remaining stock"
   assert.deepEqual(result, {
     ok: false,
     color: "warning",
+    field: "quantity",
+    lineIndex: 0,
     message: "Quantity exceeds selected item stock (2 available)."
   });
 });
@@ -409,4 +415,77 @@ test("editing a singles sale releases its own previous quantity but not another 
   const draft = (quantity: number) => makeDraft({ singlesItems: [{ lineId: 1, singlesPurchaseEntryId: 101, quantity, price: 10 }] });
   assert.equal(buildSaleSaveResult({ ...base, newSale: draft(2) }).ok, true);
   assert.equal(buildSaleSaveResult({ ...base, newSale: draft(3) }).ok, false);
+});
+
+test("a Live draft rechecks current stock and lot at confirmation", () => {
+  const params = {
+    preferredLanguage: "en-CA",
+    canUsePaidActions: true,
+    currentLotType: "bulk" as const,
+    sales: [makeSale({ quantity: 5, packsCount: 5 })],
+    boxesPurchased: 2,
+    editingSale: null,
+    newSale: makeDraft({ type: "box", liveOrigin: { lotId: 1, scopeKey: "personal" } }),
+    packsPerBox: 4,
+    singlesPurchases: [],
+    currentLotId: 1,
+    scopeKey: "personal"
+  };
+  assert.deepEqual(buildSaleSaveResult(params), {
+    ok: false,
+    color: "warning",
+    message: "Only 0 full boxes are available in this lot.",
+    field: "quantity"
+  });
+  assert.equal(buildSaleSaveResult({ ...params, sales: [makeSale({ quantity: 4, packsCount: 4 })] }).ok, true);
+  assert.equal(buildSaleSaveResult({ ...params, currentLotId: 2, sales: [makeSale({ quantity: 4, packsCount: 4 })] }).ok, false);
+  assert.equal(buildSaleSaveResult({ ...params, scopeKey: "workspace:other", sales: [makeSale({ quantity: 4, packsCount: 4 })] }).ok, false);
+});
+
+test("a Live random hit requires the seller's actual items won", () => {
+  const params = {
+    preferredLanguage: "en-CA",
+    canUsePaidActions: true,
+    currentLotType: "bulk" as const,
+    sales: [makeSale()],
+    boxesPurchased: 1,
+    editingSale: null,
+    newSale: makeDraft({ type: "rtyh", liveOrigin: { lotId: 1, scopeKey: "personal" } }),
+    packsPerBox: 4,
+    singlesPurchases: [],
+    currentLotId: 1,
+    scopeKey: "personal"
+  };
+  assert.equal(buildSaleSaveResult(params).ok, false);
+  assert.deepEqual(buildSaleSaveResult({ ...params, newSale: { ...params.newSale, packsCount: 4 } }), {
+    ok: false,
+    color: "warning",
+    message: "Only 3 items are available in this lot.",
+    field: "packsCount"
+  });
+  const result = buildSaleSaveResult({ ...params, newSale: { ...params.newSale, packsCount: 3 } });
+  assert.ok(result.ok);
+  assert.equal(result.sale.quantity, 1);
+  assert.equal(result.sale.packsCount, 3);
+});
+
+test("Live uses current physical box sizes after a lot correction", () => {
+  const params = {
+    canUsePaidActions: true,
+    currentLotType: "bulk" as const,
+    boxesPurchased: 2,
+    sales: [makeSale({ type: "box", packsCount: 20 })],
+    editingSale: null,
+    newSale: makeDraft({ type: "box", liveOrigin: { lotId: 1, scopeKey: "personal" } }),
+    packsPerBox: 10,
+    singlesPurchases: [],
+    currentLotId: 1,
+    scopeKey: "personal"
+  };
+  assert.equal(buildSaleSaveResult(params).ok, true);
+  assert.equal(buildSaleSaveResult({
+    ...params,
+    packsPerBox: 20,
+    sales: [makeSale({ type: "box", packsCount: 10 }), makeSale({ id: 2, packsCount: 1 })]
+  }).ok, false);
 });
