@@ -143,10 +143,7 @@ function buildTierHeatInput(
   const netRevenuePerSpin = calculateWheelTierNetRevenuePerSpin(
     config,
     tier,
-    lots,
-    undefined,
-    vm.whatnotFeeSummary,
-    lots.find((lot) => lot.id === vm.currentLotId)
+    { lots, summary: vm.whatnotFeeSummary, fallbackLot: lots.find((lot) => lot.id === vm.currentLotId) }
   );
   const costPerTier = Number(tier.costPerTier) || 0;
   const profitPerSpin = netRevenuePerSpin - costPerTier;

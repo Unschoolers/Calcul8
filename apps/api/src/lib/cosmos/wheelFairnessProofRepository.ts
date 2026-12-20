@@ -4,7 +4,7 @@ import type {
     WheelFairnessProofDocument,
     WheelFairnessProofLayoutSlot
 } from "../../types";
-import { getContainers, isNotFoundError, withCosmosRetry } from "./core";
+import { getContainers, isConflictError, isNotFoundError, withCosmosRetry } from "./core";
 import { wheelFairnessProofDocumentId } from "./ids";
 
 function buildProofId(): string {
@@ -13,13 +13,6 @@ function buildProofId(): string {
 
 function normalizeProofId(value: string): string {
   return String(value || "").trim().toLowerCase();
-}
-
-function isConflictError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const code = (error as { code?: unknown }).code;
-  const statusCode = (error as { statusCode?: unknown }).statusCode;
-  return code === 409 || statusCode === 409 || code === "Conflict" || code === "conflict";
 }
 
 export async function createWheelFairnessProof(

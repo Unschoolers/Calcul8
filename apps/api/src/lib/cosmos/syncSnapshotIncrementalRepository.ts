@@ -52,10 +52,12 @@ function assertExpectedVersion(
 function buildMetaDocument(
   input: IncrementalSyncUpsertInput,
   existingMetaDocument: SyncMetaDocument | null,
-  nextWheelConfigs: IncrementalSyncUpsertInput["wheelConfigs"],
-  nextActiveWheelConfigId: number | null,
-  nextSystemPricingDefaults: IncrementalSyncUpsertInput["systemPricingDefaults"] | null,
-  presetSetId: string
+  { nextWheelConfigs, nextActiveWheelConfigId, nextSystemPricingDefaults, presetSetId }: {
+    nextWheelConfigs: IncrementalSyncUpsertInput["wheelConfigs"];
+    nextActiveWheelConfigId: number | null;
+    nextSystemPricingDefaults: IncrementalSyncUpsertInput["systemPricingDefaults"] | null;
+    presetSetId: string;
+  }
 ): SyncMetaDocument {
   const metaDocument: SyncMetaDocument = {
     id: syncMetaId(input.userId),
@@ -371,10 +373,7 @@ export async function upsertSyncSnapshotIncremental(
     const metaDocument = buildMetaDocument(
       input,
       existingMetaDocument,
-      nextWheelConfigs,
-      nextActiveWheelConfigId,
-      nextSystemPricingDefaults,
-      nextPresetSetId
+      { nextWheelConfigs, nextActiveWheelConfigId, nextSystemPricingDefaults, presetSetId: nextPresetSetId }
     );
     operations.push(buildMetaOperation(existingMetaDocument, metaDocument));
     await executeSyncSnapshotOperations(config, input.userId, operations);

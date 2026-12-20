@@ -283,9 +283,9 @@ export function runWheelSessionReset(
   controller: WheelControllerState,
   execution: GameExecution,
   slots: WheelSlot[],
-  ports: GameSessionEnginePorts<WheelResetState>,
-  reseedGrid = true
+  options: { ports: GameSessionEnginePorts<WheelResetState>; reseedGrid?: boolean }
 ): Promise<WheelResetState> {
+  const { ports, reseedGrid = true } = options;
   if (execution === "live" && (context.wheelPendingInventoryIssues || []).length > 0) {
     return Promise.resolve({ context, controller, slots, reseedGrid });
   }

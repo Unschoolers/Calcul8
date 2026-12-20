@@ -321,12 +321,23 @@ function cleanString(value: unknown) {
   return cleaned || undefined;
 }
 
+function normalizeCollection<T>(
+  value: unknown, normalize: (entry: unknown) => T | null | undefined, bounds?: readonly [number, number?]
+): T[] {
+  if (!Array.isArray(value)) return [];
+  const entries = bounds ? value.slice(...bounds) : value;
+  return entries.map((entry) => normalize(entry)).filter((entry): entry is T => entry != null);
+}
+
 function cleanStringArray(value: unknown) {
-  if (!Array.isArray(value)) return undefined;
-  const cleaned = value
-    .map((entry) => cleanString(entry))
-    .filter((entry) => entry != null);
-  return cleaned.length > 0 ? cleaned : [];
+  return Array.isArray(value) ? normalizeCollection(value, cleanString) : undefined;
+}
+
+function normalizeStringFields<K extends string>(value: SyncEntityRecord, target: Partial<Record<K, string>>, fields: readonly K[]): void {
+  for (const field of fields) {
+    const cleaned = cleanString(value[field]);
+    if (cleaned) target[field] = cleaned;
+  }
 }
 
 function normalizeEntityId(value: unknown) {
@@ -431,16 +442,7 @@ function normalizeSyncSinglesPurchaseDto(value: unknown): SyncSinglesPurchaseDto
   if (!item) return null;
 
   const entry: SyncSinglesPurchaseDto = { id, item };
-  const cardNumber = cleanString(value.cardNumber);
-  if (cardNumber) entry.cardNumber = cardNumber;
-  const externalSku = cleanString(value.externalSku);
-  if (externalSku) entry.externalSku = externalSku;
-  const image = cleanString(value.image);
-  if (image) entry.image = image;
-  const condition = cleanString(value.condition);
-  if (condition) entry.condition = condition;
-  const language = cleanString(value.language);
-  if (language) entry.language = language;
+  normalizeStringFields(value, entry, ["cardNumber", "externalSku", "image", "condition", "language"]);
   const cost = normalizeNonNegativeNumber(value.cost);
   if (cost != null) entry.cost = cost;
   const currency = normalizeCurrencyCode(value.currency);
@@ -455,10 +457,7 @@ function normalizeSyncSinglesPurchaseDto(value: unknown): SyncSinglesPurchaseDto
 }
 
 function toSyncSinglesPurchaseDtos(value: unknown): SyncSinglesPurchaseDto[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((entry) => normalizeSyncSinglesPurchaseDto(entry))
-    .filter((entry) => entry != null);
+  return normalizeCollection(value, normalizeSyncSinglesPurchaseDto);
 }
 
 /** Only bounded raster data URLs are persisted for lot uploads. */
@@ -537,11 +536,7 @@ function normalizeSyncLotDto(value: unknown): SyncLotDto | null {
 }
 
 function normalizeLotDates(value: SyncEntityRecord, lot: SyncLotDto): void {
-  const stringFields = ["externalSku", "purchaseDate", "createdAt"] as const;
-  for (const field of stringFields) {
-    const cleaned = cleanString(value[field]);
-    if (cleaned) lot[field] = cleaned;
-  }
+  normalizeStringFields(value, lot, ["externalSku", "purchaseDate", "createdAt"]);
   if (value.expectedReceiptDate !== undefined && value.expectedReceiptDate !== null) {
     // Preserve an explicit empty string so authoritative updates can clear an old date.
     lot.expectedReceiptDate = normalizeExpectedReceiptDate(value.expectedReceiptDate);
@@ -570,10 +565,7 @@ function normalizeLotPricingFields(value: SyncEntityRecord, lot: SyncLotDto): vo
 }
 
 function toSyncLotDtos(value: unknown): SyncLotDto[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((entry) => normalizeSyncLotDto(entry))
-    .filter((entry) => entry != null);
+  return normalizeCollection(value, normalizeSyncLotDto);
 }
 
 function normalizeSyncSaleLineDto(value: unknown): SyncSaleLineDto | null {
@@ -632,12 +624,8 @@ function normalizeSyncSaleDto(value: unknown): SyncSaleDto | null {
   if (packsCount != null) sale.packsCount = packsCount;
   const singlesPurchaseEntryId = normalizeOptionalSyncId(value.singlesPurchaseEntryId);
   if (singlesPurchaseEntryId != null) sale.singlesPurchaseEntryId = singlesPurchaseEntryId;
-  if (Array.isArray(value.singlesItems)) {
-    const singlesItems = value.singlesItems
-      .map((entry) => normalizeSyncSaleLineDto(entry))
-      .filter((entry) => entry != null);
-    if (singlesItems.length > 0) sale.singlesItems = singlesItems;
-  }
+  const singlesItems = normalizeCollection(value.singlesItems, normalizeSyncSaleLineDto);
+  if (singlesItems.length > 0) sale.singlesItems = singlesItems;
   const price = normalizeNonNegativeNumber(value.price);
   if (price != null) sale.price = price;
   if (value.priceIsTotal === true) sale.priceIsTotal = true;
@@ -654,24 +642,13 @@ function normalizeSyncSaleDto(value: unknown): SyncSaleDto | null {
 }
 
 function normalizeSaleMetadata(value: SyncEntityRecord, sale: SyncSaleDto): void {
-  const customer = cleanString(value.customer);
-  if (customer) sale.customer = customer;
-  const memo = cleanString(value.memo);
-  if (memo) sale.memo = memo;
+  normalizeStringFields(value, sale, ["customer", "memo"]);
   const buyerShipping = normalizeNonNegativeNumber(value.buyerShipping);
   if (buyerShipping != null) sale.buyerShipping = buyerShipping;
-  const date = cleanString(value.date);
-  if (date) sale.date = date;
-  const createdAt = cleanString(value.createdAt);
-  if (createdAt) sale.createdAt = createdAt;
+  normalizeStringFields(value, sale, ["date", "createdAt"]);
   const version = normalizeNonNegativeInteger(value.version);
   if (version != null) sale.version = version;
-  const updatedAt = cleanString(value.updatedAt);
-  if (updatedAt) sale.updatedAt = updatedAt;
-  const updatedBy = cleanString(value.updatedBy);
-  if (updatedBy) sale.updatedBy = updatedBy;
-  const mutationId = cleanString(value.mutationId);
-  if (mutationId) sale.mutationId = mutationId;
+  normalizeStringFields(value, sale, ["updatedAt", "updatedBy", "mutationId"]);
   normalizeSaleExternalMetadata(value, sale);
 }
 
@@ -679,27 +656,13 @@ function normalizeSaleExternalMetadata(value: SyncEntityRecord, sale: SyncSaleDt
   const externalProvider = cleanString(value.externalProvider);
   if (externalProvider) sale.externalProvider = externalProvider;
   if (typeof value.wasWhatnotSale === "boolean") sale.wasWhatnotSale = value.wasWhatnotSale;
-  const externalAccountId = cleanString(value.externalAccountId);
-  if (externalAccountId) sale.externalAccountId = externalAccountId;
-  const externalSaleId = cleanString(value.externalSaleId);
-  if (externalSaleId) sale.externalSaleId = externalSaleId;
-  const externalOrderId = cleanString(value.externalOrderId);
-  if (externalOrderId) sale.externalOrderId = externalOrderId;
-  const externalOrderItemId = cleanString(value.externalOrderItemId);
-  if (externalOrderItemId) sale.externalOrderItemId = externalOrderItemId;
-  if (Array.isArray(value.externalTransactionRefs)) {
-    const externalTransactionRefs = value.externalTransactionRefs
-      .map((entry) => normalizeSyncSaleExternalTransactionRefDto(entry))
-      .filter((entry) => entry != null);
-    if (externalTransactionRefs.length > 0) sale.externalTransactionRefs = externalTransactionRefs;
-  }
+  normalizeStringFields(value, sale, ["externalAccountId", "externalSaleId", "externalOrderId", "externalOrderItemId"]);
+  const externalTransactionRefs = normalizeCollection(value.externalTransactionRefs, normalizeSyncSaleExternalTransactionRefDto);
+  if (externalTransactionRefs.length > 0) sale.externalTransactionRefs = externalTransactionRefs;
 }
 
 function toSyncSaleDtos(value: unknown): SyncSaleDto[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((entry) => normalizeSyncSaleDto(entry))
-    .filter((entry) => entry != null);
+  return normalizeCollection(value, normalizeSyncSaleDto);
 }
 
 function toSyncSalesByLotDto(value: unknown): SyncSalesByLotDto {
@@ -792,8 +755,8 @@ function normalizeSyncBracketBattleConfigDto(value: unknown): SyncBracketBattleC
   const matchCount = getBracketMatchCount(participantCount);
   return {
     participantCount,
-    participants: Array.from({ length: participantCount }, (_unused, index) => cleanString(rawParticipants[index]) || ""),
-    prizes: Array.from({ length: matchCount }, (_unused, index) => normalizeSyncBracketBattlePrizeDto(rawPrizes[index], index))
+    participants: Array.from(Array(participantCount).keys(), (index) => cleanString(rawParticipants[index]) || ""),
+    prizes: Array.from(Array(matchCount).keys(), (index) => normalizeSyncBracketBattlePrizeDto(rawPrizes[index], index))
   };
 }
 
@@ -818,26 +781,18 @@ function normalizeSyncWheelConfigDto(value: unknown): SyncWheelConfigDto | null 
   const gridCellCount = normalizeNonNegativeInteger(value.gridCellCount);
   if (gridCellCount != null) config.gridCellCount = gridCellCount;
   if (Array.isArray(value.tiers)) {
-    config.tiers = value.tiers
-      .map((entry) => normalizeSyncWheelTierDto(entry))
-      .filter((entry) => entry != null);
+    config.tiers = normalizeCollection(value.tiers, normalizeSyncWheelTierDto);
   }
   if (config.gameType === "bracket") {
     config.bracketBattle = normalizeSyncBracketBattleConfigDto(value.bracketBattle);
     config.tiers = [];
   }
-  const createdAt = cleanString(value.createdAt);
-  if (createdAt) config.createdAt = createdAt;
-  const updatedAt = cleanString(value.updatedAt);
-  if (updatedAt) config.updatedAt = updatedAt;
+  normalizeStringFields(value, config, ["createdAt", "updatedAt"]);
   return config;
 }
 
 function toSyncWheelConfigDtos(value: unknown): SyncWheelConfigDto[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((entry) => normalizeSyncWheelConfigDto(entry))
-    .filter((entry) => entry != null);
+  return normalizeCollection(value, normalizeSyncWheelConfigDto);
 }
 
 function normalizeSyncLivePricingDto(value: unknown): SyncLivePricingDto | null {
@@ -853,12 +808,7 @@ function normalizeSyncLivePricingDto(value: unknown): SyncLivePricingDto | null 
   };
   const version = normalizeNonNegativeInteger(value.version);
   if (version != null) livePricing.version = version;
-  const updatedAt = cleanString(value.updatedAt);
-  if (updatedAt) livePricing.updatedAt = updatedAt;
-  const updatedBy = cleanString(value.updatedBy);
-  if (updatedBy) livePricing.updatedBy = updatedBy;
-  const mutationId = cleanString(value.mutationId);
-  if (mutationId) livePricing.mutationId = mutationId;
+  normalizeStringFields(value, livePricing, ["updatedAt", "updatedBy", "mutationId"]);
   return livePricing;
 }
 
@@ -1030,18 +980,8 @@ function normalizeSyncWheelChaseObligationDto(value: unknown): SyncWheelChaseObl
 
 function normalizeSyncGameSessionDto(value: unknown, fallbackUpdatedAt: number = Date.now()): SyncGameSessionDto {
   const raw = isSyncEntityRecord(value) ? value : {};
-  const pendingInventoryIssues = Array.isArray(raw.wheelPendingInventoryIssues)
-    ? raw.wheelPendingInventoryIssues
-      .slice(0, 500)
-      .map((entry) => normalizeSyncInventoryIssueDto(entry))
-      .filter((entry) => entry != null)
-    : [];
-  const skippedDeductions = Array.isArray(raw.wheelSkippedDeductions)
-    ? raw.wheelSkippedDeductions
-      .slice(0, 500)
-      .map((entry) => normalizeSyncInventoryIssueDto(entry))
-      .filter((entry) => entry != null)
-    : [];
+  const pendingInventoryIssues = normalizeCollection(raw.wheelPendingInventoryIssues, normalizeSyncInventoryIssueDto, [0, 500]);
+  const skippedDeductions = normalizeCollection(raw.wheelSkippedDeductions, normalizeSyncInventoryIssueDto, [0, 500]);
   return {
     wheelConfigs: toSyncWheelConfigDtos(raw.wheelConfigs).slice(0, 100),
     activeWheelConfigId: normalizeOptionalSyncId(raw.activeWheelConfigId),
@@ -1053,32 +993,12 @@ function normalizeSyncGameSessionDto(value: unknown, fallbackUpdatedAt: number =
       ? null
       : normalizeFiniteNumber(raw.wheelSessionNetRevenue, 0),
     wheelSessionCostAdjustment: normalizeFiniteNumber(raw.wheelSessionCostAdjustment, 0),
-    wheelFairnessHistory: Array.isArray(raw.wheelFairnessHistory)
-      ? raw.wheelFairnessHistory
-        .slice(-20)
-        .map((entry) => normalizeSyncGameFairnessEntryDto(entry))
-        .filter((entry) => entry != null)
-      : [],
-    wheelChaseTallyHistory: Array.isArray(raw.wheelChaseTallyHistory)
-      ? raw.wheelChaseTallyHistory
-        .slice(0, 200)
-        .map((entry) => normalizeSyncGameTallyEntryDto(entry))
-        .filter((entry) => entry != null)
-      : [],
+    wheelFairnessHistory: normalizeCollection(raw.wheelFairnessHistory, normalizeSyncGameFairnessEntryDto, [-20]),
+    wheelChaseTallyHistory: normalizeCollection(raw.wheelChaseTallyHistory, normalizeSyncGameTallyEntryDto, [0, 200]),
     wheelGridLayoutSeed: normalizeLimitedString(raw.wheelGridLayoutSeed, 160),
     wheelPreviewGridLayoutSeed: normalizeLimitedString(raw.wheelPreviewGridLayoutSeed, 160),
-    wheelGridReveals: Array.isArray(raw.wheelGridReveals)
-      ? raw.wheelGridReveals
-        .slice(0, 500)
-        .map((entry) => normalizeSyncGameGridRevealDto(entry))
-        .filter((entry) => entry != null)
-      : [],
-    wheelPreviewGridReveals: Array.isArray(raw.wheelPreviewGridReveals)
-      ? raw.wheelPreviewGridReveals
-        .slice(0, 500)
-        .map((entry) => normalizeSyncGameGridRevealDto(entry))
-        .filter((entry) => entry != null)
-      : [],
+    wheelGridReveals: normalizeCollection(raw.wheelGridReveals, normalizeSyncGameGridRevealDto, [0, 500]),
+    wheelPreviewGridReveals: normalizeCollection(raw.wheelPreviewGridReveals, normalizeSyncGameGridRevealDto, [0, 500]),
     wheelCurrentAngle: normalizeFiniteNumber(raw.wheelCurrentAngle, 0),
     wheelLastResult: normalizeLimitedString(raw.wheelLastResult, 200),
     wheelLastResultColor: normalizeLimitedString(raw.wheelLastResultColor, 80),

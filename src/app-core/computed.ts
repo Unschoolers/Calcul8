@@ -176,9 +176,7 @@ function getSyncStatusDisplay(status: SyncStatus, preferredLanguage: string): { 
 function getWhatnotConnectionDisplay(
   connectionStatus: WhatnotConnectionStatus,
   syncStatus: WhatnotSyncStatus,
-  connected: boolean,
-  displayName: string,
-  pendingReviewCount: number,
+  summary: { connected: boolean; displayName: string; pendingReviewCount: number },
   activeScopeType: "personal" | "workspace",
   preferredLanguage: string
 ): { title: string; subtitle: string; icon: string } {
@@ -190,10 +188,10 @@ function getWhatnotConnectionDisplay(
   let subtitle = activeScopeType === "workspace"
     ? translateAppMessage(preferredLanguage, "whatnotSharedWorkspaceSubtitle")
     : translateAppMessage(preferredLanguage, "whatnotPersonalSubtitle");
-  if (connected) {
+  if (summary.connected) {
     subtitle = translateAppMessage(preferredLanguage, "whatnotConnectedSummary", {
-      name: displayName || "Connected seller",
-      pendingCountSuffix: pendingReviewCount > 0 ? ` • ${pendingReviewCount} pending review${pendingReviewCount === 1 ? "" : "s"}` : ""
+      name: summary.displayName || "Connected seller",
+      pendingCountSuffix: summary.pendingReviewCount > 0 ? ` • ${summary.pendingReviewCount} pending review${summary.pendingReviewCount === 1 ? "" : "s"}` : ""
     });
   }
 
@@ -377,9 +375,11 @@ export const appComputed: AppComputedComposition = {
     return getWhatnotConnectionDisplay(
       this.whatnotConnectionStatus,
       this.whatnotSyncStatus,
-      this.whatnotConnectionSummary?.connected === true,
-      this.whatnotConnectionSummary?.displayName || "",
-      this.whatnotConnectionSummary?.pendingReviewCount || 0,
+      {
+        connected: this.whatnotConnectionSummary?.connected === true,
+        displayName: this.whatnotConnectionSummary?.displayName || "",
+        pendingReviewCount: this.whatnotConnectionSummary?.pendingReviewCount || 0
+      },
       this.activeScopeType,
       this.preferredLanguage
     ).title;
@@ -388,9 +388,11 @@ export const appComputed: AppComputedComposition = {
     return getWhatnotConnectionDisplay(
       this.whatnotConnectionStatus,
       this.whatnotSyncStatus,
-      this.whatnotConnectionSummary?.connected === true,
-      this.whatnotConnectionSummary?.displayName || "",
-      this.whatnotConnectionSummary?.pendingReviewCount || 0,
+      {
+        connected: this.whatnotConnectionSummary?.connected === true,
+        displayName: this.whatnotConnectionSummary?.displayName || "",
+        pendingReviewCount: this.whatnotConnectionSummary?.pendingReviewCount || 0
+      },
       this.activeScopeType,
       this.preferredLanguage
     ).subtitle;
@@ -399,9 +401,11 @@ export const appComputed: AppComputedComposition = {
     return getWhatnotConnectionDisplay(
       this.whatnotConnectionStatus,
       this.whatnotSyncStatus,
-      this.whatnotConnectionSummary?.connected === true,
-      this.whatnotConnectionSummary?.displayName || "",
-      this.whatnotConnectionSummary?.pendingReviewCount || 0,
+      {
+        connected: this.whatnotConnectionSummary?.connected === true,
+        displayName: this.whatnotConnectionSummary?.displayName || "",
+        pendingReviewCount: this.whatnotConnectionSummary?.pendingReviewCount || 0
+      },
       this.activeScopeType,
       this.preferredLanguage
     ).icon;

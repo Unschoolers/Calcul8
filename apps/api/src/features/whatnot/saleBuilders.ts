@@ -141,10 +141,7 @@ export function buildImportedSalePayload(
 export async function buildMergedManualSalePayload(
   config: ApiConfig,
   scopeKey: string,
-  row: WhatnotImportRowDocument,
-  decision: ReviewDecisionInput,
-  lot: LotSnapshot,
-  saleId: number
+  { row, decision, lot, saleId }: { row: WhatnotImportRowDocument; decision: ReviewDecisionInput; lot: LotSnapshot; saleId: number }
 ): Promise<Record<string, unknown>> {
   const existingSale = await getSaleDocument(config, scopeKey, lot.id, String(saleId));
   if (!existingSale || !isRecord(existingSale.sale)) {

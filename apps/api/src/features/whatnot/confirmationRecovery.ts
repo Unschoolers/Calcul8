@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import { HttpError } from "../../lib/auth";
+import { renewWhatnotImportConfirmationLease } from "../../lib/cosmos/whatnotRepository";
 import { normalizeWhatnotImportDecision } from "../../shared/whatnot-import-contracts.cjs";
 import type {
+  ApiConfig,
   WhatnotConfirmationDecisionDocument,
+  WhatnotImportBatchDocument,
   WhatnotImportRowDocument,
   WhatnotMappedSaleType
 } from "../../types";
@@ -120,4 +123,23 @@ export function validateWhatnotConfirmationPlan(
     if (targetKind === "manual_candidate") validateManualTarget(row, decision);
     else validateSaleSelection(row, decision, lot);
   }
+}
+
+/** Renew ownership before each durable confirmation write. */
+export async function renewConfirmationLease(
+  config: ApiConfig,
+  input: { scopeKey: string; batchId: string; attemptId: string; leaseMs: number }
+): Promise<WhatnotImportBatchDocument> {
+  const renewedAt = new Date().toISOString();
+  const renewed = await renewWhatnotImportConfirmationLease(config, {
+    scopeKey: input.scopeKey,
+    batchId: input.batchId,
+    attemptId: input.attemptId,
+    renewedAt,
+    leaseExpiresAt: new Date(Date.parse(renewedAt) + input.leaseMs).toISOString()
+  });
+  if (!renewed) {
+    throw new HttpError(409, "Another confirmation attempt owns this Whatnot review.", "OPERATION_IN_PROGRESS");
+  }
+  return renewed;
 }

@@ -57,21 +57,3 @@ export function reconcileIncomingLivePricingSnapshot(
   );
   return shouldApply;
 }
-
-export async function pollAuthoritativeLotEntities(_app: unknown): Promise<void> {
-  // Polling is intentionally disabled. Workspace freshness uses websockets,
-  // and personal mode stays local-authoritative.
-}
-
-export function startLotEntityPolling(_app: unknown): void {
-  // Polling is intentionally disabled.
-}
-
-export function refreshLotEntityPolling(_app: unknown): void {
-  // Polling is intentionally disabled.
-}
-
-export function stopLotEntityPolling(_app: unknown): void {
-  // Polling is intentionally disabled.
-}
-

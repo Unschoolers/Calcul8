@@ -12,6 +12,7 @@ import { executeHttpHandler } from "../../lib/http";
 import { buildLegacyUserEntitlementDocumentId } from "../../lib/scopeKeys";
 import { verifyStripeWebhookEvent, type StripeWebhookEvent } from "../../lib/stripe";
 import type {
+  ApiConfig,
   StripeEntitlementFactDocument,
   StripeEntitlementObjectType
 } from "../../types";
@@ -187,6 +188,37 @@ export async function billingWebhook(
   }
 
   try {
+    const claimed = await applyStripeEntitlementUpdate(config, event, entitlementUpdate);
+    if (!claimed) {
+      return createResponse(200, {
+        received: true,
+        eventId: event.id,
+        handled: true,
+        duplicate: true,
+        updated: false
+      });
+    }
+  } catch (error) {
+    context.error("Stripe webhook entitlement update failed", error);
+    return createResponse(500, {
+      received: true,
+      eventId: event.id,
+      handled: true,
+      updated: false
+    });
+  }
+
+  return createResponse(200, {
+    received: true,
+    eventId: event.id,
+    handled: true,
+    updated: true
+  });
+    }
+  });
+}
+
+async function applyStripeEntitlementUpdate(config: ApiConfig, event: StripeWebhookEvent, entitlementUpdate: StripeEntitlementUpdate): Promise<boolean> {
     const updatedAt = new Date().toISOString();
     const changedFact = await upsertStripeEntitlementFact(config, {
       id: stripeEntitlementFactId(
@@ -227,37 +259,10 @@ export async function billingWebhook(
     });
     // Completion is recorded last. All preceding writes are deterministic, so
     // replay is safe, while a failed write remains eligible for Stripe retry.
-    const claimed = await claimStripeWebhookEvent(config, {
+    return claimStripeWebhookEvent(config, {
       userId: entitlementUpdate.userId,
       stripeEventId: event.id,
       eventType: event.type,
       processedAt: updatedAt
     });
-    if (!claimed) {
-      return createResponse(200, {
-        received: true,
-        eventId: event.id,
-        handled: true,
-        duplicate: true,
-        updated: false
-      });
-    }
-  } catch (error) {
-    context.error("Stripe webhook entitlement update failed", error);
-    return createResponse(500, {
-      received: true,
-      eventId: event.id,
-      handled: true,
-      updated: false
-    });
-  }
-
-  return createResponse(200, {
-    received: true,
-    eventId: event.id,
-    handled: true,
-    updated: true
-  });
-    }
-  });
 }

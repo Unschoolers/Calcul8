@@ -219,7 +219,7 @@ async function createShopifyDraft(this: LotConfigurationContext, input: DraftOve
       body: JSON.stringify({ ...shopifyEditScopeBody(this), ...mutation })
     }, { retryUnsafeMethods: true });
     if (!response.ok) {
-      const error = await shopifyResponseUiError(response, this.t, "configShopifyDraftCreateError", "configShopifyDraftStalePreview");
+      const error = await shopifyResponseUiError(response, "configShopifyDraftCreateError", "configShopifyDraftStalePreview");
       definitivePreClaimFailure = response.status === 400 || error.code === ShopifyErrorCode.PREVIEW_STALE;
       throw error;
     }
@@ -457,7 +457,7 @@ export const shopifyEditorMethods = {
           ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}) })
       }, { retryUnsafeMethods: true });
       if (!shopifyEditRequestIsCurrent(this, captured)) throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
-      if (!response.ok) throw await shopifyResponseUiError(response, this.t, "configShopifyDraftPreviewError", "configShopifyDraftStalePreview");
+      if (!response.ok) throw await shopifyResponseUiError(response, "configShopifyDraftPreviewError", "configShopifyDraftStalePreview");
       const payload = await response.json() as { preview?: unknown };
       if (!shopifyEditRequestIsCurrent(this, captured)) throw new ShopifyUiError(ShopifyErrorCode.PREVIEW_STALE, "refresh", "configShopifyDraftStalePreview");
       if (!isShopifyDraftPreview(payload.preview)) throw new Error(this.t("configShopifyDraftPreviewError"));
@@ -505,7 +505,7 @@ export const shopifyEditorMethods = {
         body: JSON.stringify({ ...shopifyEditScopeBody(this), ...mutation })
       }, { retryUnsafeMethods: true });
       if (!response.ok) {
-        const error = await shopifyResponseUiError(response, this.t, "configShopifyLinkError");
+        const error = await shopifyResponseUiError(response, "configShopifyLinkError");
         definitiveNoWrite = response.status === 400 || error.code === ShopifyErrorCode.VARIANT_ALREADY_BOUND || error.code === ShopifyErrorCode.LOCATION_REQUIRED;
         throw error;
       }
@@ -567,7 +567,7 @@ export const shopifyEditorMethods = {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...shopifyEditScopeBody(this), ...mutation })
       }, { retryUnsafeMethods: true });
-      if (!response.ok) throw await shopifyResponseUiError(response, this.t, "configShopifyDetailsSaveError");
+      if (!response.ok) throw await shopifyResponseUiError(response, "configShopifyDetailsSaveError");
       const payload = await response.json() as unknown;
       const result = parseDetailsResult(this, payload);
       if (!shopifyEditRequestIsCurrent(this, captured)) return result;
@@ -627,7 +627,7 @@ export const shopifyEditorMethods = {
       if (!shopifyEditRequestIsCurrent(this, captured) || this.shopifyEditListing?.variantId !== listing.variantId || this.shopifyEditListing.locationId !== listing.locationId) {
         throw new ShopifyUiError(null, "refresh", "configShopifyStockStaleRequest");
       }
-      if (!response.ok) throw await shopifyResponseUiError(response, this.t, "configShopifyStockRefreshError");
+      if (!response.ok) throw await shopifyResponseUiError(response, "configShopifyStockRefreshError");
       const payload = await response.json() as { observation?: unknown };
       if (!shopifyEditRequestIsCurrent(this, captured)) throw new ShopifyUiError(null, "refresh", "configShopifyStockStaleRequest");
       if (!isShopifyStockObservation(payload.observation) || payload.observation.shop !== captured.shop || payload.observation.variantId !== listing.variantId ||
@@ -658,7 +658,7 @@ export const shopifyEditorMethods = {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...shopifyEditScopeBody(this), lotId: this.currentLotId, manager: true })
       }, { retryUnsafeMethods: true });
-      if (!response.ok) throw await shopifyResponseUiError(response, this.t, "configShopifyListingLoadError");
+      if (!response.ok) throw await shopifyResponseUiError(response, "configShopifyListingLoadError");
       const payload = await response.json() as { listing?: ShopifyEditListing | null; bindingVersion?: string | null; generation?: number; shop?: string | null;
         pendingCreateMutation?: unknown; pendingDetailsMutation?: unknown; detailsOutcome?: ProductDetailsResult["outcome"] };
       applyRefreshedShopifyListing(this, captured, payload);
@@ -774,7 +774,7 @@ export const shopifyEditorMethods = {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...shopifyEditScopeBody(this), query, ...(loadMore && this.shopifyEditSearchCursor ? { after: this.shopifyEditSearchCursor } : {}) })
         }, { retryUnsafeMethods: true });
-        if (!response.ok) throw await shopifyResponseUiError(response, this.t, "configShopifySearchError");
+        if (!response.ok) throw await shopifyResponseUiError(response, "configShopifySearchError");
         const page = await response.json() as { variants: ShopifyVariantSearchResult[]; matchedVariantCount?: number; excludedVariantCount?: number; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
         if (!shopifyEditRequestIsCurrent(this, captured)) return;
         this.shopifyEditSearchResults = loadMore ? [...this.shopifyEditSearchResults, ...page.variants] : page.variants;

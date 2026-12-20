@@ -75,12 +75,16 @@ export function resolveFeePolicy(input: FeeProfileInput = DEFAULT_FEE_PROFILE_FI
   };
 }
 
+// Selling tax remains part of the public pricing context, but does not change seller fees.
+type PricingContext = {
+  sellingTaxPercent: number;
+  buyerShippingPerOrder: number;
+};
+
 function calculateNetFromGrossWithPolicy(
   policy: FeePolicy,
   grossRevenue: number,
-  _sellingTaxPercent: number,
-  buyerShippingPerOrder: number,
-  orderCount: number
+  { buyerShippingPerOrder, orderCount }: PricingContext & { orderCount: number }
 ): number {
   const gross = Number(grossRevenue) || 0;
   const orders = Math.max(1, Number(orderCount) || 1);
@@ -99,8 +103,7 @@ function calculateRawPriceForUnitsWithPolicy(
   policy: FeePolicy,
   units: number,
   targetNetRevenue: number,
-  _sellingTaxPercent: number,
-  buyerShippingPerOrder: number
+  { buyerShippingPerOrder }: PricingContext
 ): number {
   const u = Number(units) || 1;
   const effectiveFeeRate = 1 - policy.platformFeeRate - policy.additionalFeeRate;
@@ -125,8 +128,7 @@ function calculatePriceForUnitsWithPolicy(
     policy,
     units,
     targetNetRevenue,
-    sellingTaxPercent,
-    buyerShippingPerOrder
+    { sellingTaxPercent, buyerShippingPerOrder }
   ));
 }
 
@@ -506,9 +508,7 @@ export function calculateNetFromGross(
   return calculateNetFromGrossWithPolicy(
     resolveFeePolicy(feeProfileInput),
     grossRevenue,
-    sellingTaxPercent,
-    buyerShippingPerOrder,
-    orderCount
+    { sellingTaxPercent, buyerShippingPerOrder, orderCount }
   );
 }
 
@@ -560,19 +560,21 @@ export function calculateTotalRevenueWithFees(
   );
 }
 
-export function calculateProfitForListing(
-  units: number,
-  pricePerUnit: number,
-  totalCaseCost: number,
-  sellingTaxPercent: number,
-  buyerShippingPerOrder = 0,
-  feeProfileInput: FeeProfileInput = DEFAULT_FEE_PROFILE_FIELDS
-): number {
-  const safeUnits = Number(units) || 0;
-  const safePrice = Number(pricePerUnit) || 0;
+export function calculateProfitForListing(params: {
+  units: number;
+  pricePerUnit: number;
+  totalCaseCost: number;
+  sellingTaxPercent: number;
+  buyerShippingPerOrder?: number;
+  feeProfileInput?: FeeProfileInput;
+}): number {
+  const safeUnits = Number(params.units) || 0;
+  const safePrice = Number(params.pricePerUnit) || 0;
   const grossRevenue = safeUnits * safePrice;
-  const netRevenue = calculateNetFromGross(grossRevenue, sellingTaxPercent, buyerShippingPerOrder, safeUnits, feeProfileInput);
-  return netRevenue - totalCaseCost;
+  const netRevenue = calculateNetFromGross(
+    grossRevenue, params.sellingTaxPercent, params.buyerShippingPerOrder, safeUnits, params.feeProfileInput
+  );
+  return netRevenue - params.totalCaseCost;
 }
 
 export function calculateSaleProfit(params: {
@@ -724,8 +726,7 @@ export function calculateExactPriceForUnits(
     resolveFeePolicy(feeProfileInput),
     units,
     targetNetRevenue,
-    sellingTaxPercent,
-    buyerShippingPerOrder
+    { sellingTaxPercent, buyerShippingPerOrder }
   );
 }
 

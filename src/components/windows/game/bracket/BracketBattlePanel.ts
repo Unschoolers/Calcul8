@@ -114,6 +114,85 @@ function commitBracketBattleLifecycleState(
   panel.syncBracketBattleParentState?.();
 }
 
+type BracketRollPreviewHost = BracketBattleLifecycleHost & {
+  wheelMode: "config" | "live";
+  bracketRollPreview: BracketBattleRollPreview[];
+  bracketRollIntervalId: BracketBattleIntervalHandle | null;
+  bracketRollResolveTimeoutId: BracketBattleTimeoutHandle | null;
+  getBracketBattleRollSlotAnchors(): { leftAnchor?: GameStageOverlayAnchor; rightAnchor?: GameStageOverlayAnchor };
+  getBracketBattleActionDiceAnchors(): { leftAnchor?: GameStageOverlayAnchor; rightAnchor?: GameStageOverlayAnchor };
+  bracketParticipantLabel(participantId: string | null | undefined): string;
+  publishLiveBracketSpectatorSnapshot?(): void;
+  $emit(event: "overlay-command", payload: Record<string, unknown>): void;
+};
+
+function startBracketRollPreview(panel: BracketRollPreviewHost, session: BracketBattleSession, match: BracketBattleMatch): void {
+  const activeAnchors: { leftAnchor?: GameStageOverlayAnchor; rightAnchor?: GameStageOverlayAnchor } =
+    panel.getBracketBattleRollSlotAnchors();
+  panel.$emit("overlay-command", {
+    type: "rollMatchStart",
+    effect: "dice",
+    leftLabel: panel.bracketParticipantLabel(match.participantAId),
+    rightLabel: panel.bracketParticipantLabel(match.participantBId),
+    leftAnchor: activeAnchors.leftAnchor,
+    rightAnchor: activeAnchors.rightAnchor
+  });
+  panel.bracketRollIntervalId = globalThis.setInterval(() => {
+    panel.bracketRollPreview = panel.bracketRollPreview.map((entry) => ({
+      participantId: entry.participantId,
+      value: randomRollValue(session.rollMin, session.rollMax)
+    }));
+  }, BRACKET_ROLL_PREVIEW_INTERVAL_MS);
+
+  panel.bracketRollResolveTimeoutId = globalThis.setTimeout(() => {
+    try {
+      if (panel.bracketRollIntervalId != null) {
+        clearInterval(panel.bracketRollIntervalId);
+        panel.bracketRollIntervalId = null;
+      }
+      const result = resolveBracketBattleMatchRoll(session, match.id);
+      const decidingRolls = result.rolls.slice(-2);
+      const leftRoll = decidingRolls.find((entry) => entry.participantId === match.participantAId);
+      const rightRoll = decidingRolls.find((entry) => entry.participantId === match.participantBId);
+      void runBracketBattleMatchSettlement(buildBracketBattleSessionStatePayload({
+        session: panel.bracketSession,
+        lastRolls: panel.bracketLastRolls,
+        rolling: panel.bracketRolling,
+        showcaseMatchId: panel.bracketShowcaseMatchId
+      }), panel.wheelMode === "live" ? "live" : "preview", session, result.rolls, {
+        persist: (next) => commitBracketBattleLifecycleState(panel, next),
+        publish: () => panel.publishLiveBracketSpectatorSnapshot?.()
+      });
+      if (leftRoll && rightRoll) {
+        const emitResolve = (resolvedLeftAnchor?: GameStageOverlayAnchor, resolvedRightAnchor?: GameStageOverlayAnchor) => {
+          panel.$emit("overlay-command", {
+            type: "rollMatchResolve",
+            effect: "dice",
+            leftValue: leftRoll.value,
+            rightValue: rightRoll.value,
+            winnerSide: result.winnerParticipantId === match.participantAId ? "left" : "right",
+            winnerLabel: panel.bracketParticipantLabel(result.winnerParticipantId),
+            leftAnchor: resolvedLeftAnchor ?? activeAnchors.leftAnchor,
+            rightAnchor: resolvedRightAnchor ?? activeAnchors.rightAnchor,
+            finalMatch: session.status === "complete"
+          });
+        };
+
+        void nextTick(() => {
+          const resolvedAnchors = session.status === "complete"
+            ? panel.getBracketBattleActionDiceAnchors()
+            : panel.getBracketBattleRollSlotAnchors();
+          emitResolve(resolvedAnchors.leftAnchor, resolvedAnchors.rightAnchor);
+        });
+      }
+    } finally {
+      panel.bracketRollPreview = [];
+      panel.bracketRollResolveTimeoutId = null;
+    }
+}, BRACKET_ROLL_RESOLVE_DELAY_MS);
+
+}
+
 export const BracketBattlePanel = defineComponent({
   name: "BracketBattlePanel",
   components: { AppConfirmDialog },
@@ -442,74 +521,9 @@ export const BracketBattlePanel = defineComponent({
             value: randomRollValue(session.rollMin, session.rollMax)
           }
         ];
-        const startPreview = () => {
-          const activeAnchors: { leftAnchor?: GameStageOverlayAnchor; rightAnchor?: GameStageOverlayAnchor } =
-            this.getBracketBattleRollSlotAnchors();
-          this.$emit("overlay-command", {
-            type: "rollMatchStart",
-            effect: "dice",
-            leftLabel: this.bracketParticipantLabel(match.participantAId),
-            rightLabel: this.bracketParticipantLabel(match.participantBId),
-            leftAnchor: activeAnchors.leftAnchor,
-            rightAnchor: activeAnchors.rightAnchor
-          });
-          this.bracketRollIntervalId = globalThis.setInterval(() => {
-            this.bracketRollPreview = this.bracketRollPreview.map((entry) => ({
-              participantId: entry.participantId,
-              value: randomRollValue(session.rollMin, session.rollMax)
-            }));
-          }, BRACKET_ROLL_PREVIEW_INTERVAL_MS);
-
-          this.bracketRollResolveTimeoutId = globalThis.setTimeout(() => {
-            try {
-              if (this.bracketRollIntervalId != null) {
-                clearInterval(this.bracketRollIntervalId);
-                this.bracketRollIntervalId = null;
-              }
-              const result = resolveBracketBattleMatchRoll(session, match.id);
-              const decidingRolls = result.rolls.slice(-2);
-              const leftRoll = decidingRolls.find((entry) => entry.participantId === match.participantAId);
-              const rightRoll = decidingRolls.find((entry) => entry.participantId === match.participantBId);
-              void runBracketBattleMatchSettlement(buildBracketBattleSessionStatePayload({
-                session: this.bracketSession,
-                lastRolls: this.bracketLastRolls,
-                rolling: this.bracketRolling,
-                showcaseMatchId: this.bracketShowcaseMatchId
-              }), this.wheelMode === "live" ? "live" : "preview", session, result.rolls, {
-                persist: (next) => commitBracketBattleLifecycleState(this, next),
-                publish: () => this.publishLiveBracketSpectatorSnapshot?.()
-              });
-              if (leftRoll && rightRoll) {
-                const emitResolve = (resolvedLeftAnchor?: GameStageOverlayAnchor, resolvedRightAnchor?: GameStageOverlayAnchor) => {
-                  this.$emit("overlay-command", {
-                    type: "rollMatchResolve",
-                    effect: "dice",
-                    leftValue: leftRoll.value,
-                    rightValue: rightRoll.value,
-                    winnerSide: result.winnerParticipantId === match.participantAId ? "left" : "right",
-                    winnerLabel: this.bracketParticipantLabel(result.winnerParticipantId),
-                    leftAnchor: resolvedLeftAnchor ?? activeAnchors.leftAnchor,
-                    rightAnchor: resolvedRightAnchor ?? activeAnchors.rightAnchor,
-                    finalMatch: session.status === "complete"
-                  });
-                };
-
-                void nextTick(() => {
-                  const resolvedAnchors = session.status === "complete"
-                    ? this.getBracketBattleActionDiceAnchors()
-                    : this.getBracketBattleRollSlotAnchors();
-                  emitResolve(resolvedAnchors.leftAnchor, resolvedAnchors.rightAnchor);
-                });
-              }
-            } finally {
-              this.bracketRollPreview = [];
-              this.bracketRollResolveTimeoutId = null;
-            }
-        }, BRACKET_ROLL_RESOLVE_DELAY_MS);
-      };
       void nextTick(() => {
         if (!this.bracketRolling || this.bracketShowcaseMatchId !== match.id || !sessionGuard()) return;
-        startPreview();
+        startBracketRollPreview(this, session, match);
       });
       } finally {
         if (bracketRollOperations.get(this) === operationId) bracketRollOperations.delete(this);

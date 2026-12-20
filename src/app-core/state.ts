@@ -46,6 +46,31 @@ export function createInitialState(): AppState {
   const defaultFeeProfile = getFeeProfilePreset("whatnot");
   const systemPricingDefaults = createDefaultSystemPricingDefaults(hasProAccess ? 15 : 0);
 
+  const defaults: InitialStateDefaults = { hasProAccess, preferredLanguage, purchaseUiMode, savedScope, showManualPurchaseVerify, systemPricingDefaults, todayDate, defaultFeeProfile };
+
+  return {
+    ...createAccountAndWorkspaceState(defaults),
+    ...createShellState(defaults),
+    ...createPricingState(defaults),
+    ...createSalesAndPortfolioState(defaults),
+    ...createLotsState(),
+    ...createSyncAndIntegrationState(defaults),
+    ...createWheelState(),
+  };
+}
+
+type InitialStateDefaults = {
+  hasProAccess: boolean;
+  preferredLanguage: AppState["preferredLanguage"];
+  purchaseUiMode: AppState["purchaseUiMode"];
+  savedScope: Pick<AppState, "activeScopeType" | "activeWorkspaceId">;
+  showManualPurchaseVerify: boolean;
+  systemPricingDefaults: AppState["systemPricingDefaults"];
+  todayDate: string;
+  defaultFeeProfile: ReturnType<typeof getFeeProfilePreset>;
+};
+
+function createAccountAndWorkspaceState({ hasProAccess, preferredLanguage, purchaseUiMode, savedScope, showManualPurchaseVerify }: InitialStateDefaults) {
   return {
     hasProAccess,
     preferredLanguage,
@@ -94,7 +119,12 @@ export function createInitialState(): AppState {
     pendingWorkspaceInviteWorkspaceName: "",
     showWorkspaceJoinDialog: false,
     isResolvingWorkspaceInvite: false,
-    isAcceptingWorkspaceInvite: false,
+    isAcceptingWorkspaceInvite: false
+  } satisfies Partial<AppState>;
+}
+
+function createShellState({ systemPricingDefaults }: InitialStateDefaults) {
+  return {
     // UI State
     prewarmedTabs: [],
     currentTab: "config",
@@ -140,8 +170,12 @@ export function createInitialState(): AppState {
     showSystemConfigurationDialog: false,
     systemPricingDefaults,
     liveSinglesManualIds: [],
-    liveSinglesExternalIds: [],
+    liveSinglesExternalIds: []
+  } satisfies Partial<AppState>;
+}
 
+function createPricingState({ todayDate, hasProAccess, defaultFeeProfile }: InitialStateDefaults) {
+  return {
     // Pricing Configuration
     boxPriceCost: DEFAULT_VALUES.BOX_PRICE,
     boxesPurchased: DEFAULT_VALUES.BOXES_PURCHASED,
@@ -180,8 +214,12 @@ export function createInitialState(): AppState {
 
     // Auto-calculate profit
     targetProfitPercent: hasProAccess ? 15 : 0,
-    showProfitCalculator: false,
+    showProfitCalculator: false
+  } satisfies Partial<AppState>;
+}
 
+function createSalesAndPortfolioState({ todayDate }: InitialStateDefaults) {
+  return {
     // Sales tracking
     sales: [],
     salesByLotId: new Map(),
@@ -220,8 +258,12 @@ export function createInitialState(): AppState {
     portfolioDashboardPreset: "all",
     portfolioLotFilterIds: [],
     portfolioSalesByUserMetric: "revenue",
-    portfolioSalesByUserPeriod: "all",
+    portfolioSalesByUserPeriod: "all"
+  } satisfies Partial<AppState>;
+}
 
+function createLotsState() {
+  return {
     // Presets
     lots: [],
     singlesPurchases: [],
@@ -280,8 +322,12 @@ export function createInitialState(): AppState {
     shopifyEditManagerOpen: false,
     newLotType: "bulk",
     newLotCatalogSource: resolveDefaultSinglesCatalogSourceFromEnv(),
-    newLotWhatnotVertical: null,
+    newLotWhatnotVertical: null
+  } satisfies Partial<AppState>;
+}
 
+function createSyncAndIntegrationState({ todayDate }: InitialStateDefaults) {
+  return {
     // Exchange Rate Cache
     lastFetchTime: null,
     cloudSyncIntervalId: null,
@@ -332,8 +378,12 @@ export function createInitialState(): AppState {
     isConfirmingWhatnotImport: false,
     whatnotConfirmationRetryPayload: null,
     whatnotCallbackStatus: null,
-    whatnotCallbackMessage: "",
+    whatnotCallbackMessage: ""
+  } satisfies Partial<AppState>;
+}
 
+function createWheelState() {
+  return {
     // Wheel
     wheelConfigs: [],
     activeWheelConfigId: null,
@@ -371,5 +421,5 @@ export function createInitialState(): AppState {
     wheelSpinClientSeed: "",
     wheelSpinVerificationUrl: "",
     wheelSpinAlgorithm: ""
-  };
+  } satisfies Partial<AppState>;
 }

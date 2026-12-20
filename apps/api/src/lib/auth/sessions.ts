@@ -233,7 +233,7 @@ export async function tryIssueSessionCookie(
     }
     if (options.issueRefreshCookie !== false) {
       if (initialRefreshToken) {
-        await tryIssueRefreshCookie(request, config, userId, sessionId, nowMs, initialRefreshToken);
+        await tryIssueRefreshCookie(request, config, { userId, sessionId, nowMs }, initialRefreshToken);
       }
     }
     return sessionId;
@@ -245,9 +245,7 @@ export async function tryIssueSessionCookie(
 async function tryIssueRefreshCookie(
   request: HttpRequest,
   config: ApiConfig,
-  userId: string,
-  sessionId: string,
-  nowMs: number,
+  { userId, sessionId, nowMs }: { userId: string; sessionId: string; nowMs: number },
   token: ReturnType<typeof createRefreshTokenParts>
 ): Promise<string | null> {
   const createRefreshSessionFn = getCosmosFn<CreateRefreshSessionFn>("createRefreshSession");

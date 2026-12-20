@@ -80,7 +80,7 @@ export async function leaveWorkspaceForActor(
       throw new HttpError(409, "Workspace leave conflicted. Refresh and try again.");
     }
   } catch (error) {
-    await rollbackWorkspaceOwnershipTransfer(config, workspaceId, actorUserId, actorMembership, targetMembership, error);
+    await rollbackWorkspaceOwnershipTransfer(config, workspaceId, { actorUserId, actorMembership, targetMembership }, error);
     throw error;
   }
 
@@ -154,9 +154,11 @@ async function restoreWorkspaceMemberRole(
 async function rollbackWorkspaceOwnershipTransfer(
   config: ApiConfig,
   workspaceId: string,
-  actorUserId: string,
-  actorMembership: WorkspaceMembershipDocument,
-  targetMembership: WorkspaceMembershipDocument,
+  { actorUserId, actorMembership, targetMembership }: {
+    actorUserId: string;
+    actorMembership: WorkspaceMembershipDocument;
+    targetMembership: WorkspaceMembershipDocument;
+  },
   cause: unknown
 ): Promise<void> {
   try {

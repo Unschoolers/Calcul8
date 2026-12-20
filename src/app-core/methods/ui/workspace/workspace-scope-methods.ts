@@ -1,4 +1,4 @@
-import type { WorkspaceScopeMethodImplementation } from "../../../context/workspace.ts";
+import type { WorkspaceScopeMethodContext, WorkspaceScopeMethodImplementation } from "../../../context/workspace.ts";
 import { createSyncPayload } from "../sync/sync-payload.ts";
 import { runCloudSyncPush } from "../sync/sync-service.ts";
 import { resolveApiBaseUrl } from "../common/shared.ts";
@@ -16,6 +16,48 @@ function createWorkspaceIdempotencyKey(): string {
   const randomUuid = globalThis.crypto?.randomUUID?.();
   if (randomUuid) return randomUuid;
   return `workspace-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+}
+
+async function seedCreatedWorkspace(app: WorkspaceScopeMethodContext, baseUrl: string, createdWorkspaceId: string): Promise<boolean> {
+  const seedPayload = createSyncPayload({
+    lots: app.lots,
+    currentLotId: app.currentLotId,
+    wheelConfigs: app.wheelConfigs,
+    activeWheelConfigId: app.activeWheelConfigId,
+    systemPricingDefaults: app.systemPricingDefaults,
+    workspaceId: createdWorkspaceId
+  });
+
+  const seedOutcome = await runCloudSyncPush(
+    app,
+    true,
+    {
+      resolveApiBaseUrl: () => baseUrl,
+      createSyncPayload: () => seedPayload,
+      hasStorageItem: () => true
+    },
+    {
+      scopeOverride: {
+        scopeType: "workspace",
+        workspaceId: createdWorkspaceId
+      },
+      treatConflictAsSuccess: true
+    }
+  );
+
+  if (seedOutcome.kind === "failure" && !seedOutcome.cloudConfirmed) {
+    app.notify(translateAppMessage(app.preferredLanguage, "workspaceSeedFailedNotice"), "error");
+    return false;
+  }
+  if (seedOutcome.kind === "skipped") {
+    app.notify(translateAppMessage(app.preferredLanguage, "workspaceSeedSkippedNotice"), "warning");
+    return false;
+  }
+  if (seedOutcome.kind === "failure" && seedOutcome.cloudConfirmed) {
+    app.notify(translateAppMessage(app.preferredLanguage, "workspaceSeedMetadataNotSavedNotice"), "warning");
+  }
+
+  return true;
 }
 
 export const uiWorkspaceScopeMethods = {
@@ -156,43 +198,7 @@ export const uiWorkspaceScopeMethods = {
         this.notify(translateAppMessage(this.preferredLanguage, "workspaceCreateNoIdNotice"), "warning");
         return;
       }
-      const seedPayload = createSyncPayload({
-        lots: this.lots,
-        currentLotId: this.currentLotId,
-        wheelConfigs: this.wheelConfigs,
-        activeWheelConfigId: this.activeWheelConfigId,
-        systemPricingDefaults: this.systemPricingDefaults,
-        workspaceId: createdWorkspaceId
-      });
-
-      const seedOutcome = await runCloudSyncPush(
-        this,
-        true,
-        {
-          resolveApiBaseUrl: () => baseUrl,
-          createSyncPayload: () => seedPayload,
-          hasStorageItem: () => true
-        },
-        {
-          scopeOverride: {
-            scopeType: "workspace",
-            workspaceId: createdWorkspaceId
-          },
-          treatConflictAsSuccess: true
-        }
-      );
-
-      if (seedOutcome.kind === "failure" && !seedOutcome.cloudConfirmed) {
-        this.notify(translateAppMessage(this.preferredLanguage, "workspaceSeedFailedNotice"), "error");
-        return;
-      }
-      if (seedOutcome.kind === "skipped") {
-        this.notify(translateAppMessage(this.preferredLanguage, "workspaceSeedSkippedNotice"), "warning");
-        return;
-      }
-      if (seedOutcome.kind === "failure" && seedOutcome.cloudConfirmed) {
-        this.notify(translateAppMessage(this.preferredLanguage, "workspaceSeedMetadataNotSavedNotice"), "warning");
-      }
+      if (!await seedCreatedWorkspace(this, baseUrl, createdWorkspaceId)) return;
 
       this.newWorkspaceName = "";
       this.newWorkspaceIdempotencyKey = "";

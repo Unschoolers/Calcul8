@@ -4,11 +4,7 @@ import { test } from "vitest";
 import {
   createLivePricingPollingHash,
   markLivePricingPollingBaseline,
-  pollAuthoritativeLotEntities,
-  reconcileIncomingLivePricingSnapshot,
-  refreshLotEntityPolling,
-  startLotEntityPolling,
-  stopLotEntityPolling
+  reconcileIncomingLivePricingSnapshot
 } from "../src/app-core/methods/ui/sync/lot-entity-polling.ts";
 
 function createContext(overrides: Record<string, unknown> = {}) {
@@ -88,18 +84,4 @@ test("createLivePricingPollingHash normalizes numeric values consistently", () =
     livePackPrice: 3,
     version: 4
   }));
-});
-
-test("polling entrypoints are intentional no-ops now that websocket-only workspace freshness is enabled", async () => {
-  const context = createContext();
-
-  startLotEntityPolling(context as never);
-  refreshLotEntityPolling(context as never);
-  await pollAuthoritativeLotEntities(context as never);
-  stopLotEntityPolling(context as never);
-
-  assert.equal(context.liveSpotPrice, 1);
-  assert.equal(context.liveBoxPriceSell, 2);
-  assert.equal(context.livePackPrice, 3);
-  assert.equal(context.currentLivePricingVersion, 1);
 });

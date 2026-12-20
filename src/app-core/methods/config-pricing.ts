@@ -20,14 +20,14 @@ import { queueWorkspaceConfigSyncPush } from "./ui/workspace/workspace-config-sy
 export const configPricingMethods = {
   calculateProfit(units: number, pricePerUnit: number): number {
     const feeInput = resolveEffectiveWhatnotFeeInput(this, this.whatnotFeeSummary);
-    return calculateProfitForListing(
+    return calculateProfitForListing({
       units,
       pricePerUnit,
-      this.totalCaseCost,
-      this.sellingTaxPercent,
-      this.sellingShippingPerOrder,
-      feeInput
-    );
+      totalCaseCost: this.totalCaseCost,
+      sellingTaxPercent: this.sellingTaxPercent,
+      buyerShippingPerOrder: this.sellingShippingPerOrder,
+      feeProfileInput: feeInput
+    });
   },
 
   recalculateDefaultPrices({ closeModal = false }: { closeModal?: boolean } = {}): void {

@@ -42,8 +42,7 @@ function logWorkspaceTelemetry(
   context: InvocationContext,
   config: ApiConfig,
   route: string,
-  error: unknown,
-  workspaceScope: "personal" | "workspace" | "unknown" = "workspace"
+  { error, workspaceScope = "workspace" }: { error: unknown; workspaceScope?: "personal" | "workspace" | "unknown" }
 ): void {
   const status = typeof error === "object" && error && "status" in error ? Number((error as { status?: unknown }).status) : null;
   const errorCode = typeof error === "object" && error && "code" in error
@@ -103,7 +102,7 @@ export async function workspacesCreate(
       membership: created.ownerMembership
     });
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspaces_create", error, "personal")
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspaces_create", { error, workspaceScope: "personal" })
   });
 }
 
@@ -136,7 +135,7 @@ export async function workspacesMe(
       workspaces
     });
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspaces_me", error, "personal")
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspaces_me", { error, workspaceScope: "personal" })
   });
 }
 
@@ -159,7 +158,7 @@ export async function workspaceMembersList(
     const responseBody = await listWorkspaceMembersForActor(config, actorUserId, workspaceId);
     return jsonResponse(request, config, 200, responseBody);
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_members", error)
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_members", { error })
   });
 }
 
@@ -188,7 +187,7 @@ export async function workspaceMembersAdd(
       membership: result.membership
     });
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_members", error)
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_members", { error })
   });
 }
 
@@ -234,7 +233,7 @@ export async function workspaceMembersRemove(
       memberUserId: result.memberUserId
     });
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_members_remove", error)
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_members_remove", { error })
   });
 }
 
@@ -262,7 +261,7 @@ export async function workspaceLeave(
       ...result
     });
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_leave", error)
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_leave", { error })
   });
 }
 
@@ -285,7 +284,7 @@ export async function workspaceJoinLinksList(
     const responseBody = await listWorkspaceJoinLinksForActor(config, actorUserId, workspaceId);
     return jsonResponse(request, config, 200, responseBody);
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_join_links", error)
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_join_links", { error })
   });
 }
 
@@ -314,7 +313,7 @@ export async function workspaceJoinLinksCreate(
       expiresAt: result.expiresAt
     });
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_join_links", error)
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_join_links", { error })
   });
 }
 
@@ -361,7 +360,7 @@ export async function workspaceJoinLinksRemove(
       workspaceId: result.workspaceId
     });
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_join_links_remove", error)
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "workspace_join_links_remove", { error })
   });
 }
 
@@ -384,6 +383,6 @@ export async function joinAccept(
     const responseBody = await acceptWorkspaceJoinLinkForActor(config, actorUserId, payload);
     return jsonResponse(request, config, 200, responseBody);
     },
-    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "join_accept", error, "unknown")
+    onError: (error, { config }) => logWorkspaceTelemetry(request, context, config, "join_accept", { error, workspaceScope: "unknown" })
   });
 }

@@ -188,9 +188,7 @@ function handleEntityError(
   request: HttpRequest,
   context: InvocationContext,
   error: unknown,
-  fallbackMessage: string,
-  route: string,
-  workspaceId?: string
+  { fallbackMessage, route, workspaceId }: { fallbackMessage: string; route: string; workspaceId?: string }
 ): HttpResponseInit {
   const config = getConfig();
   return handleApiFunctionError({
@@ -234,7 +232,7 @@ export async function lotSalesList(
     const responseBody = await listLotSalesForActor(config, actorUserId, workspaceId, lotId);
     return jsonResponse(request, config, 200, responseBody);
     },
-    handleError: (error) => handleEntityError(request, context, error, "Failed to load lot sales.", "lot_sales_list", workspaceId)
+    handleError: (error) => handleEntityError(request, context, error, { fallbackMessage: "Failed to load lot sales.", route: "lot_sales_list", workspaceId })
   });
 }
 
@@ -257,7 +255,7 @@ export async function allSalesList(
     const responseBody = await listAllSalesForActor(config, actorUserId, workspaceId, parseOptionalLotIds(request));
     return jsonResponse(request, config, 200, responseBody);
     },
-    handleError: (error) => handleEntityError(request, context, error, "Failed to load sales.", "all_sales_list", workspaceId)
+    handleError: (error) => handleEntityError(request, context, error, { fallbackMessage: "Failed to load sales.", route: "all_sales_list", workspaceId })
   });
 }
 
@@ -286,7 +284,7 @@ export async function lotSalesMetaGet(
     const responseBody = await getLotSalesSyncMetaForActor(config, actorUserId, workspaceId, lotId);
     return jsonResponse(request, config, 200, responseBody);
     },
-    handleError: (error) => handleEntityError(request, context, error, "Failed to load lot sales metadata.", "lot_sales_meta_get", workspaceId)
+    handleError: (error) => handleEntityError(request, context, error, { fallbackMessage: "Failed to load lot sales metadata.", route: "lot_sales_meta_get", workspaceId })
   });
 }
 
@@ -338,7 +336,7 @@ publishWorkspaceLotRealtimeEventBestEffort(config, {
       sale: result.sale
     });
     },
-    handleError: (error) => handleEntityError(request, context, error, "Failed to save sale.", "lot_sales_upsert", workspaceId)
+    handleError: (error) => handleEntityError(request, context, error, { fallbackMessage: "Failed to save sale.", route: "lot_sales_upsert", workspaceId })
   });
 }
 
@@ -391,7 +389,7 @@ publishWorkspaceLotRealtimeEventBestEffort(config, {
       saleId: result.saleId
     });
     },
-    handleError: (error) => handleEntityError(request, context, error, "Failed to delete sale.", "lot_sales_delete", workspaceId)
+    handleError: (error) => handleEntityError(request, context, error, { fallbackMessage: "Failed to delete sale.", route: "lot_sales_delete", workspaceId })
   });
 }
 
@@ -449,7 +447,7 @@ export async function lotLivePricingGet(
     const responseBody = await getLotLivePricingForActor(config, actorUserId, workspaceId, lotId);
     return jsonResponse(request, config, 200, responseBody);
     },
-    handleError: (error) => handleEntityError(request, context, error, "Failed to load live pricing.", "lot_live_pricing_get", workspaceId)
+    handleError: (error) => handleEntityError(request, context, error, { fallbackMessage: "Failed to load live pricing.", route: "lot_live_pricing_get", workspaceId })
   });
 }
 
@@ -499,7 +497,7 @@ export async function lotLivePricingSave(
       livePricing: result.livePricing
     });
     },
-    handleError: (error) => handleEntityError(request, context, error, "Failed to save live pricing.", "lot_live_pricing_save", workspaceId)
+    handleError: (error) => handleEntityError(request, context, error, { fallbackMessage: "Failed to save live pricing.", route: "lot_live_pricing_save", workspaceId })
   });
 }
 
@@ -527,9 +525,7 @@ export async function lotRealtimeTokenGet(
       request,
       context,
       error,
-      "Failed to mint realtime subscribe token.",
-      "lot_realtime_token_get",
-      workspaceId
+      { fallbackMessage: "Failed to mint realtime subscribe token.", route: "lot_realtime_token_get", workspaceId }
     )
   });
 }
@@ -558,9 +554,7 @@ export async function workspaceRealtimeTokenGet(
       request,
       context,
       error,
-      "Failed to mint workspace realtime subscribe token.",
-      "workspace_realtime_token_get",
-      workspaceId
+      { fallbackMessage: "Failed to mint workspace realtime subscribe token.", route: "workspace_realtime_token_get", workspaceId }
     )
   });
 }

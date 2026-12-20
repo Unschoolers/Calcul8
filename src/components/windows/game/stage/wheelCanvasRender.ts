@@ -72,9 +72,9 @@ export function renderWheelSurface(
   ctx: CanvasRenderingContext2D,
   slots: WheelSlot[],
   size: number,
-  offset = 0,
-  highlightedSlotIndex = -1,
-  highlightTime = 0
+  { offset = 0, highlightedSlotIndex = -1, highlightTime = 0 }: {
+    offset?: number; highlightedSlotIndex?: number; highlightTime?: number;
+  } = {}
 ): void {
   const cx = Math.round(size / 2);
   const cy = Math.round(size / 2);
@@ -152,6 +152,14 @@ export function renderWheelSurface(
     ctx.restore();
   });
 
+  renderWheelOverlay(ctx, { size, rimWidth, r, slotCount: slots.length, offset, sliceAngle, highlightedSlotIndex, highlightTime });
+}
+
+function renderWheelOverlay(
+  ctx: CanvasRenderingContext2D,
+  geometry: { size: number; rimWidth: number; r: number; slotCount: number; offset: number; sliceAngle: number; highlightedSlotIndex: number; highlightTime: number }
+): void {
+  const { size, rimWidth, r, slotCount, offset, sliceAngle, highlightedSlotIndex, highlightTime } = geometry;
   ctx.save();
   const cx2 = Math.round(size / 2);
   const cy2 = Math.round(size / 2);
@@ -170,7 +178,7 @@ export function renderWheelSurface(
   ctx.lineWidth = 1.25;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  for (let i = 0; i < slots.length; i++) {
+  for (let i = 0; i < slotCount; i++) {
     const angle = offset + i * sliceAngle;
     ctx.beginPath();
     ctx.moveTo(cx2, cy2);

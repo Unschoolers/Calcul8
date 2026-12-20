@@ -97,7 +97,7 @@ test("manual live reset preserves persisted sale and required lot-selection obli
     controller,
     "live",
     slots as never,
-    { persist, publish }
+    { ports: { persist, publish } }
   );
 
   assert.deepEqual(state.wheelPendingInventoryIssues, pendingIssues);

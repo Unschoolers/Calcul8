@@ -8,13 +8,13 @@ import {
   initializeWhatnotConfirmationPlan,
   markWhatnotImportBatchRecoverable,
   releaseClaimedWhatnotImportBatch,
-  renewWhatnotImportConfirmationLease,
   upsertWhatnotConnection
 } from "../../lib/cosmos/whatnotRepository";
-import type { ApiConfig } from "../../types";
+import type { ApiConfig, WhatnotImportBatchDocument, WhatnotConnectionDocument } from "../../types";
 import {
   buildWhatnotConfirmationFingerprint,
   normalizeWhatnotConfirmationDecisions,
+  renewConfirmationLease,
   validateWhatnotConfirmationPlan
 } from "./confirmationRecovery";
 import { buildWhatnotConfirmationPlan } from "./confirmationPlan";
@@ -66,6 +66,80 @@ function validateConfirmationClaim(
   }
 }
 
+function confirmationCounts(batch: WhatnotImportBatchDocument) {
+  return { importedCount: batch.importedCount, updatedCount: batch.updatedCount, skippedCount: batch.skippedCount };
+}
+
+async function prepareConfirmationPlan(
+  config: ApiConfig,
+  input: { scopeKey: string; batch: WhatnotImportBatchDocument; connection: WhatnotConnectionDocument | null; normalizedDecisions: ReturnType<typeof normalizeWhatnotConfirmationDecisions> }
+) {
+  const { scopeKey, batch, connection, normalizedDecisions } = input;
+  const snapshot = await getEffectiveSyncSnapshot(config, scopeKey);
+  const lots = buildLotSnapshots(snapshot?.lots ?? []);
+  const frozenDecisions = restoreConfirmationDecisions(batch.confirmationDecisions ?? normalizedDecisions);
+  const decisionsByRowId = new Map(
+    frozenDecisions.map((decision) => [normalizeId(decision.rowId), decision] as const)
+  );
+  validateWhatnotConfirmationPlan(batch.rows, decisionsByRowId, lots);
+  const activeRows = batch.rows.filter((row) => {
+    const decision = decisionsByRowId.get(normalizeId(row.rowId));
+    return decision && !decision.skip && decision.selectedImportAction !== "skip";
+  });
+  const runtimeOperations = await buildWhatnotConfirmationPlan(config, {
+    scopeKey,
+    batchId: batch.batchId,
+    rows: batch.rows,
+    decisionsByRowId,
+    lots,
+    existingPlan: batch.confirmationPlan,
+    recoveryAttempt: (batch.confirmationAttempt?.attemptNumber ?? 1) > 1,
+    legacyAdoption: batch.confirmationAttempt?.adoptedLegacyProcessing === true
+  });
+
+  await assertBeforeLiveCutoff(config, scopeKey, connection?.status === "active" && Boolean(connection.liveSellerId), activeRows);
+  await assertNotLiveManaged(config, scopeKey, activeRows);
+  await claimImportOwnership(config, scopeKey, activeRows);
+
+  return runtimeOperations;
+}
+
+async function handleConfirmationFailure(
+  config: ApiConfig,
+  error: unknown,
+  input: { scopeKey: string; batch: WhatnotImportBatchDocument; claimedAttemptId: string; writeStarted: boolean; activeOperationKey?: string; activePhase?: string }
+): Promise<never> {
+  const { scopeKey, batch, claimedAttemptId, writeStarted, activeOperationKey, activePhase } = input;
+  if (!writeStarted) {
+    await releaseClaimedWhatnotImportBatch(
+      config,
+      batch,
+      new Date().toISOString(),
+      error instanceof Error ? error.message : "Whatnot confirmation failed."
+    ).catch(() => null);
+  } else {
+    await markWhatnotImportBatchRecoverable(config, {
+      scopeKey,
+      batchId: batch.batchId,
+      attemptId: claimedAttemptId,
+      failedOperationKey: activeOperationKey,
+      failedPhase: activePhase,
+      // Persist the diagnostic phase without storing raw Cosmos messages or
+      // seller/external identifiers in workflow state.
+      errorMessage: `Whatnot confirmation failed during ${activePhase ?? "unknown"}.`,
+      failedAt: new Date().toISOString()
+    }).catch(() => null);
+    if (!(error instanceof HttpError)) {
+      throw new HttpError(
+        503,
+        "Whatnot confirmation was partially saved. Retry the same review to continue safely.",
+        "RECOVERY_CONFLICT"
+      );
+    }
+  }
+  throw error;
+}
+
 export async function confirmWhatnotImportBatchForActor(
   config: ApiConfig,
   actorUserId: string,
@@ -97,11 +171,7 @@ export async function confirmWhatnotImportBatchForActor(
   );
   validateConfirmationClaim(claim);
   if (claim.status === "already_completed") {
-    return {
-      importedCount: claim.batch.importedCount,
-      updatedCount: claim.batch.updatedCount,
-      skippedCount: claim.batch.skippedCount
-    };
+    return confirmationCounts(claim.batch);
   }
   let batch = claim.batch;
   const claimedAttemptId = batch.confirmationAttempt?.attemptId ?? attemptId;
@@ -110,31 +180,9 @@ export async function confirmWhatnotImportBatchForActor(
   let activePhase: string | undefined;
 
   try {
-    const snapshot = await getEffectiveSyncSnapshot(config, scope.partitionKey);
-    const lots = buildLotSnapshots(snapshot?.lots ?? []);
-    const frozenDecisions = restoreConfirmationDecisions(batch.confirmationDecisions ?? normalizedDecisions);
-    const decisionsByRowId = new Map(
-      frozenDecisions.map((decision) => [normalizeId(decision.rowId), decision] as const)
-    );
-    validateWhatnotConfirmationPlan(batch.rows, decisionsByRowId, lots);
-    const activeRows = batch.rows.filter((row) => {
-      const decision = decisionsByRowId.get(normalizeId(row.rowId));
-      return decision && !decision.skip && decision.selectedImportAction !== "skip";
+    const runtimeOperations = await prepareConfirmationPlan(config, {
+      scopeKey: scope.partitionKey, batch, connection, normalizedDecisions
     });
-    const runtimeOperations = await buildWhatnotConfirmationPlan(config, {
-      scopeKey: scope.partitionKey,
-      batchId: batch.batchId,
-      rows: batch.rows,
-      decisionsByRowId,
-      lots,
-      existingPlan: batch.confirmationPlan,
-      recoveryAttempt: (batch.confirmationAttempt?.attemptNumber ?? 1) > 1,
-      legacyAdoption: batch.confirmationAttempt?.adoptedLegacyProcessing === true
-    });
-
-    await assertBeforeLiveCutoff(config, scope.partitionKey, connection?.status === "active" && Boolean(connection.liveSellerId), activeRows);
-    await assertNotLiveManaged(config, scope.partitionKey, activeRows);
-    await claimImportOwnership(config, scope.partitionKey, activeRows);
 
     writeStarted = true;
     activePhase = "plan";
@@ -162,18 +210,10 @@ export async function confirmWhatnotImportBatchForActor(
 
     const renewFinalizationLease = async (phase: string): Promise<void> => {
       activePhase = phase;
-      const renewedAt = new Date().toISOString();
-      const renewed = await renewWhatnotImportConfirmationLease(config, {
-        scopeKey: scope.partitionKey,
-        batchId: batch.batchId,
-        attemptId: claimedAttemptId,
-        renewedAt,
-        leaseExpiresAt: new Date(Date.parse(renewedAt) + WHATNOT_CONFIRMATION_LEASE_MS).toISOString()
+      batch = await renewConfirmationLease(config, {
+        scopeKey: scope.partitionKey, batchId: batch.batchId,
+        attemptId: claimedAttemptId, leaseMs: WHATNOT_CONFIRMATION_LEASE_MS
       });
-      if (!renewed) {
-        throw new HttpError(409, "Another confirmation attempt owns this Whatnot review.", "OPERATION_IN_PROGRESS");
-      }
-      batch = renewed;
     };
 
     if (batch.origin === "oauth_sync" && connection && connection.status === "active") {
@@ -194,39 +234,10 @@ export async function confirmWhatnotImportBatchForActor(
       completedAt
     });
 
-    return {
-      importedCount: completedBatch.importedCount,
-      updatedCount: completedBatch.updatedCount,
-      skippedCount: completedBatch.skippedCount
-    };
+    return confirmationCounts(completedBatch);
   } catch (error) {
-    if (!writeStarted) {
-      await releaseClaimedWhatnotImportBatch(
-        config,
-        batch,
-        new Date().toISOString(),
-        error instanceof Error ? error.message : "Whatnot confirmation failed."
-      ).catch(() => null);
-    } else {
-      await markWhatnotImportBatchRecoverable(config, {
-        scopeKey: scope.partitionKey,
-        batchId: batch.batchId,
-        attemptId: claimedAttemptId,
-        failedOperationKey: activeOperationKey,
-        failedPhase: activePhase,
-        // Persist the diagnostic phase without storing raw Cosmos messages or
-        // seller/external identifiers in workflow state.
-        errorMessage: `Whatnot confirmation failed during ${activePhase ?? "unknown"}.`,
-        failedAt: new Date().toISOString()
-      }).catch(() => null);
-      if (!(error instanceof HttpError)) {
-        throw new HttpError(
-          503,
-          "Whatnot confirmation was partially saved. Retry the same review to continue safely.",
-          "RECOVERY_CONFLICT"
-        );
-      }
-    }
-    throw error;
+    return handleConfirmationFailure(config, error, {
+      scopeKey: scope.partitionKey, batch, claimedAttemptId, writeStarted, activeOperationKey, activePhase
+    });
   }
 }

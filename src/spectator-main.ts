@@ -124,11 +124,11 @@ function drawSpectatorWheel(
       isChase: slot.isChase
     })),
     measuredSize,
-    angle,
-    Number.isFinite(options.highlightedSlotIndex)
-      ? options.highlightedSlotIndex!
-      : resolveHighlightedSpectatorSlotIndex(snapshot),
-    Number.isFinite(options.highlightTime) ? options.highlightTime! : (snapshot.sessionResultCount > 0 ? 0.8 : 0)
+    { offset: angle,
+      highlightedSlotIndex: Number.isFinite(options.highlightedSlotIndex)
+        ? options.highlightedSlotIndex!
+        : resolveHighlightedSpectatorSlotIndex(snapshot),
+      highlightTime: Number.isFinite(options.highlightTime) ? options.highlightTime! : (snapshot.sessionResultCount > 0 ? 0.8 : 0) }
   );
 }
 

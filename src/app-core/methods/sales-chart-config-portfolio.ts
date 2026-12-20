@@ -35,7 +35,7 @@ export function buildPortfolioBreakdownChartConfig(params: {
       datasets: [
         {
           data,
-          backgroundColor: rows.map((_, index) => palette[index % palette.length]!),
+          backgroundColor: Array.from(rows.keys(), (index) => palette[index % palette.length]!),
           borderColor: style.colors.surface,
           borderWidth: 2,
           hoverBorderWidth: 3
@@ -74,26 +74,7 @@ function roundUpMarginTickStep(value: number): number {
   return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * magnitude;
 }
 
-export function buildPortfolioMarginChartConfig(params: {
-  rows: PortfolioPerformanceRow[];
-  compactMode: boolean;
-  lightMode?: boolean;
-  formatCurrency: FormatCurrency;
-  preferredLanguage?: string;
-}): ChartConfiguration<"bar", number[], string> | null {
-  const style = buildPortfolioChartStyle(params.lightMode, params.compactMode);
-  const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
-  const rows = params.rows
-    .filter((row) => row.salesCount > 0 || row.totalPacks > 0)
-    .map((row) => ({
-      ...row,
-      realizedMarginPercent: row.salesCount > 0 && Number.isFinite(Number(row.realizedMarginPercent))
-        ? Number(row.realizedMarginPercent)
-        : 0
-    }))
-    .sort((a, b) => b.realizedMarginPercent - a.realizedMarginPercent);
-  if (rows.length === 0) return null;
-
+function buildMarginScale(rows: Array<{ realizedMarginPercent: number }>, formatCurrency: FormatCurrency) {
   const largestGain = Math.max(0, rows[0]!.realizedMarginPercent);
   const largestLoss = Math.max(0, -rows[rows.length - 1]!.realizedMarginPercent);
   const gainStep = roundUpMarginTickStep(largestGain / 3);
@@ -116,7 +97,31 @@ export function buildPortfolioMarginChartConfig(params: {
     if (middleLoss < lossMaximum) tickMargins.push(-middleLoss);
   }
   for (let value = 0; value <= gainMaximum; value += gainStep) tickMargins.push(value);
-  const tickLabels = new Map(tickMargins.map((margin) => [compressLoss(margin), `${params.formatCurrency(margin, 0)}%`]));
+  const tickLabels = new Map(tickMargins.map((margin) => [compressLoss(margin), `${formatCurrency(margin, 0)}%`]));
+  return { lossMaximum, gainMaximum, compressLoss, tickMargins, tickLabels };
+}
+
+export function buildPortfolioMarginChartConfig(params: {
+  rows: PortfolioPerformanceRow[];
+  compactMode: boolean;
+  lightMode?: boolean;
+  formatCurrency: FormatCurrency;
+  preferredLanguage?: string;
+}): ChartConfiguration<"bar", number[], string> | null {
+  const style = buildPortfolioChartStyle(params.lightMode, params.compactMode);
+  const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
+  const rows = params.rows
+    .filter((row) => row.salesCount > 0 || row.totalPacks > 0)
+    .map((row) => ({
+      ...row,
+      realizedMarginPercent: row.salesCount > 0 && Number.isFinite(Number(row.realizedMarginPercent))
+        ? Number(row.realizedMarginPercent)
+        : 0
+    }))
+    .sort((a, b) => b.realizedMarginPercent - a.realizedMarginPercent);
+  if (rows.length === 0) return null;
+
+  const { lossMaximum, gainMaximum, compressLoss, tickMargins, tickLabels } = buildMarginScale(rows, params.formatCurrency);
   const plottedMargins = rows.map((row) => compressLoss(row.realizedMarginPercent));
   return {
     type: "bar",

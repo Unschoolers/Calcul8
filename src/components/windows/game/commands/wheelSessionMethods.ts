@@ -267,13 +267,12 @@ const wheelRootSessionCodec: GameSessionCodec<StoredWheelRootSession> = {
 };
 
 function snapshotCurrentTierLabelToHistory(
-  tierId: string,
-  tierLabel: string,
-  tierColor: string,
+  tier: { id: string; label: string; color: string },
   slots: WheelSlot[],
   counts: number[],
   history: WheelTallyHistoryEntry[]
 ): WheelTallyHistoryEntry[] {
+  const { id: tierId, label: tierLabel, color: tierColor } = tier;
   let tierSpins = 0;
   for (let i = 0; i < slots.length; i++) {
     if (slots[i]?.tier === tierId) tierSpins += (counts[i] || 0);
@@ -325,9 +324,7 @@ function replacePreviewChase(
   const oldCounts = (previewController.wheelPreviewSpinCounts || []) as number[];
   const historyArr = previewController.wheelPreviewChaseTallyHistory as WheelTallyHistoryEntry[];
   previewController.wheelPreviewChaseTallyHistory = snapshotCurrentTierLabelToHistory(
-    tierId,
-    tier?.label || "",
-    tier?.color || "",
+    { id: tierId, label: tier?.label || "", color: tier?.color || "" },
     oldSlots,
     oldCounts,
     historyArr
@@ -563,9 +560,7 @@ function replaceLiveChaseTier(
   const oldCountsPre = (context.wheelSpinCounts || []) as number[];
   const historyArr = liveController.wheelChaseTallyHistory as WheelTallyHistoryEntry[];
   liveController.wheelChaseTallyHistory = snapshotCurrentTierLabelToHistory(
-    tierId,
-    tier.label,
-    tier.color,
+    { id: tierId, label: tier.label, color: tier.color },
     oldSlotsPre,
     oldCountsPre,
     historyArr
@@ -630,10 +625,10 @@ export const wheelSessionMethods = {
     this.stopWheelAutospin?.();
     const controller = getWheelController(this);
     const previewSlots = ((controller.wheelPreviewSlots || controller.activeWheelSlots) as WheelSlot[]);
-    void runWheelSessionReset(this, controller, "preview", previewSlots, {
+    void runWheelSessionReset(this, controller, "preview", previewSlots, { ports: {
       persist: () => this.saveWheelSession?.(),
       publish: () => this.publishGameSpectatorSessionSnapshot?.()
-    });
+    } });
   },
 
   getChaseReplacementItems(this: WheelSessionCommandContext): Array<{ title: string; value: number; image?: string; cardNumber?: string; stockLabel?: string }> {
@@ -807,7 +802,7 @@ export const wheelSessionMethods = {
     const resetController = getWheelController(this);
     const slots = resetController.activeWheelSlots as WheelSlot[];
     this.wheelSessionUpdatedAt = Date.now();
-    void runWheelSessionReset(this, resetController, "live", slots, {
+    void runWheelSessionReset(this, resetController, "live", slots, { ports: {
       persist: () => this.saveWheelSession(),
       publish: async () => {
         await Promise.all([
@@ -815,7 +810,7 @@ export const wheelSessionMethods = {
           this.publishGameSpectatorSessionSnapshot?.() ?? Promise.resolve()
         ]);
       }
-    });
+    } });
   },
 
   requestWheelReset(this: WheelSessionCommandContext): void {

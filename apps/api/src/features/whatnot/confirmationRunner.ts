@@ -8,7 +8,6 @@ import {
 import {
   checkpointWhatnotImportOperation,
   getWhatnotSaleImportMappingByExternalSaleKeyHash,
-  renewWhatnotImportConfirmationLease,
   upsertWhatnotSaleImportMapping,
   upsertWhatnotTargetMapping
 } from "../../lib/cosmos/whatnotRepository";
@@ -22,6 +21,7 @@ import { buildGroupedImportRow } from "./importGrouping";
 import { buildImportedSalePayload, buildMergedManualSalePayload } from "./saleBuilders";
 import type { WhatnotConfirmationRuntimeOperation } from "./confirmationPlan";
 import { normalizeId } from "./serviceCore";
+import { renewConfirmationLease } from "./confirmationRecovery";
 
 export interface WhatnotConfirmationRunResult {
   batch: WhatnotImportBatchDocument;
@@ -84,38 +84,19 @@ function assertRtyhPacksCount(operation: WhatnotConfirmationRuntimeOperation): v
   }
 }
 
-export async function runWhatnotConfirmationPlan(
-  config: ApiConfig,
-  input: {
-    actorUserId: string;
-    scopeKey: string;
-    batch: WhatnotImportBatchDocument;
-    attemptId: string;
-    operations: readonly WhatnotConfirmationRuntimeOperation[];
-    leaseMs: number;
-    onPhase(operationKey: string, phase: string): void;
-  }
-): Promise<WhatnotConfirmationRunResult> {
-  let batch = input.batch;
-  let importedCount = 0;
-  let updatedCount = 0;
-  let skippedCount = 0;
-  const renewLease = async (operationKey: string, phase: string): Promise<void> => {
-    input.onPhase(operationKey, phase);
-    const renewedAt = new Date().toISOString();
-    const renewed = await renewWhatnotImportConfirmationLease(config, {
-      scopeKey: input.scopeKey,
-      batchId: batch.batchId,
-      attemptId: input.attemptId,
-      renewedAt,
-      leaseExpiresAt: new Date(Date.parse(renewedAt) + input.leaseMs).toISOString()
-    });
-    if (!renewed) {
-      throw new HttpError(409, "Another confirmation attempt owns this Whatnot review.", "OPERATION_IN_PROGRESS");
-    }
-    batch = renewed;
-  };
+type ConfirmationRunInput = {
+  actorUserId: string;
+  scopeKey: string;
+  batch: WhatnotImportBatchDocument;
+  attemptId: string;
+  operations: readonly WhatnotConfirmationRuntimeOperation[];
+  leaseMs: number;
+  onPhase(operationKey: string, phase: string): void;
+};
 
+type ConfirmationRunState = WhatnotConfirmationRunResult;
+
+function createSaleRecovery(config: ApiConfig, input: ConfirmationRunInput, state: ConfirmationRunState) {
   const recoverNewSale = async (
     operation: WhatnotConfirmationRuntimeOperation,
     lotId: string,
@@ -150,7 +131,7 @@ export async function runWhatnotConfirmationPlan(
     const operationKey = operation.plan.operationKey;
     const mutationId = operation.plan.mutationId;
     const updateMode = operation.plan.updateMode;
-    const isRecoveryAttempt = (batch.confirmationAttempt?.attemptNumber ?? 1) > 1;
+    const isRecoveryAttempt = (state.batch.confirmationAttempt?.attemptNumber ?? 1) > 1;
     const plannedSale = await getSaleDocument(config, input.scopeKey, lotId, String(saleIdNumber));
     const operationMappings = isRecoveryAttempt
       ? await Promise.all(operation.rows.map((candidate) => getWhatnotSaleImportMappingByExternalSaleKeyHash(
@@ -160,7 +141,7 @@ export async function runWhatnotConfirmationPlan(
       )))
       : [];
     const hasPersistedOperationMapping = operationMappings.some((mapping) =>
-      mapping?.importBatchId === batch.batchId && mapping.importOperationKey === operationKey
+      mapping?.importBatchId === state.batch.batchId && mapping.importOperationKey === operationKey
     );
 
     if (!isRecoveryAttempt) {
@@ -188,6 +169,13 @@ export async function runWhatnotConfirmationPlan(
 
   };
 
+  return shouldWritePlannedSale;
+}
+
+function createMappingWriter(
+  config: ApiConfig, input: ConfirmationRunInput, state: ConfirmationRunState,
+  renewLease: (operationKey: string, phase: string) => Promise<void>
+) {
   const writeOperationMappings = async (
     operation: WhatnotConfirmationRuntimeOperation,
     lotId: string,
@@ -213,7 +201,7 @@ export async function runWhatnotConfirmationPlan(
         lotId: lotId,
         saleId: String(saleIdNumber),
         payloadFingerprint: mappingRow.payloadFingerprint,
-        importBatchId: batch.batchId,
+        importBatchId: state.batch.batchId,
         importOperationKey: operationKey,
         updatedAt: new Date().toISOString()
       });
@@ -243,17 +231,37 @@ export async function runWhatnotConfirmationPlan(
 
   };
 
+  return writeOperationMappings;
+}
+
+export async function runWhatnotConfirmationPlan(
+  config: ApiConfig,
+  input: ConfirmationRunInput
+): Promise<WhatnotConfirmationRunResult> {
+  const state: ConfirmationRunState = { batch: input.batch, importedCount: 0, updatedCount: 0, skippedCount: 0 };
+  const renewLease = async (operationKey: string, phase: string): Promise<void> => {
+    input.onPhase(operationKey, phase);
+    state.batch = await renewConfirmationLease(config, {
+      scopeKey: input.scopeKey, batchId: state.batch.batchId,
+      attemptId: input.attemptId, leaseMs: input.leaseMs
+    });
+  };
+
+  const shouldWritePlannedSale = createSaleRecovery(config, input, state);
+
+  const writeOperationMappings = createMappingWriter(config, input, state, renewLease);
+
   const countOutcome = (outcome: WhatnotConfirmationRuntimeOperation["plan"]["outcome"]): void => {
-    if (outcome === "imported") importedCount += 1;
-    else if (outcome === "updated") updatedCount += 1;
-    else skippedCount += 1;
+    if (outcome === "imported") state.importedCount += 1;
+    else if (outcome === "updated") state.updatedCount += 1;
+    else state.skippedCount += 1;
   };
 
   const runOperation = async (operation: WhatnotConfirmationRuntimeOperation): Promise<void> => {
     const row = operation.rows[0]!;
     const decision = operation.decision;
     const operationKey = operation.plan.operationKey;
-    const completedOperation = batch.confirmationProgress?.[operationKey];
+    const completedOperation = state.batch.confirmationProgress?.[operationKey];
     if (completedOperation) {
       countOutcome(completedOperation.outcome);
       return;
@@ -261,16 +269,16 @@ export async function runWhatnotConfirmationPlan(
 
     if (operation.plan.updateMode === "skip") {
       await renewLease(operationKey, "checkpoint");
-      batch = await checkpointWhatnotImportOperation(config, {
+      state.batch = await checkpointWhatnotImportOperation(config, {
         scopeKey: input.scopeKey,
-        batchId: batch.batchId,
+        batchId: state.batch.batchId,
         attemptId: input.attemptId,
         operationKey,
         outcome: "skipped",
         completedAt: new Date().toISOString(),
         leaseExpiresAt: new Date(Date.now() + input.leaseMs).toISOString()
       });
-      skippedCount += 1;
+      state.skippedCount += 1;
       return;
     }
     if (!decision || !operation.lot || !operation.plan.saleId || !operation.plan.lotId) {
@@ -288,10 +296,7 @@ export async function runWhatnotConfirmationPlan(
       ? await buildMergedManualSalePayload(
         config,
         input.scopeKey,
-        operation.rows.length > 1 ? buildGroupedImportRow(operation.rows) : row,
-        decision,
-        lot,
-        saleIdNumber
+        { row: operation.rows.length > 1 ? buildGroupedImportRow(operation.rows) : row, decision, lot, saleId: saleIdNumber }
       )
       : buildImportedSalePayload(row, decision, lot, saleIdNumber);
     const shouldWriteSale = await shouldWritePlannedSale(operation, lot.id, saleIdNumber);
@@ -320,9 +325,9 @@ export async function runWhatnotConfirmationPlan(
     await writeOperationMappings(operation, lot.id, saleIdNumber, targetSaleType);
 
     await renewLease(operationKey, "checkpoint");
-    batch = await checkpointWhatnotImportOperation(config, {
+    state.batch = await checkpointWhatnotImportOperation(config, {
       scopeKey: input.scopeKey,
-      batchId: batch.batchId,
+      batchId: state.batch.batchId,
       attemptId: input.attemptId,
       operationKey,
       outcome: operation.plan.outcome,
@@ -336,5 +341,5 @@ export async function runWhatnotConfirmationPlan(
   };
   for (const operation of input.operations) await runOperation(operation);
 
-  return { batch, importedCount, updatedCount, skippedCount };
+  return state;
 }

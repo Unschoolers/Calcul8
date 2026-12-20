@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import { Script, runInNewContext } from "node:vm";
 import path from "node:path";
 import { test } from "vitest";
 
@@ -48,6 +51,61 @@ test("bootstrap patch clears update and retry params after the refreshed app loa
   assert.match(patchSource, /cleanUrl\.searchParams\.delete\("app-update-source"\);/);
   assert.match(patchSource, /cleanUrl\.searchParams\.delete\(retryParamName\);/);
   assert.match(patchSource, /cleanUrl\.searchParams\.delete\(retryReasonParamName\);/);
+});
+
+test("emitted inline bootstrap runs success cleanup and retries module-load failures", async () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "whatfees-bootstrap-"));
+  try {
+    mkdirSync(path.join(directory, "dist"));
+    const index = path.join(directory, "dist", "index.html");
+    writeFileSync(index, '  <script type="module" crossorigin src="./assets/app.js"></script>\n</body>');
+    execFileSync(process.execPath, [path.join(repoRoot, "scripts/patch-index-bootstrap.mjs")], { cwd: directory });
+    const html = readFileSync(index, "utf8");
+    const source = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(source);
+    assert.doesNotThrow(() => new Script(source));
+    assert.doesNotMatch(html, /<script type="module"/);
+
+    // Stub only the dynamic import; run the emitted runtime against browser-shaped ports.
+    const runtime = source.replace("import(entryPath)", "loadEntry(entryPath)");
+    assert.notEqual(runtime, source);
+    for (const fail of [false, true]) {
+      const url = "https://example.test/?app-updated=1&app-update-source=worker&app-bootstrap-retry=1&app-bootstrap-reason=module-load&keep=1";
+      let historyUrl = "";
+      let replacedUrl = "";
+      let retryDelay = 0;
+      const status = { textContent: "", setAttribute() {} };
+      const document = {
+        body: { classList: { add() {} } },
+        getElementById: (id: string) => id === "startup-splash-status" ? status : null
+      };
+      const window = {
+        location: { href: url, replace(next: string) { replacedUrl = next; } },
+        history: { state: null, replaceState(_state: unknown, _title: string, next: string) { historyUrl = next; } },
+        setTimeout(callback: () => void, delay: number) { retryDelay = delay; callback(); }
+      };
+      runInNewContext(runtime, {
+        URL, Error, Event, document, window, console: { warn() {}, error() {} },
+        loadEntry: async (entry: string) => {
+          assert.equal(entry, "./assets/app.js");
+          if (fail) throw new Error("Failed to fetch dynamically imported module");
+        }
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (fail) {
+        assert.equal(retryDelay, 5000);
+        assert.equal(new URL(replacedUrl).searchParams.get("app-bootstrap-retry"), "2");
+        assert.equal(new URL(replacedUrl).searchParams.get("app-bootstrap-reason"), "module-load");
+        assert.match(status.textContent, /Retrying in 5s/);
+      } else {
+        assert.equal(historyUrl, "https://example.test/?keep=1");
+        assert.equal(status.textContent, "");
+        assert.equal(retryDelay, 0);
+      }
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("production stamping emits the Android web-version manifest", () => {

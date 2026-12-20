@@ -164,14 +164,18 @@ function buildPortfolioDateAxis(compactMode: boolean | undefined, offset: boolea
   } as unknown as ChartConfiguration<"bar", number[], string>;
 }
 
-function buildProfitHistoryConfig(params: PortfolioHistoryParams, style: ReturnType<typeof buildPortfolioChartStyle>, labels: string[], values: number[], performanceByLotId: Map<number, PortfolioPerformanceRow>): ChartConfiguration<"line", number[], string> {
-  const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
-  const targetProfit = params.filteredLots.reduce((sum, lot) => {
+function calculateTargetProfit(params: PortfolioHistoryParams, performanceByLotId: Map<number, PortfolioPerformanceRow>): number {
+  return params.filteredLots.reduce((sum, lot) => {
     const performance = performanceByLotId.get(lot.id);
     if (!performance) return sum;
     const lotTargetPercent = Math.max(0, Number(lot.targetProfitPercent) || 0);
     return sum + ((performance.totalCost || 0) * (lotTargetPercent / 100));
   }, 0);
+}
+
+function buildProfitHistoryConfig(params: PortfolioHistoryParams, style: ReturnType<typeof buildPortfolioChartStyle>, labels: string[], values: number[], performanceByLotId: Map<number, PortfolioPerformanceRow>): ChartConfiguration<"line", number[], string> {
+  const t = (key: string) => translateAppMessage(params.preferredLanguage || "", key);
+  const targetProfit = calculateTargetProfit(params, performanceByLotId);
   const targetValues = labels.map(() => targetProfit);
 
   // Unrecovered investment is tied-up capital, not a realized loss.
