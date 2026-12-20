@@ -1,4 +1,5 @@
 import AppErrorState from "../ui/AppErrorState.vue";
+import FirstInventoryPricing from "./FirstInventoryPricing.vue";
 import AppFormLayout from "../ui/AppFormLayout.vue";
 import { useShellPorts } from "./shellPorts.ts";
 import "./LotSelectorOnboardingBlock.css";
@@ -10,6 +11,7 @@ export const LotSelectorOnboardingBlock = {
   components: {
     AppErrorState,
     AppFormLayout,
+    FirstInventoryPricing,
     ShopifyLinkIndicator,
     LotThumbnail
   },

@@ -24,6 +24,7 @@ type SinglesRowEditorContext = {
     marketValueCurrency: "CAD" | "USD";
   };
   showSinglesRowEditor: boolean;
+  singlesEditorSubmitted: boolean;
   singlesImageUploadBusy: boolean;
   singlesImageUploadError: string;
   singlesImageUploadRequestSeq: number;
@@ -96,7 +97,38 @@ function createNextSinglesEntryId(entries: SinglesPurchaseEntry[]): number {
   return Math.max(Date.now(), highestId + 1);
 }
 
+const editorFields = ["item", "quantity", "cost"] as const;
+type EditorField = typeof editorFields[number];
+
+function editorError(context: SinglesRowEditorContext, field: EditorField): string {
+  const value = context.editingSinglesRow[field];
+  if (field === "item") {
+    return String(value ?? "").trim() ? "" : translate(context, "singlesEditorNameRequired", "Item is required.");
+  }
+  if (String(value ?? "").trim() && Number.isFinite(Number(value)) && Number(value) >= 0) return "";
+  return field === "cost"
+    ? translate(context, "singlesEditorCostInvalid", "Cost is required.")
+    : translate(context, "singlesEditorQuantityInvalid", "Quantity must be 0 or greater.");
+}
+
+function validateEditor(context: SinglesRowEditorContext): boolean {
+  context.singlesEditorSubmitted = true;
+  for (const field of editorFields) {
+    const error = editorError(context, field);
+    if (!error) continue;
+    const input = context.$refs?.[`singlesField_${field}`] as { focus?(): void } | undefined;
+    input?.focus?.();
+    context.notify(error, "warning");
+    return false;
+  }
+  return true;
+}
+
 export const singlesRowEditorMethods = {
+  singlesFieldError(this: SinglesRowEditorContext, field: EditorField): string {
+    return this.singlesEditorSubmitted ? editorError(this, field) : "";
+  },
+
   triggerSinglesImageUpload(this: SinglesRowEditorContext): void {
     const inputRef = this.$refs?.singlesImageUploadInput;
     const input = Array.isArray(inputRef) ? inputRef[0] : inputRef;
@@ -184,6 +216,7 @@ export const singlesRowEditorMethods = {
       language?: string;
     }
   ): void {
+    this.singlesEditorSubmitted = false;
     const nextCurrency = options?.currency === "USD" || options?.currency === "CAD"
       ? options.currency
       : (this.currency === "USD" ? "USD" : "CAD");
@@ -223,6 +256,7 @@ export const singlesRowEditorMethods = {
   },
 
   openSinglesRowEditor(this: SinglesRowEditorContext, entry?: SinglesPurchaseEntry): void {
+    this.singlesEditorSubmitted = false;
     if (entry) {
       this.editingSinglesRowId = entry.id;
       this.editingSinglesRow = {
@@ -266,6 +300,7 @@ export const singlesRowEditorMethods = {
   },
 
   saveSinglesRowEditor(this: SinglesRowEditorContext, mode: "close" | "new" = "close"): void {
+    if (!validateEditor(this)) return;
     const nextItem = String(this.editingSinglesRow.item || "").trim();
     const nextCardNumber = String(this.editingSinglesRow.cardNumber || "").trim();
     const nextExternalSku = String(this.editingSinglesRow.externalSku || "").trim();
@@ -281,19 +316,6 @@ export const singlesRowEditorMethods = {
       nextCurrency,
       this.editingSinglesRow.marketValueCurrency
     );
-
-    if (!nextItem) {
-      this.notify(translate(this, "singlesEditorNameRequired", "Item is required."), "warning");
-      return;
-    }
-    if (!Number.isFinite(parsedCost) || parsedCost < 0) {
-      this.notify(translate(this, "singlesEditorCostInvalid", "Cost is required."), "warning");
-      return;
-    }
-    if (!Number.isFinite(parsedQuantity) || parsedQuantity < 0) {
-      this.notify(translate(this, "singlesEditorQuantityInvalid", "Quantity must be 0 or greater."), "warning");
-      return;
-    }
 
     const nextCost = parsedCost;
     const nextQuantity = Math.floor(parsedQuantity);

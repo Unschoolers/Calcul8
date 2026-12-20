@@ -1,6 +1,10 @@
 <v-row class="singles-config-layout">
-  <v-col v-if="currentLotId != null" cols="12" class="pb-0"><WhatnotLotSetupControl :vertical="whatnotVertical" :show-category="false" :fee-profile-preset="feeProfilePreset" :summary="whatnotFeeSummary ?? null" :platform-fee-percent="platformFeePercent" :additional-fee-percent="additionalFeePercent" :additional-fee-applies-to="additionalFeeAppliesTo" :fixed-fee-per-order="fixedFeePerOrder" :t="t" /></v-col>
-  <singles-purchasing-card></singles-purchasing-card>
+  <v-col v-if="currentLotId != null && !$vuetify?.display?.smAndDown" cols="12" class="pb-0"><WhatnotLotSetupControl :vertical="whatnotVertical" :show-category="false" :fee-profile-preset="feeProfilePreset" :summary="whatnotFeeSummary ?? null" :platform-fee-percent="platformFeePercent" :additional-fee-percent="additionalFeePercent" :additional-fee-applies-to="additionalFeeAppliesTo" :fixed-fee-per-order="fixedFeePerOrder" :t="t" /></v-col>
+  <singles-purchasing-card>
+    <template v-if="currentLotId != null && $vuetify?.display?.smAndDown" #mobile-settings>
+      <WhatnotLotSetupControl :vertical="whatnotVertical" :show-category="false" :fee-profile-preset="feeProfilePreset" :summary="whatnotFeeSummary ?? null" :platform-fee-percent="platformFeePercent" :additional-fee-percent="additionalFeePercent" :additional-fee-applies-to="additionalFeeAppliesTo" :fixed-fee-per-order="fixedFeePerOrder" :t="t" />
+    </template>
+  </singles-purchasing-card>
 
   <admin-sync-import-card></admin-sync-import-card>
 
@@ -139,7 +143,9 @@
                 :label="t('singlesTableItemLabel')"
                 variant="outlined"
                 density="comfortable"
-                hide-details
+                ref="singlesField_item"
+                hide-details="auto"
+                :error-messages="singlesFieldError('item')"
                 :placeholder="t('singlesEditorItemNamePlaceholder')"
                 :clearable="Boolean(editingSinglesRow.item)"
                 @click:clear="editingSinglesRow.item = ''"
@@ -159,7 +165,9 @@
                 :loading="singlesItemSearchLoading"
                 :clearable="Boolean(editingSinglesRow.item || singlesItemSearchText)"
                 no-filter
-                hide-details
+                ref="singlesField_item"
+                hide-details="auto"
+                :error-messages="singlesFieldError('item')"
                 :no-data-text="singlesItemSearchLoading ? t('singlesEditorSearchingText') : t('singlesEditorNoDataText')"
                 :placeholder="t('singlesEditorSearchPlaceholder')"
                 @click:clear="clearSinglesCatalogSelection"
@@ -289,7 +297,9 @@
                 step="1"
                 variant="outlined"
                 density="comfortable"
-                hide-details
+                ref="singlesField_quantity"
+                hide-details="auto"
+                :error-messages="singlesFieldError('quantity')"
               ></v-text-field>
             </v-col>
           </v-row>
@@ -315,7 +325,9 @@
                   prefix="$"
                   variant="outlined"
                   density="comfortable"
-                  hide-details
+                  ref="singlesField_cost"
+                  hide-details="auto"
+                  :error-messages="singlesFieldError('cost')"
                   class="singles-editor-pricing-card__field"
                 ></v-text-field>
                 <v-btn-toggle

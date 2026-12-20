@@ -1,4 +1,11 @@
 {
+  "livePriceCardSellAction": "Sell",
+  "livePriceCardStockLabel": "Stock",
+  "livePriceCardRemainingItemsLabel": "Items left",
+  "livePriceCardProjectedLotProfitLabel": "Projected lot profit",
+  "liveSaleStockExceeded": "Only {{count}} items are available in this lot.",
+  "liveSaleBoxStockExceeded": "Only {{count}} full boxes are available in this lot.",
+  "liveSaleLotChanged": "Return to the lot for this Live sale before saving.",
   "liveWindowIntroBody": "Test prices here before you publish them. Compare the current price, the profit you expect, and the price you would need to hit your target.",
   "livePriceCardBoxHelper": "Use this view to see what a full box sale would return.",
   "livePriceCardBoxLabel": "Box",

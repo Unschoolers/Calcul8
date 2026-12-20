@@ -1,6 +1,6 @@
 import { DEFAULT_VALUES } from "../../constants.ts";
 import { calculateBoxPriceCostCad, getSinglesEntryUnitMarketValueInSellingCurrency } from "../../domain/calculations.ts";
-import type { Sale, SaleType, SinglesPurchaseEntry, SinglesSaleDraftLine, SinglesSaleLine } from "../../types/app.ts";
+import type { NewSaleDraft, Sale, SaleEditorConflict, SaleType, SinglesPurchaseEntry, SinglesSaleDraftLine, SinglesSaleLine } from "../../types/app.ts";
 import { toPositiveIntOrNull as normalizeSinglesPurchaseEntryId } from "../shared/singles-normalizers.ts";
 import { getTodayDate, toDateOnly } from "./config-shared.ts";
 import {
@@ -21,10 +21,12 @@ export type SalesDraftTarget = {
   exchangeRate: number;
   sellingShippingPerOrder: number;
   editingSale: Sale | null;
+  saleEditorConflict?: SaleEditorConflict | null;
   singlesPurchases: SinglesPurchaseEntry[];
   sales: Sale[];
   singlesSoldCountByPurchaseId?: Record<number, number>;
   newSale: {
+    liveOrigin?: NewSaleDraft["liveOrigin"];
     type: SaleType;
     quantity?: number | null;
     packsCount?: number | null;
@@ -142,7 +144,7 @@ export function computeSinglesSaleLineMaxQuantity(context: SalesDraftTarget, lin
     sales: context.sales,
     singlesSoldCountByPurchaseId: context.singlesSoldCountByPurchaseId
   });
-  const editingQuantities = getLinkedQuantityMapForSale(context.editingSale);
+  const editingQuantities = getLinkedQuantityMapForSale(context.saleEditorConflict?.latest ?? context.editingSale);
   const releasedQuantity = editingQuantities.get(selectedEntryId) || 0;
   const availableForDraft = Math.max(0, totalQuantity - soldQuantity + releasedQuantity);
   const requestedInOtherLines = lines.reduce((sum, draftLine, index) => {
@@ -199,14 +201,20 @@ export function applySinglesSaleLineQuantityChange(context: SalesDraftTarget, li
   syncSinglesSaleDraftSummary(context);
 }
 
-export function openAddSaleDraft(context: SalesDraftTarget, saleType: SaleType = "pack"): void {
+export function openAddSaleDraft(
+  context: SalesDraftTarget,
+  saleType: SaleType = "pack",
+  liveSale?: { origin: NonNullable<NewSaleDraft["liveOrigin"]>; unitPrice: number }
+): void {
   const normalizedType: SaleType = context.currentLotType === "singles" ? "pack" : saleType;
-  const nextPrice = context.currentLotType === "singles" ? null : resolveDefaultSaleUnitPrice(context as never, normalizedType);
+  const nextPrice = context.currentLotType === "singles" ? null
+    : liveSale?.unitPrice ?? resolveDefaultSaleUnitPrice(context as never, normalizedType);
   const isManualRtyhSale = context.currentLotType !== "singles" && normalizedType === "rtyh";
   context.editingSale = null;
   context.newSale = {
     type: normalizedType,
-    quantity: isManualRtyhSale ? 1 : null,
+    ...(liveSale ? { liveOrigin: liveSale.origin } : {}),
+    quantity: liveSale || isManualRtyhSale ? 1 : null,
     packsCount: null,
     singlesPurchaseEntryId: null,
     singlesItems: context.currentLotType === "singles" ? [createEmptySinglesSaleDraftLine()] : undefined,
@@ -220,7 +228,7 @@ export function openAddSaleDraft(context: SalesDraftTarget, saleType: SaleType =
     syncSinglesSaleDraftSummary(context);
   }
   context.showAddSaleModal = true;
-  focusSaleQuantityInput(context as never);
+  if (!liveSale) focusSaleQuantityInput(context as never);
 }
 
 export function openConvertedLiveSinglesSaleDraft(

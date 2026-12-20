@@ -22,9 +22,12 @@
     <v-col cols="12" lg="4" class="live-pricing-grid__col">
       <live-price-card
         :compact="$vuetify.display.xs"
+        :sale-enabled="hasLotSelected && canUsePaidActions"
         :translate-text="t"
         :format-currency-value="formatCurrency"
         v-model="livePackPrice"
+        :sellable-units="sellableLiveStock('pack')"
+        @sell="openLiveSale('pack', $event)"
         :label="t('livePriceCardItemLabel')"
         icon="mdi-tag-outline"
         avatar-color="primary"
@@ -47,9 +50,12 @@
     <v-col cols="12" lg="4" class="live-pricing-grid__col">
       <live-price-card
         :compact="$vuetify.display.xs"
+        :sale-enabled="hasLotSelected && canUsePaidActions"
         :translate-text="t"
         :format-currency-value="formatCurrency"
         v-model="liveBoxPriceSell"
+        :sellable-units="sellableLiveStock('box')"
+        @sell="openLiveSale('box', $event)"
         :label="t('livePriceCardBoxLabel')"
         icon="mdi-cube-outline"
         avatar-color="secondary"
@@ -72,9 +78,13 @@
     <v-col cols="12" lg="4" class="live-pricing-grid__col">
       <live-price-card
         :compact="$vuetify.display.xs"
+        :sale-enabled="hasLotSelected && canUsePaidActions"
         :translate-text="t"
         :format-currency-value="formatCurrency"
         v-model="liveSpotPrice"
+        :sellable-units="sellableLiveStock('rtyh')"
+        :sale-stock-label="t('livePriceCardRemainingItemsLabel')"
+        @sell="openLiveSale('rtyh', $event)"
         :label="t('livePriceCardRandomHitLabel')"
         icon="mdi-cards-playing-outline"
         avatar-color="success"

@@ -523,7 +523,7 @@ test("saveLotsToStorage writes JSON and notifies on storage failure", async () =
     controls.throwOnSet = true;
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      configStorageMethods.saveLotsToStorage.call(context as never);
+      assert.equal(configStorageMethods.saveLotsToStorage.call(context as never), false);
       assert.equal((context.notify as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0], "Could not save lots. Storage may be full.");
       assert.equal((context.notify as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1], "error");
     } finally {

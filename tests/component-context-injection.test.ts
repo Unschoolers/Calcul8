@@ -35,7 +35,7 @@ describe("typed component capability injection", () => {
     const csvDialog = read("src/components/windows/singles/SinglesCsvImportDialog.ts");
 
     assert.doesNotMatch(appTemplate, /<singles-config-window[^>]*:ctx=/);
-    assert.match(singlesTemplate, /<singles-purchasing-card\s*><\/singles-purchasing-card>/);
+    assert.match(singlesTemplate, /<singles-purchasing-card>\s*<template[^>]*#mobile-settings/);
     assert.match(singlesTemplate, /<singles-csv-import-dialog\s*><\/singles-csv-import-dialog>/);
     assert.doesNotMatch(singlesTemplate, /getWindowComponentContext/);
     assert.match(singlesWindow, /useSinglesConfigPorts\(\)/);

@@ -12,8 +12,8 @@ const whatnotDialogPortKeys = [
   "whatnotCsvMapOrderItemId", "whatnotCsvMapSellerAccountId", "whatnotCsvMapTitle", "whatnotCsvMapListingTitle",
   "whatnotCsvMapBuyerName", "whatnotCsvMapOrderPlacedAt", "whatnotCsvMapOriginalItemPrice", "whatnotCsvMapSku",
   "whatnotCsvMapProductCategory", "whatnotCsvMapQuantity", "whatnotCsvMapPrice", "whatnotCsvMapBuyerShipping",
-  "whatnotCsvMapDate", "whatnotCsvMapOrderStatus", "whatnotReviewRows", "isConfirmingWhatnotImport",
-  "activeScopeType", "whatnotConnectionSummary", "currentWorkspaceName", "isCurrentWorkspaceOwner", "lotItems",
+  "whatnotCsvMapDate", "whatnotCsvMapOrderStatus", "whatnotReviewRows", "isConfirmingWhatnotImport", "whatnotConfirmationRetryPayload",
+  "preferredLanguage", "activeScopeType", "whatnotConnectionSummary", "currentWorkspaceName", "isCurrentWorkspaceOwner", "lotItems",
   "closeWhatnotCsvImportDialog", "prepareWhatnotCsvImport", "closeWhatnotReviewDialog", "discardWhatnotReviewBatch",
   "confirmWhatnotImportBatch", "loadSalesForLotId", "formatCurrency", "formatDate", "notify", "t"
 ] as const;

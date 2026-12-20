@@ -6,15 +6,15 @@ import type { RuntimeMethodState } from "../../../app-core/context/runtime.ts";
 import type { AppState } from "../../../types/app.ts";
 
 const liveWindowPortKeys = [
-  "currentTab", "currentLotType", "hasLotSelected", "hasProAccess", "livePackPrice", "liveBoxPriceSell", "liveSpotPrice", "totalPacks", "totalSpots",
-  "boxesPurchased", "requiredPackPriceFromNow", "requiredBoxPriceFromNow", "requiredSpotPriceFromNow",
+  "currentTab", "currentLotType", "hasLotSelected", "hasProAccess", "canUsePaidActions", "livePackPrice", "liveBoxPriceSell", "liveSpotPrice", "totalPacks", "totalSpots",
+  "boxesPurchased", "packsPerBox", "sales", "requiredPackPriceFromNow", "requiredBoxPriceFromNow", "requiredSpotPriceFromNow",
   "remainingPacksCount", "remainingBoxesEquivalent", "remainingSpotsEquivalent", "targetProfitPercent",
   "totalCaseCost", "totalRevenue", "liveForecastScenarios", "sellingShippingPerOrder", "singlesPurchases",
   "singlesSoldCountByPurchaseId", "effectiveLiveSinglesIds", "effectiveLiveSinglesEntries", "sellingCurrency",
   "currency", "exchangeRate", "preferredLanguage", "liveProfitTargetBadgeVisible", "liveProfitTargetBadgeLabel",
   "calculateProfit", "calculatePriceForUnits", "netFromGross", "accessProFeature",
   "addLiveSinglesSelection", "removeLiveSinglesSelection", "clearLiveSinglesSelection",
-  "openConvertLiveSinglesSaleModal", "resetLivePrices", "applyLivePricesToDefaults", "askConfirmation",
+  "openAddSaleModal", "openConvertLiveSinglesSaleModal", "resetLivePrices", "applyLivePricesToDefaults", "askConfirmation",
   "formatCurrency", "safeFixed", "t"
 ] as const;
 

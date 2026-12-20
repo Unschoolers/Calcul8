@@ -195,3 +195,20 @@ test("stopGuidedOnboarding restores an available prompt when a running tour stop
   assert.equal(ctx.guidedOnboardingLotType, null);
   assert.equal(ctx.guidedOnboardingTargetLotId, null);
 });
+
+test("first-price continuation opens setup without starting the tour or persisting a draft", () => {
+  const ctx = createContext({ newLotWhatnotVertical: "sports" });
+  const purchase = { lotType: "singles", totalCost: 21.5, quantity: 2, currency: "CAD" } as const;
+  uiOnboardingMethods.startGuidedOnboarding.call(ctx as never, "singles", purchase);
+
+  assert.equal(ctx.showNewLotModal, true);
+  assert.equal(ctx.newLotWhatnotVertical, null);
+  assert.deepEqual(ctx.firstInventoryPurchaseDraft, purchase);
+  assert.equal(localStorage.getItem(STORAGE_KEYS.ONBOARDING_STATUS), null);
+  assert.equal(driverMock.mock.calls.length, 0);
+
+  uiOnboardingMethods.stopGuidedOnboarding.call(ctx as never);
+  assert.equal(ctx.showNewLotModal, false);
+  assert.equal(ctx.firstInventoryPurchaseDraft, null);
+  assert.equal(ctx.guidedOnboardingStatus, "available");
+});

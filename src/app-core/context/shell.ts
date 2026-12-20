@@ -93,11 +93,14 @@ export type OnboardingContext = Pick<
   AppState,
   | "activeScopeType"
   | "currentTab"
+  | "firstInventoryPurchaseDraft"
+  | "firstInventoryItemName"
   | "guidedOnboardingLotType"
   | "guidedOnboardingStatus"
   | "guidedOnboardingTargetLotId"
   | "lots"
   | "newLotType"
+  | "newLotWhatnotVertical"
   | "showNewLotModal"
 > &
   Pick<AuthComputedState, "isGoogleSignedIn"> &

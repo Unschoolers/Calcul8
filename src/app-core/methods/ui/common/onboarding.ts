@@ -1,6 +1,6 @@
 import { reportRecoverableError } from "../../../shared/recoverable-error.ts";
 import { driver, type DriveStep, type Driver } from "driver.js";
-import type { LotType } from "../../../../types/app.ts";
+import type { FirstInventoryPurchaseDraft, LotType } from "../../../../types/app.ts";
 import type {
   OnboardingContext,
   OnboardingMethodImplementation
@@ -71,6 +71,8 @@ function resetGuidedOnboardingRuntimeState(
   context: OnboardingContext,
   status: "idle" | "available" | "completed" | "dismissed"
 ): void {
+  context.firstInventoryPurchaseDraft = null;
+  context.firstInventoryItemName = "";
   context.guidedOnboardingStatus = status;
   context.guidedOnboardingLotType = null;
   context.guidedOnboardingTargetLotId = null;
@@ -233,7 +235,7 @@ export const uiOnboardingMethods = {
     destroyDriver();
   },
 
-  startGuidedOnboarding(lotType: LotType): void {
+  startGuidedOnboarding(lotType: LotType, purchase?: FirstInventoryPurchaseDraft): void {
     if (!shouldOfferGuidedOnboarding(this)) {
       this.syncGuidedOnboarding();
       return;
@@ -245,6 +247,12 @@ export const uiOnboardingMethods = {
     this.currentTab = "config";
     this.newLotType = this.guidedOnboardingLotType;
     this.showNewLotModal = true;
+    if (purchase) {
+      this.firstInventoryPurchaseDraft = purchase;
+      this.firstInventoryItemName = "";
+      this.newLotWhatnotVertical = null;
+      return;
+    }
 
     waitForElement(TOUR_TARGETS.newLotCard, () => {
       if (this.guidedOnboardingStatus !== "running" || this.guidedOnboardingTargetLotId) {
@@ -275,6 +283,7 @@ export const uiOnboardingMethods = {
 
   stopGuidedOnboarding(): void {
     destroyDriver();
+    if (this.firstInventoryPurchaseDraft) this.showNewLotModal = false;
     if (this.guidedOnboardingStatus === "running") {
       resetGuidedOnboardingRuntimeState(this, shouldOfferGuidedOnboarding(this) ? "available" : "idle");
       return;
@@ -287,6 +296,10 @@ export const uiOnboardingMethods = {
     if (this.guidedOnboardingStatus !== "running") return;
     if (this.guidedOnboardingLotType !== lotType) return;
 
+    if (this.firstInventoryPurchaseDraft) {
+      completeGuidedOnboarding(this);
+      return;
+    }
     this.guidedOnboardingTargetLotId = lotId;
     this.currentTab = "config";
     destroyDriver();

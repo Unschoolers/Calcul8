@@ -59,6 +59,10 @@ function hasMappedWhatnotSale(row: WhatnotImportReviewRow): boolean {
   return Boolean(String(row.existingSaleId ?? row.targetSaleId ?? "").trim() || row.targetKind === "whatnot_mapping");
 }
 
+export function isWhatnotAlreadyImportedRow(row: WhatnotImportReviewRow): boolean {
+  return row.action === "skip" && hasMappedWhatnotSale(row);
+}
+
 function getWhatnotReviewRowLabel(row: WhatnotImportReviewRow): string {
   return String(row.title || row.externalOrderId || row.rowId || "unknown").trim();
 }
@@ -87,39 +91,37 @@ export function validateWhatnotReviewRowsForImport(
   return true;
 }
 
+export type WhatnotReviewBlockingIssue = "identity" | "lot" | "type" | "items" | "target";
+
+export function getWhatnotReviewBlockingIssue(row: WhatnotImportReviewRow): WhatnotReviewBlockingIssue | null {
+  const action = resolveWhatnotSelectedImportAction(row);
+  if (row.skipImport || action === "skip") return null;
+  if (!hasStableWhatnotReviewIdentity(row)) return "identity";
+  if (!row.selectedLotId) return "lot";
+  const saleType = row.selectedSaleType ?? row.suggestedSaleType;
+  if (!saleType) return "type";
+  if (saleType === "rtyh" && (!row.selectedPacksCount || row.selectedPacksCount <= 0)) return "items";
+  if (action === "update_existing" && !reviewTargetSaleId(row)) return "target";
+  return null;
+}
+
 function validateWhatnotReviewRow(
   app: Pick<WhatnotReviewContext, "notify">,
   row: WhatnotImportReviewRow
 ): boolean {
-  const selectedImportAction = resolveWhatnotSelectedImportAction(row);
-  const shouldSkip = row.skipImport || selectedImportAction === "skip";
-  if (shouldSkip) return true;
+  const issue = getWhatnotReviewBlockingIssue(row);
+  if (!issue) return true;
 
-  if (!hasStableWhatnotReviewIdentity(row)) {
-    app.notify(`Whatnot row ${getWhatnotReviewRowLabel(row)} is missing a stable import id. Skip it or upload the weekly Whatnot order report.`, "warning");
-    return false;
-  }
-  if (!row.selectedLotId) {
-    app.notify(`Choose a lot for ${reviewSaleLabel(row)}.`, "warning");
-    return false;
-  }
-  const selectedSaleType = row.selectedSaleType ?? row.suggestedSaleType;
-  if (!selectedSaleType) {
-    app.notify(`Choose a sale type for ${reviewSaleLabel(row)}.`, "warning");
-    return false;
-  }
-  if (selectedSaleType === "rtyh" && (!row.selectedPacksCount || row.selectedPacksCount <= 0)) {
-    app.notify(`Enter sold items for RTYH row ${reviewSaleLabel(row)}.`, "warning");
-    return false;
-  }
-  if (selectedImportAction === "update_existing") {
-    const targetSaleId = reviewTargetSaleId(row);
-    if (!targetSaleId) {
-      app.notify(`Choose a matching sale to update for ${reviewSaleLabel(row)}.`, "warning");
-      return false;
-    }
-  }
-  return true;
+  const label = reviewSaleLabel(row);
+  const messages: Record<WhatnotReviewBlockingIssue, string> = {
+    identity: `Whatnot row ${getWhatnotReviewRowLabel(row)} is missing a stable import id. Skip it or upload the weekly Whatnot order report.`,
+    lot: `Choose a lot for ${label}.`,
+    type: `Choose a sale type for ${label}.`,
+    items: `Enter sold items for RTYH row ${label}.`,
+    target: `Choose a matching sale to update for ${label}.`
+  };
+  app.notify(messages[issue], "warning");
+  return false;
 }
 
 export function buildWhatnotReviewDecisionSummary(rows: WhatnotImportReviewRow[]): WhatnotReviewDecisionSummary {
@@ -158,7 +160,7 @@ function addReviewRowToSummary(summary: WhatnotReviewDecisionSummary, row: Whatn
   if (isBlocked) {
     summary.blockedCount += 1;
   }
-  if (row.action === "skip" && hasMappedWhatnotSale(row)) {
+  if (isWhatnotAlreadyImportedRow(row)) {
     summary.alreadyImportedCount += 1;
   }
   if (row.action === "update" && hasMappedWhatnotSale(row)) {

@@ -4,7 +4,7 @@ import { test } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("Singles purchasing and editor use shared surfaces and summary-first mobile structure", () => {
+test("Singles purchasing and editor use shared surfaces and collapsible mobile settings", () => {
   const configScript = read("src/components/windows/singles/SinglesConfigWindow.ts");
   const configTemplate = read("src/components/windows/singles/SinglesConfigWindow.html");
   const purchasingScript = read("src/components/windows/singles/SinglesPurchasingCard.ts");
@@ -19,7 +19,7 @@ test("Singles purchasing and editor use shared surfaces and summary-first mobile
   assert.match(purchasingScript, /AppToolbarCard/);
   assert.match(purchasingTemplate, /<app-section-card[\s\S]+singles-grid-card/);
   assert.match(purchasingTemplate, /<app-toolbar-card[\s\S]+singles-mobile-sticky-tools/);
-  assert.match(purchasingTemplate, /singles-mobile-summary-panel/);
+  assert.match(purchasingTemplate, /singles-settings-panel[\s\S]+singles-mobile-summary-panel/);
   assert.match(purchasingTemplate, /<app-empty-state[\s\S]+singlesEmptyState/);
   assert.match(purchasingTemplate, /<app-empty-state[\s\S]+singlesSearchEmptyState/);
   assert.match(purchasingTemplate, /<app-empty-state[\s\S]+singlesSoldOutEmptyState/);

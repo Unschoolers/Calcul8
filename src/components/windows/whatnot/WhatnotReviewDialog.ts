@@ -6,8 +6,9 @@ import AppFormLayout from "../../ui/AppFormLayout.vue";
 import { translateAppMessage } from "../../../app-core/i18n/index.ts";
 import {
   buildWhatnotReviewChangeDiffs,
-  buildWhatnotReviewDecisionSummary,
+  getWhatnotReviewBlockingIssue,
   hasStableWhatnotReviewIdentity,
+  isWhatnotAlreadyImportedRow,
   resolveWhatnotSelectedImportAction,
   type WhatnotReviewChangeDiff
 } from "../../../app-core/methods/ui/whatnot/whatnot-review-decisions.ts";
@@ -125,12 +126,6 @@ function formatWhatnotReviewActionHint(value: WhatnotReviewImportAction | null |
   if (value === "split_group") return translateWhatnotMessage(preferredLanguage, "whatnotReviewActionSplitGroupHint");
   if (value === "skip") return translateWhatnotMessage(preferredLanguage, "whatnotReviewActionSkipHint");
   return translateWhatnotMessage(preferredLanguage, "whatnotReviewActionCreateHint");
-}
-
-function formatWhatnotAutomaticAction(value: WhatnotImportReviewRow["action"], preferredLanguage: string): string {
-  if (value === "update") return translateWhatnotMessage(preferredLanguage, "whatnotReviewAutoUpdateLabel");
-  if (value === "skip") return translateWhatnotMessage(preferredLanguage, "whatnotReviewAutoSkipLabel");
-  return translateWhatnotMessage(preferredLanguage, "whatnotReviewAutoCreateLabel");
 }
 
 function formatWhatnotCandidateSummary(candidate: WhatnotManualDuplicateCandidate, preferredLanguage: string): string {
@@ -291,6 +286,23 @@ type WhatnotReviewDialogContext = {
   applyWhatnotSelectionToManualCandidateRows: (row: WhatnotImportReviewRow, changes: WhatnotReviewSelectionChanges) => void;
 };
 
+type ReviewQueue = "attention" | "ready" | "skipped";
+
+function reviewSelectionKey(row: WhatnotImportReviewRow): string {
+  return JSON.stringify([
+    resolveWhatnotSelectedImportAction(row), row.selectedLotId, row.selectedSaleType, row.selectedPacksCount,
+    row.skipImport, row.targetKind, row.targetSaleId, row.manualDuplicateCandidate?.saleId
+  ]);
+}
+
+const reviewIssueLabels = {
+  identity: "whatnotReviewResolveIdentity",
+  lot: "whatnotReviewResolveLot",
+  type: "whatnotReviewResolveSaleType",
+  items: "whatnotReviewResolveItems",
+  target: "whatnotReviewReadyToUpdateNotice"
+} as const;
+
 export const WhatnotReviewDialog = {
   name: "WhatnotReviewDialog",
   components: {
@@ -301,6 +313,18 @@ export const WhatnotReviewDialog = {
   },
   setup() {
     return useWhatnotDialogPorts();
+  },
+  data() {
+    return {
+      reviewQueue: "attention" as ReviewQueue,
+      reviewQueueLabels: {
+        attention: "whatnotReviewAttentionQueueLabel",
+        ready: "whatnotReviewReadyQueueLabel",
+        skipped: "whatnotReviewSkippedQueueLabel"
+      },
+      activeReviewRowId: null as string | null,
+      reviewedSelections: new Map<string, string>()
+    };
   },
   computed: {
     whatnotReviewGroups(this: Pick<WhatnotReviewDialogContext, "preferredLanguage" | "whatnotReviewRows">): Array<{
@@ -358,11 +382,112 @@ export const WhatnotReviewDialog = {
       return groups;
     },
 
-    whatnotReviewDecisionSummary(this: Pick<WhatnotReviewDialogContext, "whatnotReviewRows">) {
-      return buildWhatnotReviewDecisionSummary(Array.isArray(this.whatnotReviewRows) ? this.whatnotReviewRows as WhatnotImportReviewRow[] : []);
+    reviewQueues(this: {
+      whatnotReviewGroups: Array<{ rows: WhatnotImportReviewRow[] }>;
+      reviewedSelections: Map<string, string>;
+    }): Record<ReviewQueue, WhatnotImportReviewRow[]> {
+      const queues: Record<ReviewQueue, WhatnotImportReviewRow[]> = { attention: [], ready: [], skipped: [] };
+      for (const group of this.whatnotReviewGroups) {
+        for (const row of group.rows) {
+          if (row.skipImport || resolveWhatnotSelectedImportAction(row) === "skip") {
+            queues.skipped.push(row);
+          } else if (getWhatnotReviewBlockingIssue(row) || (
+            (row.requiresManualReview || row.manualDuplicateCandidate || row.action === "update")
+            && this.reviewedSelections.get(row.rowId) !== reviewSelectionKey(row)
+          )) {
+            queues.attention.push(row);
+          } else {
+            queues.ready.push(row);
+          }
+        }
+      }
+      return queues;
+    },
+
+    skippedDuplicateCount(this: { reviewQueues: Record<ReviewQueue, WhatnotImportReviewRow[]> }): number {
+      return this.reviewQueues.skipped.filter(isWhatnotAlreadyImportedRow).length;
+    },
+
+    activeReviewIssueLabel(this: { activeReviewRow?: WhatnotImportReviewRow }): string | null {
+      const issue = this.activeReviewRow && getWhatnotReviewBlockingIssue(this.activeReviewRow);
+      return issue ? reviewIssueLabels[issue] : null;
+    },
+
+    activeReviewRow(this: Pick<WhatnotReviewDialogContext, "whatnotReviewRows"> & { activeReviewRowId: string | null }): WhatnotImportReviewRow | undefined {
+      return this.whatnotReviewRows.find(row => row.rowId === this.activeReviewRowId);
     }
   },
+  watch: {
+    showWhatnotReviewDialog: { handler: "openReviewQueue", immediate: true },
+    whatnotReviewRows: "resetReviewQueue"
+  },
   methods: {
+    openReviewQueue(this: {
+      showWhatnotReviewDialog: boolean;
+      reviewQueues: Record<ReviewQueue, WhatnotImportReviewRow[]>;
+      reviewQueue: ReviewQueue;
+      activeReviewRowId: string | null;
+    }): void {
+      if (!this.showWhatnotReviewDialog) return;
+      this.reviewQueue = "attention";
+      this.activeReviewRowId = this.reviewQueues.attention[0]?.rowId ?? null;
+    },
+
+    resetReviewQueue(this: { reviewedSelections: Map<string, string>; activeReviewRowId: string | null; openReviewQueue(): void }): void {
+      this.reviewedSelections.clear();
+      this.activeReviewRowId = null;
+      this.openReviewQueue();
+    },
+
+    selectReviewQueue(this: { reviewQueue: ReviewQueue; activeReviewRowId: string | null }, queue: ReviewQueue): void {
+      this.reviewQueue = queue;
+      this.activeReviewRowId = null;
+    },
+
+    showReviewQueueList(this: { activeReviewRowId: string | null; focusReviewHeading(): void }): void {
+      this.activeReviewRowId = null;
+      this.focusReviewHeading();
+    },
+
+    focusReviewHeading(this: { $nextTick(callback: () => void): unknown; $refs: Record<string, unknown> }): void {
+      void this.$nextTick(() => {
+        const content = this.$refs.reviewContent;
+        if (content instanceof HTMLElement) content.querySelector<HTMLElement>("h3")?.focus();
+      });
+    },
+
+    editReviewRow(this: { activeReviewRowId: string | null; focusReviewHeading(): void }, row: WhatnotImportReviewRow): void {
+      this.activeReviewRowId = row.rowId;
+      this.focusReviewHeading();
+    },
+
+    resolveReviewRow(this: {
+      reviewedSelections: Map<string, string>;
+      reviewQueues: Record<ReviewQueue, WhatnotImportReviewRow[]>;
+      reviewQueue: ReviewQueue;
+      activeReviewRowId: string | null;
+      focusReviewHeading(): void;
+    }, row: WhatnotImportReviewRow): void {
+      if (getWhatnotReviewBlockingIssue(row)) return;
+      this.reviewedSelections.set(row.rowId, reviewSelectionKey(row));
+      this.activeReviewRowId = this.reviewQueue === "attention"
+        ? this.reviewQueues.attention[0]?.rowId ?? null
+        : null;
+      this.focusReviewHeading();
+    },
+
+    whatnotReviewQueueRowSubtitle(this: Pick<WhatnotReviewDialogContext, "preferredLanguage" | "lotItems">, row: WhatnotImportReviewRow): string {
+      const issue = getWhatnotReviewBlockingIssue(row);
+      const language = getWhatnotPreferredLanguage(this);
+      if (issue) return translateWhatnotMessage(language, reviewIssueLabels[issue]);
+      if (isWhatnotAlreadyImportedRow(row) && (row.skipImport || resolveWhatnotSelectedImportAction(row) === "skip")) {
+        return translateWhatnotMessage(language, "whatnotReviewIdentityAlreadyImportedLabel");
+      }
+      const action = formatWhatnotReviewAction(resolveWhatnotSelectedImportAction(row), language);
+      const lotTitle = this.lotItems.find(item => item.value === row.selectedLotId)?.title;
+      return lotTitle && !row.skipImport ? `${action} · ${lotTitle}` : action;
+    },
+
     findLotItemByValue(this: { lotItems: LotOptionItem[] }, value: unknown): LotOptionItem | undefined {
       if (value == null) return undefined;
       return this.lotItems.find(item => item.value === Number(value));
@@ -371,27 +496,8 @@ export const WhatnotReviewDialog = {
       return formatWhatnotOrderStatus(rawStatus, getWhatnotPreferredLanguage(this));
     },
 
-    whatnotImportActionLabel(this: WhatnotReviewDialogContext, action: WhatnotReviewImportAction | null | undefined): string {
-      return formatWhatnotReviewAction(action, getWhatnotPreferredLanguage(this));
-    },
-
-    whatnotImportActionHint(this: WhatnotReviewDialogContext, action: WhatnotReviewImportAction | null | undefined): string {
-      return formatWhatnotReviewActionHint(action, getWhatnotPreferredLanguage(this));
-    },
-
-    whatnotReviewActionColor(action: WhatnotReviewImportAction | null | undefined): string {
-      if (action === "update_existing") return "warning";
-      if (action === "split_group") return "info";
-      if (action === "skip") return "default";
-      return "success";
-    },
-
     whatnotSelectedImportAction(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): WhatnotReviewImportAction {
       return resolveWhatnotSelectedImportAction(row);
-    },
-
-    whatnotSelectedImportActionLabel(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): string {
-      return formatWhatnotReviewAction(this.whatnotSelectedImportAction(row), getWhatnotPreferredLanguage(this));
     },
 
     whatnotSelectedImportActionHint(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): string {
@@ -529,10 +635,6 @@ export const WhatnotReviewDialog = {
       return translateWhatnotMessage(getWhatnotPreferredLanguage(this), "whatnotReviewUpdateRequestedLabel");
     },
 
-    whatnotAutomaticActionLabel(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow): string {
-      return formatWhatnotAutomaticAction(row.action, getWhatnotPreferredLanguage(this));
-    },
-
     whatnotReviewIdentityBadge(this: Pick<WhatnotReviewDialogContext, "preferredLanguage">, row: WhatnotImportReviewRow): { color: string; label: string } {
       const preferredLanguage = getWhatnotPreferredLanguage(this);
       if (!hasStableWhatnotReviewIdentity(row)) {
@@ -543,7 +645,7 @@ export const WhatnotReviewDialog = {
       }
 
       const hasMappedSale = Boolean(String(row.existingSaleId ?? row.targetSaleId ?? "").trim() || row.targetKind === "whatnot_mapping");
-      if (row.action === "skip" && hasMappedSale) {
+      if (isWhatnotAlreadyImportedRow(row)) {
         return {
           color: "info",
           label: translateWhatnotMessage(preferredLanguage, "whatnotReviewIdentityAlreadyImportedLabel")
@@ -672,7 +774,8 @@ export const WhatnotReviewDialog = {
     },
 
     handleWhatnotPacksCountChange(this: WhatnotReviewDialogContext, row: WhatnotImportReviewRow, value: unknown): void {
-      row.selectedPacksCount = value == null ? null : Math.max(1, Math.floor(Number(value) || 0)) || null;
+      const count = Math.floor(Number(value));
+      row.selectedPacksCount = Number.isFinite(count) && count > 0 ? count : null;
       this.applyWhatnotSelectionToSimilarRows(row, {
         selectedPacksCount: row.selectedPacksCount
       });

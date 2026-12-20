@@ -21,20 +21,19 @@
 .live-pricing-card__identity { min-width: 0; flex: 1 1 95px; }
 .live-pricing-card__label { color: var(--app-muted); font-size: 0.95rem; font-weight: 650; overflow-wrap: anywhere; }
 .live-pricing-card__status { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 0.75rem; color: var(--app-text-muted); }
+.live-pricing-card__stock { margin-top: 2px; color: var(--app-text-muted); font-size: 0.8rem; line-height: 1.2; }
 .live-pricing-card__helper { color: var(--app-text-muted); font-size: 0.8rem; line-height: 1.4; }
 .live-pricing-card__price-row { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin-left: auto; max-width: 100%; }
 .live-pricing-card__adjust { font-size: 1.4rem !important; }
 .live-pricing-card__price { font-size: clamp(1.5rem, 2.3vw, 1.9rem); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; text-align: center; }
+.live-pricing-card__insights { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.live-pricing-card__sell,
+.live-pricing-card__apply,
+.live-pricing-card__compare-trigger { min-height: 44px; text-transform: none; letter-spacing: normal; }
 .live-pricing-card__projection { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; padding: 10px 12px; border-radius: var(--app-radius-card); background: color-mix(in srgb, var(--app-accent) 9%, transparent); font-size: 0.8rem; color: var(--app-muted); }
 .live-pricing-card__projection strong { font-size: 1rem; font-weight: 750; font-variant-numeric: tabular-nums; }
-.live-pricing-card__target-summary { min-height: 0; }
-.live-pricing-card__target-summary:empty { display: none; }
-.live-pricing-card__recommendation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--app-stroke-subtle); padding-top: 10px; }
-.live-pricing-card__target-copy { flex: 1 1 140px; font-size: 0.85rem; }
-.live-pricing-card__target-outcome { font-size: 0.75rem; color: var(--app-text-muted); margin-top: 4px; }
-.live-pricing-card__target-outcome span { display: inline-block; }
-.live-pricing-card__apply { min-height: 44px; text-transform: none; letter-spacing: normal; }
-.live-pricing-card__compare-trigger { align-self: flex-start; text-transform: none; letter-spacing: normal; gap: 6px; }
+.live-pricing-card__target-outcome { font-size: 0.8rem; color: var(--app-text-muted); margin-top: 4px; }
+.live-pricing-card__compare-trigger { gap: 6px; }
 .live-pricing-card__dialog-target { margin-bottom: 8px; }
 .live-pricing-card__compare-trigger:focus-visible,
 .live-pricing-card__scenario-tile:focus-visible { outline: 2px solid rgb(var(--v-theme-secondary)); outline-offset: 2px; border-radius: 4px; }
@@ -56,24 +55,38 @@
   .live-pricing-toolbar .v-btn { font-size: .85rem; }
   .live-pricing-grid { display: grid; gap: 6px; }
   .live-pricing-grid__col { padding: 0; max-width: 100%; }
-  .live-pricing-card__body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0 4px;
-    padding: 4px 8px !important;
-  }
-  .live-pricing-card__hero { grid-column: 1 / -1; flex-wrap: nowrap; gap: 2px; }
+  .live-pricing-card__body { gap: 0; padding: 4px 8px !important; }
+  .live-pricing-card__hero { flex-wrap: nowrap; gap: 2px; }
   .live-pricing-card__identity { flex: 1 1 auto; }
   .live-pricing-card__label { font-size: .8rem; line-height: 1.15; }
-  .live-pricing-card__price-row { flex: 0 0 auto; }
-  .live-pricing-card__price { font-size: 1.3rem; }
-  .live-pricing-card__projection { flex-direction: column; gap: 0; padding: 0 0 0 4px; border-radius: 0; background: transparent; line-height: 1.3; justify-content: center; }
-  .live-pricing-card__projection strong { font-size: .95rem; }
-  .live-pricing-card__compare-trigger { align-self: center; padding: 0 8px !important; min-height: 44px; }
-  .live-pricing-card__compare-trigger .v-btn__content { gap: 4px; font-size: .75rem; }
+  .live-pricing-card__label .v-icon { display: none; }
+  .live-pricing-card__stock { font-size: .75rem; }
+  .live-pricing-card__price-row { flex: none; gap: 0; }
+  .live-pricing-card__price { font-size: 1.2rem; white-space: nowrap; min-width: max-content; }
+  .live-pricing-card__sell { padding-inline: 8px !important; min-width: 0; font-size: .8rem; }
+  .live-pricing-card__insights { flex-wrap: nowrap; gap: 4px; }
+  .live-pricing-card__projection { flex: 1 1 auto; flex-direction: column; gap: 0; padding: 0; background: transparent; line-height: 1.25; }
+  .live-pricing-card__projection strong { font-size: .85rem; }
+  .live-pricing-card__apply { min-width: 0; font-size: .75rem; padding-inline: 6px !important; }
+  .live-pricing-card__compare-trigger { flex: 0 0 44px; min-width: 44px; padding: 0 !important; }
+}
+@media (max-width: 350px) {
+  .live-pricing-card__hero { gap: 0; }
+  .live-pricing-card__price { font-size: 1.075rem; }
+  .live-pricing-card__sell { padding-inline: 6px !important; }
+}
+@media (max-height: 630px) and (max-width: 600px) {
+  .live-pricing-card__body { padding-block: 2px !important; }
+  .live-pricing-grid { gap: 4px; }
 }
 @media (min-width: 1145px) {
   .live-window-shell { padding-top: var(--app-dashboard-desktop-gap) !important; }
+  .live-pricing-grid { align-items: stretch; }
+  .live-pricing-card__hero { flex-wrap: nowrap; gap: 6px; }
+  .live-pricing-card__price { font-size: clamp(1.25rem, 1.8vw, 1.65rem); }
+  .live-pricing-card__identity { flex-basis: 72px; }
+  .live-pricing-card__insights { margin-top: auto; }
+  .live-pricing-card__projection { flex-basis: 100%; align-items: baseline; }
   .live-bulk-pricing { width: min(100%, var(--app-dashboard-card-max-width)); }
   .live-pricing-card__scenario-tile { order: 0; }
   .live-pricing-card__scenario-tile--desktop-extra { display: flex; }
@@ -93,11 +106,11 @@
 
 @media (max-width: 600px) and (min-height: 680px) {
   .live-pricing-grid { gap: 10px; }
-  .live-pricing-card__body { padding: 12px !important; gap: 4px 8px; }
+  .live-pricing-card__body { padding: 6px 8px !important; gap: 0; }
   .live-pricing-card__price { font-size: 1.5rem; }
   .live-pricing-card__label { font-size: .95rem; }
 }
 @media (max-width: 600px) and (min-height: 800px) {
-  .live-pricing-card__body { padding: 18px 12px !important; gap: 8px; }
+  .live-pricing-card__body { padding: 10px 12px !important; gap: 2px; }
   .live-pricing-card__price { font-size: 1.65rem; }
 }

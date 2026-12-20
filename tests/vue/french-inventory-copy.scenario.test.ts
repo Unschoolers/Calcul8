@@ -85,22 +85,27 @@ test("French editor notifications and delete confirmation use the real inventory
     }
   });
   await nextTick();
-  await fireEvent.click(document.querySelector(".singles-mobile-item")!);
+  await fireEvent.click(document.querySelector(".singles-mobile-item .singles-mobile-row-content")!);
   expect(screen.getByRole("textbox", { name: "Item" })).toBeVisible();
   const before = source.singlesPurchases;
   editor.value!.editingSinglesRow.item = "";
   editor.value!.saveSinglesRowEditor();
   expect(source.notify).toHaveBeenLastCalledWith("Le nom de l’item est obligatoire.", "warning");
+  expect(await screen.findByText("Le nom de l’item est obligatoire.")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Item" })).toHaveFocus();
   editor.value!.editingSinglesRow.item = "Pikachu";
   editor.value!.editingSinglesRow.cost = -1;
   editor.value!.saveSinglesRowEditor();
   expect(source.notify).toHaveBeenLastCalledWith("Entrez un coût égal ou supérieur à 0.", "warning");
+  expect(await screen.findByText("Entrez un coût égal ou supérieur à 0.")).toBeVisible();
+  expect(screen.queryByText("Le nom de l’item est obligatoire.")).toBeNull();
   editor.value!.editingSinglesRow.cost = 0;
   editor.value!.editingSinglesRow.quantity = -1;
   editor.value!.saveSinglesRowEditor();
   expect(source.notify).toHaveBeenLastCalledWith("Entrez une quantité égale ou supérieure à 0.", "warning");
   expect(source.singlesPurchases).toBe(before);
   editor.value!.editingSinglesRow.cost = 0;
+  expect(await screen.findByText("Entrez une quantité égale ou supérieure à 0.")).toBeVisible();
   editor.value!.editingSinglesRow.quantity = 0;
   editor.value!.saveSinglesRowEditor();
   expect(source.singlesPurchases).toHaveLength(1);

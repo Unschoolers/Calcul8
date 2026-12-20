@@ -210,16 +210,18 @@ export const configStorageMethods = {
     }
   },
 
-  saveLotsToStorage(): void {
+  saveLotsToStorage(): boolean {
     try {
       const scope = resolveWorkspaceScopeContext(this);
       localStorage.setItem(
         getScopedPresetsStorageKey(scope),
         JSON.stringify(this.lots)
       );
+      return true;
     } catch (error) {
       console.error("Failed to save lots:", error);
       this.notify(translateAppMessage(this.preferredLanguage, "configSaveLotsFailedNotice"), "error");
+      return false;
     }
   },
 

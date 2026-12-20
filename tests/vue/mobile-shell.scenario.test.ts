@@ -11,6 +11,7 @@ const words: Record<string, string> = {
   shellAddLotAction: "Add inventory",
   shellEditLotAction: "Edit inventory",
   shellLotLabel: "Current inventory",
+  shellNoLotTitle: "No inventory selected.",
   shellLotSearchLabel: "Search inventory",
   shellLotSwitcherEmptyTitle: "No matching inventory",
   shellLotSwitcherTitle: "Choose inventory",
@@ -18,7 +19,8 @@ const words: Record<string, string> = {
   shellScopeLabel: "Workspace"
 };
 
-const t = (key: string): string => words[key] ?? key;
+const t = (key: string, params?: { lot: string }): string =>
+  key === "shellOpenLotSwitcherAction" && params ? `Current inventory: ${params.lot}` : words[key] ?? key;
 
 function lot(value: number, title: string, lotType: "bulk" | "singles" = "bulk") {
   return {
@@ -96,6 +98,15 @@ describe("mobile lot switcher", () => {
     renderSwitcher({ activeScopeType: "workspace", currentWorkspaceName: "Card Studio Montréal" });
 
     expect(screen.getByRole("button", { name: "Current inventory: My Hero Academia" })).toHaveTextContent("Card Studio Montréal");
+  });
+
+  test.each([
+    ["personal", "Personal", /^No inventory selected\.$/],
+    ["workspace", "Card Studio Montréal", /^No inventory selected\. Card Studio Montréal$/]
+  ])("shows the empty inventory title once in %s scope", (activeScopeType, currentWorkspaceName, expected) => {
+    renderSwitcher({ activeScopeType, currentWorkspaceName, currentLotId: null, lotItems: [], hasLotSelected: false });
+
+    expect(screen.getByRole("button", { name: "Current inventory: No inventory selected." })).toHaveTextContent(expected);
   });
 
   test("opens, filters, and selects from the lot sheet", async () => {

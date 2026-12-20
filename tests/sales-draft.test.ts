@@ -16,9 +16,11 @@ vi.mock("../src/app-core/methods/config-shared.ts", async () => {
 });
 
 import {
+  applySinglesSaleLineQuantityChange,
   changeNewSaleType,
   computeSinglesSaleLineMaxQuantity,
   editSaleDraft,
+  openAddSaleDraft,
   openConvertedLiveSinglesSaleDraft,
   resetSaleDraft
 } from "../src/app-core/methods/sales-draft.ts";
@@ -150,6 +152,24 @@ test("computeSinglesSaleLineMaxQuantity releases editing quantity and excludes o
   assert.equal(computeSinglesSaleLineMaxQuantity(ctx as never, 0), 2);
 });
 
+test("a reviewed singles conflict releases stock from the latest version without altering the original sale", () => {
+  const original = makeSale({ id: 10, quantity: 1, singlesPurchaseEntryId: 51, version: 1 });
+  const latest = { ...original, quantity: 3, version: 2 };
+  const line = { lineId: 1, singlesPurchaseEntryId: 51, quantity: 1, price: 5 };
+  const ctx = createContext({
+    sales: [latest],
+    editingSale: original,
+    saleEditorConflict: { state: "review", latest },
+    singlesPurchases: [{ id: 51, item: "Card", cost: 5, quantity: 3 }],
+    newSale: { ...createContext().newSale as object, singlesItems: [line] }
+  });
+
+  assert.equal(computeSinglesSaleLineMaxQuantity(ctx as never, 0), 3);
+  applySinglesSaleLineQuantityChange(ctx as never, 0, 3);
+  assert.equal(line.quantity, 3);
+  assert.equal(original.quantity, 1);
+});
+
 test("editSaleDraft and openConvertedLiveSinglesSaleDraft shape singles editor drafts consistently", () => {
   const focusInput = new MockHtmlInputElement();
   const ctx = createContext({
@@ -228,4 +248,27 @@ test("editing a wheel sale keeps its deducted pack count", () => {
   const ctx = createContext({ currentLotType: "bulk" });
   editSaleDraft(ctx as never, makeSale({ type: "wheel", quantity: 3, packsCount: 3 }));
   assert.equal((ctx.newSale as { packsCount: number }).packsCount, 3);
+});
+
+
+test("a Live sale draft uses the displayed price and one sale without guessing random-hit items", () => {
+  const context = createContext({ currentLotType: "bulk" });
+  const origin = { lotId: 7, scopeKey: "personal" };
+  for (const type of ["pack", "box", "rtyh"] as const) {
+    openAddSaleDraft(context as never, type, { origin, unitPrice: 12.34 });
+    assert.equal(context.showAddSaleModal, true);
+    assert.deepEqual(context.newSale, {
+      liveOrigin: origin,
+      type,
+      quantity: 1,
+      packsCount: null,
+      singlesPurchaseEntryId: null,
+      singlesItems: undefined,
+      price: 12.34,
+      customer: "",
+      memo: "",
+      buyerShipping: 8,
+      date: "2026-02-21"
+    });
+  }
 });

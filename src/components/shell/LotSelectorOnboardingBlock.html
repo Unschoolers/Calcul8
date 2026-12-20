@@ -1,5 +1,5 @@
 <div>
-  <v-card v-if="currentTab !== 'portfolio'" class="mb-4 preset-card lot-selector-shell-card lot-selector-shell-card--desktop" elevation="4">
+  <v-card v-if="currentTab !== 'portfolio' && (hasLotSelected || lotItems.length > 0)" class="mb-4 preset-card lot-selector-shell-card lot-selector-shell-card--desktop" elevation="4">
     <v-card-text class="py-2">
       <app-form-layout compact :responsive="false">
       <v-row density="comfortable" align="center" class="lot-selector-row app-form-row">
@@ -100,34 +100,10 @@
     </v-card-text>
   </v-card>
 
-  <v-card
-    v-if="guidedOnboardingStatus === 'available'"
-    id="guided-onboarding-card"
-    data-driver-target="guided-onboarding-card"
-    class="mb-4 onboarding-intro-card"
-    elevation="4"
-  >
-    <v-card-text class="onboarding-intro-card__content">
-      <div class="onboarding-intro-card__eyebrow">{{ t('onboardingIntroEyebrow') }}</div>
-      <div class="onboarding-intro-card__title">{{ t('onboardingIntroTitle') }}</div>
-      <div class="onboarding-intro-card__body">{{ t('onboardingIntroBody') }}</div>
-      <div class="onboarding-intro-card__actions">
-        <v-btn color="primary" variant="flat" @click="startGuidedOnboarding('bulk')">
-          {{ t('onboardingBulkCta') }}
-        </v-btn>
-        <v-btn color="secondary" variant="tonal" @click="startGuidedOnboarding('singles')">
-          {{ t('onboardingSinglesCta') }}
-        </v-btn>
-        <v-btn variant="text" @click="dismissGuidedOnboarding">
-          {{ t('onboardingSkipCta') }}
-        </v-btn>
-      </div>
-      <div class="onboarding-intro-card__summary">
-        <div>{{ t('onboardingBulkSummary') }}</div>
-        <div>{{ t('onboardingSinglesSummary') }}</div>
-      </div>
-    </v-card-text>
-  </v-card>
+  <first-inventory-pricing
+    v-if="!hasLotSelected && (guidedOnboardingStatus === 'available' || firstInventoryPurchaseDraft)"
+    v-show="guidedOnboardingStatus === 'available'"
+  ></first-inventory-pricing>
 
   <app-error-state
     v-else-if="guidedOnboardingStatus !== 'running' && !hasLotSelected"

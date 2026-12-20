@@ -6,19 +6,18 @@ import { renderWithApp } from "./render.ts";
 
 function renderLivePriceCard(overrides: Record<string, unknown> = {}) {
   const onUpdate = vi.fn();
-  const view = renderWithApp(LivePriceCard, {
-    props: {
-      modelValue: 10,
-      label: "Pack price",
-      icon: "mdi-cards",
-      units: 4,
-      calculateProfit: (units: number, price: number) => units * price - 20,
-      safeFixed: (value: number, decimals = 2) => value.toFixed(decimals),
-      "onUpdate:modelValue": onUpdate,
-      ...overrides
-    }
-  });
-  return { onUpdate, view };
+  const props = {
+    modelValue: 10,
+    label: "Pack price",
+    icon: "mdi-cards",
+    units: 4,
+    calculateProfit: (units: number, price: number) => units * price - 20,
+    safeFixed: (value: number, decimals = 2) => value.toFixed(decimals),
+    "onUpdate:modelValue": onUpdate,
+    ...overrides
+  };
+  renderWithApp(LivePriceCard, { props });
+  return { onUpdate };
 }
 
 describe("live price card scenarios", () => {
@@ -47,13 +46,28 @@ describe("live price card scenarios", () => {
     expect(onUpdate).toHaveBeenCalledWith(11);
   });
 
-  test("compact pricing keeps the target recommendation available in the comparison dialog", async () => {
+  test("compact pricing displays and applies the target from the card", async () => {
     const { onUpdate } = renderLivePriceCard({ compact: true, avgPriceNeeded: 14, remainingUnits: 2 });
-    expect(screen.getByText("Projected net profit")).toBeVisible();
-    expect(screen.queryByText("Target")).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Pack price: Compare prices" }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Adjust from current $14.00" }));
+    expect(screen.getByText("Projected lot profit")).toBeVisible();
+    await fireEvent.click(screen.getByRole("button", { name: "Adjust from current $14.00" }));
     expect(onUpdate).toHaveBeenCalledWith(14);
+  });
+
+  test("offers a sale at the displayed price", async () => {
+    const onSell = vi.fn();
+    renderLivePriceCard({
+      modelValue: 1.005,
+      sellableUnits: 1,
+      saleEnabled: true,
+      formatCurrencyValue: (value: number) => new Intl.NumberFormat("en-CA", {
+        minimumFractionDigits: 2, maximumFractionDigits: 2
+      }).format(value),
+      onSell
+    });
+    expect(screen.getByText("Stock 1")).toBeVisible();
+    await fireEvent.click(screen.getByRole("button", { name: "Sell Pack price" }));
+    expect(screen.getByText("$1.01")).toBeVisible();
+    expect(onSell).toHaveBeenCalledWith(1.01);
   });
 
   test("shows a back-to-target recommendation when the remaining price is short", () => {
@@ -84,7 +98,7 @@ describe("live price card scenarios", () => {
     });
 
     expect(screen.getByText("Suggested price applied")).toBeVisible();
-    expect(screen.getByText("Projected net profit after selling costs")).toBeVisible();
+    expect(screen.getByText("Projected lot profit")).toBeVisible();
     expect(document.querySelector(".live-pricing-card__projection strong")).toHaveClass("text-error");
     expect(screen.queryByText("On target")).toBeNull();
   });

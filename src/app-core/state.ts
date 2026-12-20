@@ -74,6 +74,8 @@ function createAccountAndWorkspaceState({ hasProAccess, preferredLanguage, purch
   return {
     hasProAccess,
     preferredLanguage,
+    firstInventoryPurchaseDraft: null,
+    firstInventoryItemName: "",
     guidedOnboardingStatus: "idle",
     guidedOnboardingLotType: null,
     guidedOnboardingTargetLotId: null,
@@ -224,6 +226,9 @@ function createSalesAndPortfolioState({ todayDate }: InitialStateDefaults) {
     sales: [],
     salesByLotId: new Map(),
     showAddSaleModal: false,
+    saleEditorConflict: null,
+    saleEditorValidation: null,
+    saleEditorBusy: false,
     editingSale: null,
     newSale: {
       type: "pack",

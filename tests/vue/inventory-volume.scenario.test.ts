@@ -1,6 +1,7 @@
-import { fireEvent, within } from "@testing-library/vue";
+import { fireEvent, screen, within } from "@testing-library/vue";
 import { computed, nextTick, reactive } from "vue";
 import { afterEach, expect, test, vi } from "vitest";
+import { shopifyBindingsScopeKey } from "../../src/app-core/methods/ui/shopify/shopify-bindings.ts";
 import { createInitialState } from "../../src/app-core/state.ts";
 import { singlesComputed } from "../../src/app-core/computed/singles.ts";
 import { uiBaseMethods } from "../../src/app-core/methods/ui/common/base.ts";
@@ -21,7 +22,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mountInventory(width: number, language: "en" | "fr-CA") {
+async function mountInventory(width: number, language: "en" | "fr-CA") {
   const { lot, sales, targets } = createDenseVolumeFixture();
   const secondLot = { ...lot, id: lot.id + 1, name: "Control lot", singlesPurchases: [lot.singlesPurchases![0]!] };
   const emptyLot = { ...lot, id: lot.id + 2, name: "Empty lot", singlesPurchases: [] };
@@ -50,7 +51,7 @@ function mountInventory(width: number, language: "en" | "fr-CA") {
     confirmSinglesPurchasesCsvImport: vi.fn(),
     cancelSinglesPurchasesCsvImport: vi.fn(),
     formatCurrency: (value: number | null | undefined) => String(value ?? 0),
-    t: (key: string) => uiBaseMethods.t.call(source as never, key, undefined),
+    t: (key: string, params?: Record<string, string | number>) => uiBaseMethods.t.call(source as never, key, params),
     onPurchaseConfigChange: vi.fn(),
     notify: vi.fn(),
     askConfirmation: vi.fn()
@@ -64,6 +65,7 @@ function mountInventory(width: number, language: "en" | "fr-CA") {
       stubs: { AdminSyncImportCard: true, SinglesCsvImportDialog: true }
     }
   });
+  await nextTick();
   const card = view.container.querySelector(".singles-grid-card") as HTMLElement;
   return { ...view, card, source, targets, lot, sales, secondLot, emptyLot };
 }
@@ -80,7 +82,7 @@ function mobileLoadMoreButton(card: HTMLElement): HTMLButtonElement {
 
 test("mobile inventory restarts at 30 rows after returning from a smaller lot", async () => {
   vuetify.theme.change("unionArenaDark");
-  const { card, source, lot, sales, secondLot } = mountInventory(390, "fr-CA");
+  const { card, source, lot, sales, secondLot } = await mountInventory(390, "fr-CA");
   const initialLoadMore = mobileLoadMoreButton(card);
   expect(initialLoadMore).toHaveAccessibleName(/Charger 30 de plus/);
   await fireEvent.click(initialLoadMore);
@@ -102,7 +104,7 @@ test("mobile inventory restarts at 30 rows after returning from a smaller lot", 
 
 test("mobile inventory restarts at 30 rows after returning from an empty lot", async () => {
   vuetify.theme.change("unionArenaDark");
-  const { card, source, lot, sales, emptyLot } = mountInventory(390, "fr-CA");
+  const { card, source, lot, sales, emptyLot } = await mountInventory(390, "fr-CA");
   await fireEvent.click(mobileLoadMoreButton(card));
   await fireEvent.click(mobileLoadMoreButton(card));
   expect(mobileRows(card)).toHaveLength(90);
@@ -128,9 +130,9 @@ function rowWith(container: ParentNode, itemNumber: number): Element | undefined
 
 test("mobile inventory searches all 1,000 rows and toggles sold matching rows", async () => {
   vuetify.theme.change("unionArenaDark");
-  const { card, source, targets, lot } = mountInventory(390, "fr-CA");
+  const { card, source, targets, lot } = await mountInventory(390, "fr-CA");
   const scope = within(card);
-  const search = scope.getByPlaceholderText("Rechercher par nom ou numéro d’item") as HTMLInputElement;
+  const search = scope.getByRole("textbox", { name: "Rechercher par nom ou numéro d’item" }) as HTMLInputElement;
   expect(source.singlesSoldCountByPurchaseId[20_000]).toBe(1);
   expect(source.singlesSoldCountByPurchaseId[20_999]).toBe(1);
   expect(card.querySelectorAll(".singles-mobile-item")).toHaveLength(30);
@@ -157,9 +159,9 @@ test("mobile inventory searches all 1,000 rows and toggles sold matching rows", 
 
 test("mobile inventory pagination and search reset preserve the first page", async () => {
   vuetify.theme.change("unionArenaDark");
-  const { card } = mountInventory(390, "fr-CA");
+  const { card } = await mountInventory(390, "fr-CA");
   const scope = within(card);
-  const search = scope.getByPlaceholderText("Rechercher par nom ou numéro d’item") as HTMLInputElement;
+  const search = scope.getByRole("textbox", { name: "Rechercher par nom ou numéro d’item" }) as HTMLInputElement;
   await fireEvent.update(search, "");
   expect(scope.getAllByRole("listitem")).toHaveLength(30);
   const more = scope.getByRole("button", { name: /Charger 30 de plus/ });
@@ -175,9 +177,9 @@ test("mobile inventory pagination and search reset preserve the first page", asy
 
 test("mobile inventory toggles sold stock without changing the 1,000-row fixture", async () => {
   vuetify.theme.change("unionArenaDark");
-  const { card, source, targets, lot } = mountInventory(390, "fr-CA");
+  const { card, source, targets, lot } = await mountInventory(390, "fr-CA");
   const scope = within(card);
-  const search = scope.getByPlaceholderText("Rechercher par nom ou numéro d’item") as HTMLInputElement;
+  const search = scope.getByRole("textbox", { name: "Rechercher par nom ou numéro d’item" }) as HTMLInputElement;
   await fireEvent.update(search, "");
   expect(card.querySelector(".singles-mobile-toolbar-count")).toHaveTextContent("500 items");
   await fireEvent.click(scope.getByRole("button", { name: "Basculer l’affichage des items épuisés" }));
@@ -192,7 +194,7 @@ test("mobile inventory toggles sold stock without changing the 1,000-row fixture
 
 test("desktop inventory virtualizes the true first and last windows and opens the matching item editor", async () => {
   vuetify.theme.change("unionArenaLight");
-  const { card, source, targets, lot, sales, secondLot } = mountInventory(1280, "en");
+  const { card, source, targets, lot, sales, secondLot } = await mountInventory(1280, "en");
   const scope = within(card);
   const search = scope.getByPlaceholderText("Search by item name or number") as HTMLInputElement;
   const firstWindow = card.querySelectorAll(".singles-desktop-row");
@@ -244,4 +246,148 @@ test("desktop inventory virtualizes the true first and last windows and opens th
   expect(scope.getByPlaceholderText("Search by item name or number")).toHaveValue("V-1000");
   expect(scope.getByText("No rows match this search yet. Try another name or item number.")).toBeVisible();
   expect(lot.singlesPurchases).toHaveLength(1_000);
+});
+
+test("mobile singles settings start collapsed and search stays in the toolbar", async () => {
+  const { card } = await mountInventory(390, "en");
+  const scope = within(card);
+  const search = scope.getByRole("textbox", { name: "Search by item name or number" });
+  expect(search.closest(".singles-mobile-sticky-tools")).not.toBeNull();
+  expect(search).toHaveAttribute("placeholder", "Name or number");
+  expect(scope.queryByText("Default purchase currency")).toBeNull();
+
+  const settings = scope.getByRole("button", { name: "Inventory settings" });
+  expect(settings).toHaveAttribute("aria-expanded", "false");
+  await fireEvent.click(settings);
+  expect(settings).toHaveAttribute("aria-expanded", "true");
+  expect(scope.getByText("Default purchase currency")).toBeVisible();
+});
+
+async function selectLastTwoMobileRows(card: HTMLElement) {
+  const scope = within(card);
+  const search = scope.getByRole("textbox", { name: "Search by item name or number" });
+  await fireEvent.update(search, "V-099");
+  await fireEvent.click(scope.getByRole("button", { name: "Select rows" }));
+  const choices = scope.getAllByRole("checkbox");
+  await fireEvent.click(choices[0]!);
+  await fireEvent.click(choices[1]!);
+  await fireEvent.click(scope.getByRole("button", { name: "Edit selected" }));
+  return screen.findByRole("dialog", { name: "Edit selected" });
+}
+
+test("batch quantity respects sold counts and updates only selected rows, with guarded undo", async () => {
+  const { card, source } = await mountInventory(390, "en");
+  const dialog = within(await selectLastTwoMobileRows(card));
+  const quantity = dialog.getByRole("textbox", { name: "Total quantity" });
+  const apply = dialog.getByRole("button", { name: "Apply changes" });
+  await fireEvent.update(quantity, "0");
+  expect(apply).toBeDisabled();
+  expect(dialog.getByText(/lower than the number already sold/)).toBeVisible();
+  await fireEvent.update(quantity, "5");
+  await fireEvent.click(apply);
+  const rows = source.singlesPurchases as Array<{ id: number; quantity: number }>;
+  const changed = rows.filter((entry) => entry.quantity === 5);
+  expect(changed).toHaveLength(2);
+  expect(source.onSinglesPurchaseRowsChange).toHaveBeenCalledOnce();
+
+  const undo = within(card).getByRole("button", { name: "Undo" });
+  changed[0]!.quantity = 6;
+  await nextTick();
+  expect(undo).toBeDisabled();
+  expect(source.onSinglesPurchaseRowsChange).toHaveBeenCalledOnce();
+});
+
+test("mobile batch market price can be undone and a scope change discards the review", async () => {
+  const { card, source } = await mountInventory(390, "en");
+  const originalPrices = source.singlesPurchases.map((entry: { marketValue: number }) => entry.marketValue);
+  let dialog = within(await selectLastTwoMobileRows(card));
+  await fireEvent.update(dialog.getByRole("textbox", { name: /Market price/ }), "12.50");
+  await fireEvent.click(dialog.getByRole("button", { name: "Apply changes" }));
+  expect(source.singlesPurchases.map((entry: { marketValue: number }) => entry.marketValue)).not.toEqual(originalPrices);
+  await fireEvent.click(within(card).getByRole("button", { name: "Undo" }));
+  expect(source.singlesPurchases.map((entry: { marketValue: number }) => entry.marketValue)).toEqual(originalPrices);
+  expect(source.onSinglesPurchaseRowsChange).toHaveBeenCalledTimes(2);
+
+  dialog = within(await selectLastTwoMobileRows(card));
+  await fireEvent.update(dialog.getByRole("textbox", { name: /Market price/ }), "15");
+  source.activeScopeType = "workspace";
+  source.activeWorkspaceId = "another-workspace";
+  await nextTick();
+  expect(within(card).getByRole("button", { name: "Select rows" })).toHaveAttribute("aria-pressed", "false");
+  expect(source.onSinglesPurchaseRowsChange).toHaveBeenCalledTimes(2);
+});
+
+test("mobile batch editing blocks Shopify-linked lots and detects rows changed during review", async () => {
+  const { card, source, lot } = await mountInventory(390, "en");
+  source.shopifyBindingsScope = shopifyBindingsScopeKey(source as never);
+  source.shopifyBindingsSummary = {
+    shop: "fixture.myshopify.com",
+    bindings: [{ lotId: lot.id, mode: "managed", version: "1" }]
+  };
+  const dialog = within(await selectLastTwoMobileRows(card));
+  const apply = dialog.getByRole("button", { name: "Apply changes" });
+  await fireEvent.update(dialog.getByRole("textbox", { name: "Total quantity" }), "5");
+  expect(apply).toBeDisabled();
+  expect(dialog.getByText(/linked to Shopify/)).toBeVisible();
+
+  source.shopifyBindingsSummary = null;
+  await nextTick();
+  expect(apply).toBeEnabled();
+  source.singlesPurchases.find((row: { cardNumber: string }) => row.cardNumber === "V-0990").quantity = 7;
+  await nextTick();
+  expect(apply).toBeDisabled();
+  expect(dialog.getByText(/A selected row changed/)).toBeVisible();
+  expect(source.onSinglesPurchaseRowsChange).not.toHaveBeenCalled();
+});
+
+test("batch quantity and undo enforce the lot-wide floor for unlinked sales", async () => {
+  const { card, source } = await mountInventory(390, "en");
+  source.singlesPurchases = source.singlesPurchases.slice(-2).map((row: object) => ({ ...row, quantity: 5 }));
+  const unlinkedSale = { id: 9001, type: "pack", quantity: 3, packsCount: 3, price: 3, buyerShipping: 0, date: "2026-12-01" };
+  const nonPhysicalWheel = { ...unlinkedSale, id: 9000, type: "wheel", quantity: 80, packsCount: 0 };
+  source.sales = [unlinkedSale, nonPhysicalWheel];
+  await nextTick();
+
+  const scope = within(card);
+  await fireEvent.click(scope.getByRole("button", { name: "Select rows" }));
+  await fireEvent.click(scope.getAllByRole("checkbox")[0]!);
+  await fireEvent.click(scope.getAllByRole("checkbox")[1]!);
+  await fireEvent.click(scope.getByRole("button", { name: "Edit selected" }));
+
+  const dialog = within(await screen.findByRole("dialog", { name: "Edit selected" }));
+  const quantity = dialog.getByRole("textbox", { name: "Total quantity" });
+  const apply = dialog.getByRole("button", { name: "Apply changes" });
+  await fireEvent.update(quantity, "1");
+  expect(apply).toBeDisabled();
+  expect(dialog.getByText(/lot already sold/)).toBeVisible();
+
+  await fireEvent.update(quantity, "8");
+  await fireEvent.click(apply);
+  const undo = scope.getByRole("button", { name: "Undo" });
+  expect(undo).toBeEnabled();
+  source.sales = [unlinkedSale, nonPhysicalWheel, { ...unlinkedSale, id: 9002, quantity: 8, packsCount: 8 }];
+  await nextTick();
+  expect(undo).toBeDisabled();
+  expect(source.onSinglesPurchaseRowsChange).toHaveBeenCalledOnce();
+});
+
+test("storage failures keep batch changes and undo available for retry", async () => {
+  const { card, source } = await mountInventory(390, "en");
+  const original = source.singlesPurchases;
+  const dialog = within(await selectLastTwoMobileRows(card));
+  await fireEvent.update(dialog.getByRole("textbox", { name: /Market price/ }), "12.50");
+  const apply = dialog.getByRole("button", { name: "Apply changes" });
+  source.onSinglesPurchaseRowsChange.mockReturnValueOnce(false);
+  await fireEvent.click(apply);
+  expect(source.singlesPurchases).toBe(original);
+  expect(apply).toBeEnabled();
+  await fireEvent.click(apply);
+  const updated = source.singlesPurchases;
+  const undo = within(card).getByRole("button", { name: "Undo" });
+  source.onSinglesPurchaseRowsChange.mockReturnValueOnce(false);
+  await fireEvent.click(undo);
+  expect(source.singlesPurchases).toBe(updated);
+  expect(undo).toBeEnabled();
+  await fireEvent.click(undo);
+  expect(source.singlesPurchases).toEqual(original);
 });

@@ -1,5 +1,11 @@
-import { useLiveWindowPorts } from "./liveWindowPorts.ts";
+import { useLiveWindowPorts, type LiveWindowPorts } from "./liveWindowPorts.ts";
+import { calculateBulkSaleAvailability } from "../../../domain/box-inventory.ts";
 import type { ContextActionDockAction } from "../../shell/ContextActionDock.ts";
+
+type LiveBulkSaleType = "pack" | "box" | "rtyh";
+type LiveBulkSalePorts = Pick<LiveWindowPorts,
+  "currentLotType" | "hasLotSelected" | "canUsePaidActions" | "openAddSaleModal"
+> & { liveBulkAvailability: ReturnType<typeof calculateBulkSaleAvailability> };
 
 type LiveWindowContext = {
   currentLotType: string;
@@ -20,6 +26,9 @@ type LiveWindowContext = {
 export const liveWindowDefinition = {
   name: "LiveWindow",
   computed: {
+    liveBulkAvailability(this: Pick<LiveWindowPorts, "boxesPurchased" | "packsPerBox" | "sales">) {
+      return calculateBulkSaleAvailability(this, this.sales);
+    },
     liveContextPrimaryAction(this: LiveWindowContext): ContextActionDockAction {
       if (this.currentLotType === "singles") {
         return {
@@ -69,6 +78,15 @@ export const liveWindowDefinition = {
     }
   },
   methods: {
+    sellableLiveStock(this: LiveBulkSalePorts, type: LiveBulkSaleType): number {
+      return type === "box" ? this.liveBulkAvailability.boxes : this.liveBulkAvailability.packs;
+    },
+    openLiveSale(this: LiveBulkSalePorts, type: LiveBulkSaleType, price: number): void {
+      if (this.currentLotType !== "bulk" || !this.hasLotSelected || !this.canUsePaidActions) return;
+      if (liveWindowDefinition.methods.sellableLiveStock.call(this, type) < 1) return;
+      if (!Number.isFinite(price) || price < 0) return;
+      this.openAddSaleModal(type, { liveUnitPrice: price });
+    },
     activateLiveContextAction(this: LiveWindowContext, actionId: string): void {
       if (actionId === "save") this.applyLivePricesToDefaults();
       else if (actionId === "calculator") void this.accessProFeature("autoCalculate");

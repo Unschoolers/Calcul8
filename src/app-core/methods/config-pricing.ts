@@ -30,7 +30,7 @@ export const configPricingMethods = {
     });
   },
 
-  recalculateDefaultPrices({ closeModal = false }: { closeModal?: boolean } = {}): void {
+  recalculateDefaultPrices({ closeModal = false }: { closeModal?: boolean } = {}): boolean | void {
     const nextPrices = calculateDefaultSellingPrices({
       totalCaseCost: this.totalCaseCost,
       targetProfitPercent: this.targetProfitPercent,
@@ -46,8 +46,9 @@ export const configPricingMethods = {
     this.packPrice = nextPrices.packPrice;
 
     this.syncLivePricesFromDefaults();
-    this.autoSaveSetup();
+    const saved = this.autoSaveSetup();
     if (closeModal) this.showProfitCalculator = false;
+    return saved;
   },
 
   calculateOptimalPrices(): void {

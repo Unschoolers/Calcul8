@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
+import { makeSale } from "./helpers/fixtures.ts";
 import { liveWindowDefinition } from "../src/components/windows/live/LiveWindow.definition.ts";
 
 
@@ -116,3 +117,23 @@ test("liveWindowDefinition needed-price forecast helpers compute from remaining 
   assert.equal(liveWindowDefinition.methods.liveScenarioProfitAtNeeded.call(vm as never, "rtyh"), null);
 });
 
+
+
+test("Live sellable stock follows physical inventory while forecasts retain their equivalents", () => {
+  const vm = {
+    boxesPurchased: 2,
+    packsPerBox: 10,
+    sales: [makeSale({ type: "box", quantity: 1, packsCount: 20 })],
+    remainingPacksCount: 0,
+    remainingBoxesEquivalent: 0
+  };
+  assert.deepEqual(liveWindowDefinition.computed.liveBulkAvailability.call(vm), { packs: 10, boxes: 1 });
+  assert.equal(liveWindowDefinition.methods.getRemainingUnitsForMode.call(vm, "box"), 0);
+
+  vm.packsPerBox = 20;
+  vm.sales = [
+    makeSale({ type: "box", quantity: 1, packsCount: 10 }),
+    makeSale({ quantity: 1, packsCount: 1 })
+  ];
+  assert.deepEqual(liveWindowDefinition.computed.liveBulkAvailability.call(vm), { packs: 19, boxes: 0 });
+});

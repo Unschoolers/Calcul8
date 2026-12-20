@@ -8,11 +8,11 @@ import type { AppState } from "../../types/app.ts";
 
 const commerceDialogPortKeys = [
   "showProfitCalculator", "targetProfitPercent", "hasProAccess", "isVerifyingPurchase", "showManualPurchaseVerify",
-  "showAddSaleModal", "editingSale", "newSale", "showPortfolioReportModal", "portfolioReportExpandedLotIds",
+  "showAddSaleModal", "saleEditorBusy", "saleEditorConflict", "saleEditorValidation", "editingSale", "newSale", "showPortfolioReportModal", "portfolioReportExpandedLotIds",
   "currentLotType", "hasLotSelected", "canUsePaidActions", "singlesSaleCardOptions", "saleEditorLineProfitPreviews",
   "saleEditorProfitPreview", "allLotPerformance", "hasPortfolioData", "calculateOptimalPrices", "onSinglesSaleLineCardSelectionChange",
   "getSinglesSaleLineMaxQuantity", "onSinglesSaleLineQuantityChange", "onSinglesSaleLinePriceChange", "removeSinglesSaleLine",
-  "addSinglesSaleLine", "onNewSaleTypeChange", "cancelSale", "saveSale", "togglePortfolioReportLot",
+  "addSinglesSaleLine", "onNewSaleTypeChange", "cancelSale", "saveSale", "refreshSaleConflict", "togglePortfolioReportLot",
   "copyPortfolioReportTable", "savePortfolioReportTable", "startProPurchase", "openVerifyPurchaseModal",
   "formatCurrency", "formatDate", "t"
 ] as const;

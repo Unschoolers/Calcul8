@@ -103,7 +103,7 @@ function captureSaleDraftGuard(context: SalesPersistenceContext): () => boolean 
       : context.editingSale !== null && toRaw(context.editingSale) === originatingEditingSale);
 }
 
-async function recoverSaleConflict(
+export async function recoverSaleConflict(
   context: SalesPersistenceContext, lotId: number,
   deps: Pick<SaveAuthoritativeSaleDeps, "fetchSales" | "cacheSales">,
   isCurrentScope: () => boolean
@@ -129,9 +129,7 @@ async function handleSaveSaleError(error: CaughtError, { context, lotId, deps, i
   if (!isCurrentScope()) return { kind: "skipped", reason: "stale-scope" };
   if (error instanceof SalesLiveApiError && error.status === 409) {
     const outcome = await recoverSaleConflict(context, lotId, deps, isCurrentScope);
-    if (outcome.kind !== "conflict" || "cacheFailure" in outcome) return outcome;
-    if (context.currentLotId === lotId) {
-      if (isOriginatingDraft()) context.cancelSale();
+    if (outcome.kind === "conflict" && outcome.latestState === "loaded" && context.currentLotId === lotId) {
       deps.refreshCharts(context);
     }
     return outcome;
@@ -221,6 +219,7 @@ export function saveSaleWithPersistence(
     editingSaleId: number | null;
     editingIndex: number;
     baseVersion: number;
+    requireAuthoritative?: boolean;
   },
   deps: {
     canUseAuthoritativeApi(): boolean;
@@ -242,6 +241,7 @@ export function saveSaleWithPersistence(
   }
 ): Promise<PersistenceOutcome> {
   if (!params.lotId || !deps.canUseAuthoritativeApi()) {
+    if (params.requireAuthoritative) return Promise.resolve({ kind: "skipped", reason: "unavailable" });
     const isOriginatingDraft = captureSaleDraftGuard(context);
     const capturedScopeIsCurrent = captureWorkspaceScopeGuard(context);
     const capturedLotId = context.currentLotId;

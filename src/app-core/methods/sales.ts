@@ -1,5 +1,7 @@
 import type {
+    NewSaleDraft,
     Sale,
+    SaleEditorConflict,
     SaleType,
     SinglesSaleLine,
     WheelConfig
@@ -7,7 +9,7 @@ import type {
 import type { SalesMethodContext, SalesMethodImplementation } from "../context/commerce.ts";
 import type { PersistenceOutcome } from "../shared/persistence-outcomes.ts";
 import { getScopedWheelConfigsStorageKey } from "../storageKeys.ts";
-import { captureWorkspaceScopeGuard, getActiveStorageScope } from "../workspace-scope.ts";
+import { captureWorkspaceScopeGuard, getActiveStorageScope, resolveWorkspaceScopeContext } from "../workspace-scope.ts";
 import { getTodayDate } from "./config-shared.ts";
 import { translateAppMessage } from "../i18n/index.ts";
 import { confirmSaleReceipt, requiresSaleReceiptConfirmation } from "./sale-receipt-policy.ts";
@@ -35,8 +37,7 @@ import {
 import { canUseAuthoritativeSalesLiveApi } from "./entity-api-shared.ts";
 import {
     deleteSaleWithPersistence,
-    persistSaleLocally,
-    saveSaleAuthoritatively,
+    recoverSaleConflict,
     saveSaleWithPersistence
 } from "./sales-persistence.ts";
 import {
@@ -53,6 +54,40 @@ import {
   markStorageReadFailure,
   markStorageWriteFailure
 } from "../storage-health.ts";
+
+const saleDraftScopes = new WeakMap<NewSaleDraft, () => boolean>();
+const newSaleIds = new WeakMap<NewSaleDraft, number>();
+
+function captureSaleEditorScope(context: SalesMethodContext): () => boolean {
+  const lotId = context.currentLotId;
+  const isCurrentScope = captureWorkspaceScopeGuard(context);
+  return () => isCurrentScope() && context.currentLotId === lotId;
+}
+
+function startSaleEditorSession(context: SalesMethodContext): void {
+  context.saleEditorConflict = null;
+  context.saleEditorValidation = null;
+  saleDraftScopes.set(context.newSale, captureSaleEditorScope(context));
+}
+
+function updateSaleConflict(
+  context: SalesMethodContext,
+  outcome: Extract<PersistenceOutcome, { kind: "conflict" }>,
+  pendingSaleId: number
+): void {
+  const latest = outcome.latestState === "loaded"
+    ? context.sales.find((sale) => sale.id === pendingSaleId) ?? null
+    : null;
+  const state: SaleEditorConflict["state"] = outcome.latestState === "unavailable" ? "unavailable"
+    : context.editingSale ? latest ? "review" : "deleted"
+    : latest ? "existing" : "review";
+  context.saleEditorConflict = {
+    state,
+    pendingSaleId,
+    latest: latest ? { ...latest, singlesItems: latest.singlesItems?.map((line) => ({ ...line })) } : null,
+    cacheFailed: outcome.cacheFailure !== undefined
+  };
+}
 
 function salesConflictMessageKey(outcome: Extract<PersistenceOutcome, { kind: "conflict" }>, action: "save" | "delete"): string {
   if (action === "save") {
@@ -111,6 +146,87 @@ function notifySalesPersistenceOutcome(
   context.notify(message, "error");
 }
 
+function applySaleEditorOutcome(
+  context: SalesMethodContext,
+  outcome: PersistenceOutcome,
+  saleId: number,
+  isOriginatingDraft: () => boolean
+): void {
+  if (outcome.kind === "conflict" && isOriginatingDraft()) {
+    updateSaleConflict(context, outcome, saleId);
+    if (context.showAddSaleModal) return;
+  }
+  if (outcome.kind === "skipped" && outcome.reason === "unavailable" && isOriginatingDraft()) {
+    context.saleEditorValidation = {
+      message: translateAppMessage(context.preferredLanguage, "saleEditorConflictOffline")
+    };
+  }
+  notifySalesPersistenceOutcome(context, outcome, "save");
+}
+
+function ensureStableNewSaleId(draft: NewSaleDraft, sale: Sale): void {
+  const id = newSaleIds.get(draft) ?? sale.id;
+  newSaleIds.set(draft, id);
+  sale.id = id;
+}
+
+async function persistSaleEditorDraft(
+  context: SalesMethodContext,
+  previousSale: Sale | null,
+  isOriginatingDraft: () => boolean,
+  isCurrentScope: () => boolean
+): Promise<PersistenceOutcome> {
+  const currentLot = resolveSalePricingLot(context);
+  const saveResult = buildSaleSaveResult({
+    canUsePaidActions: context.canUsePaidActions,
+    currentLotType: context.currentLotType,
+    isWhatnotLot: currentLot?.feeProfilePreset === "whatnot",
+    currentLotId: context.currentLotId,
+    scopeKey: resolveWorkspaceScopeContext(context).scopeKey,
+    boxesPurchased: context.boxesPurchased,
+    sales: context.sales,
+    editingSale: previousSale,
+    newSale: context.newSale,
+    packsPerBox: context.packsPerBox,
+    singlesPurchases: context.singlesPurchases,
+    singlesSoldCountByPurchaseId: context.singlesSoldCountByPurchaseId,
+    preferredLanguage: context.preferredLanguage,
+    todayDate: getTodayDate()
+  });
+  if (saveResult.ok === false) {
+    context.saleEditorValidation = saveResult;
+    if (!context.showAddSaleModal) context.notify(saveResult.message, saveResult.color);
+    return { kind: "failure", error: new Error(saveResult.message), stage: "local" };
+  }
+
+  saleDraftScopes.set(context.newSale, isCurrentScope);
+  if (requiresSaleReceiptConfirmation(currentLot, saveResult.sale, previousSale)) {
+    const skipped = await confirmSaleReceipt(context, currentLot);
+    if (skipped) return skipped;
+  }
+
+  if (!isOriginatingDraft()) return { kind: "skipped", reason: "stale-scope" };
+  if (!previousSale) ensureStableNewSaleId(context.newSale, saveResult.sale);
+
+  const revenue = prepareSaleRevenue(context, currentLot, saveResult.sale, previousSale);
+  if (revenue.kind === "history-loading") return { kind: "skipped", reason: "not-ready" };
+  const pendingSale = revenue.sale;
+
+  const outcome = await saveSaleWithPersistence(context, {
+    lotId: context.currentLotId,
+    pendingSale,
+    editingSaleId: previousSale?.id ?? null,
+    editingIndex: saveResult.editingIndex,
+    baseVersion: previousSale?.version ?? 0,
+    requireAuthoritative: Boolean(context.saleEditorConflict)
+  });
+  applySaleEditorOutcome(context, outcome, pendingSale.id, isOriginatingDraft);
+  if (isCurrentScope() && revenue.snapshotDeferred && (outcome.kind === "confirmed" || (outcome.kind === "failure" && outcome.cloudConfirmed === true))) {
+    context.notify(translateAppMessage(context.preferredLanguage, "salesNoticeWhatnotHistoryIncomplete"), "warning");
+  }
+  return outcome;
+}
+
 export const salesMethods = {
   loadSalesFromStorage(): void {
     if (!this.currentLotId) return;
@@ -163,15 +279,27 @@ export const salesMethods = {
     }
   },
 
-  openAddSaleModal(saleType: SaleType = "pack"): void {
-    openAddSaleDraft(this, saleType);
+  openAddSaleModal(saleType: SaleType = "pack", options?: { liveUnitPrice: number }): void {
+    if (options) {
+      if (!this.currentLotId || this.currentLotType !== "bulk" || !this.canUsePaidActions
+        || !Number.isFinite(options.liveUnitPrice) || options.liveUnitPrice < 0) return;
+      openAddSaleDraft(this, saleType, {
+        origin: { lotId: this.currentLotId, scopeKey: resolveWorkspaceScopeContext(this).scopeKey },
+        unitPrice: options.liveUnitPrice
+      });
+    } else {
+      openAddSaleDraft(this, saleType);
+    }
+    startSaleEditorSession(this);
   },
 
   openConvertLiveSinglesSaleModal(
     lines: SinglesSaleLine[],
     options?: { buyerShipping?: number; memo?: string; date?: string }
   ): void {
+    const draft = this.newSale;
     openConvertedLiveSinglesSaleDraft(this, lines, options);
+    if (this.newSale !== draft) startSaleEditorSession(this);
   },
 
   onNewSaleTypeChange(type: SaleType): void {
@@ -213,61 +341,61 @@ export const salesMethods = {
     syncSinglesSaleDraftSummary(this);
   },
 
-  async saveSale(): Promise<PersistenceOutcome> {
-    const currentLot = resolveSalePricingLot(this);
-    const saveResult = buildSaleSaveResult({
-      canUsePaidActions: this.canUsePaidActions,
-      currentLotType: this.currentLotType,
-      isWhatnotLot: currentLot?.feeProfilePreset === "whatnot",
-      sales: this.sales,
-      editingSale: this.editingSale,
-      newSale: this.newSale,
-      packsPerBox: this.packsPerBox,
-      singlesPurchases: this.singlesPurchases,
-      singlesSoldCountByPurchaseId: this.singlesSoldCountByPurchaseId,
-      preferredLanguage: this.preferredLanguage,
-      todayDate: getTodayDate()
-    });
-    if (saveResult.ok === false) {
-      this.notify(saveResult.message, saveResult.color);
-      return { kind: "failure", error: new Error(saveResult.message), stage: "local" };
+  async saveSale(reviewedConflict = false): Promise<PersistenceOutcome> {
+    if (this.saleEditorBusy) return { kind: "skipped", reason: "duplicate" };
+    const conflict = this.saleEditorConflict;
+    if (reviewedConflict !== Boolean(conflict) || (conflict && conflict.state !== "review")) {
+      return { kind: "skipped", reason: "not-ready" };
+    }
+    const draft = this.newSale;
+    const isCurrentScope = saleDraftScopes.get(draft) ?? captureSaleEditorScope(this);
+    const isOriginatingDraft = () => isCurrentScope() && this.newSale === draft;
+    if (!isCurrentScope()) {
+      this.saleEditorValidation = {
+        message: translateAppMessage(this.preferredLanguage, "saleEditorDraftScopeChanged")
+      };
+      return { kind: "skipped", reason: "stale-scope" };
     }
 
-    const previousSale = this.editingSale;
-    if (requiresSaleReceiptConfirmation(currentLot, saveResult.sale, previousSale)) {
-      const skipped = await confirmSaleReceipt(this, currentLot);
-      if (skipped) return skipped;
+    this.saleEditorBusy = true;
+    this.saleEditorValidation = null;
+    try {
+      return await persistSaleEditorDraft(this, conflict ? conflict.latest : this.editingSale, isOriginatingDraft, isCurrentScope);
+    } finally {
+      this.saleEditorBusy = false;
     }
+  },
 
-    const revenue = prepareSaleRevenue(this, currentLot, saveResult.sale, previousSale);
-    if (revenue.kind === "history-loading") return { kind: "skipped", reason: "not-ready" };
-    const pendingSale = revenue.sale;
-
-    const currentLotId = this.currentLotId;
-    const editingSaleId = this.editingSale?.id ?? null;
-    const baseVersion = this.editingSale?.version ?? 0;
-    const outcome = await saveSaleWithPersistence(this, {
-      lotId: currentLotId,
-      pendingSale,
-      editingSaleId,
-      editingIndex: saveResult.editingIndex,
-      baseVersion
-    }, {
-      canUseAuthoritativeApi: canUseAuthoritativeSalesLiveApi,
-      persistLocally: persistSaleLocally,
-      saveLocalSales: (context) => context.saveSalesToStorage(),
-      refreshCharts: refreshChartsForCurrentTab,
-      saveAuthoritatively: saveSaleAuthoritatively
-    });
-    notifySalesPersistenceOutcome(this, outcome, "save");
-    if (revenue.snapshotDeferred && (outcome.kind === "confirmed" || (outcome.kind === "failure" && outcome.cloudConfirmed === true))) {
-      this.notify(translateAppMessage(this.preferredLanguage, "salesNoticeWhatnotHistoryIncomplete"), "warning");
+  async refreshSaleConflict(): Promise<void> {
+    const conflict = this.saleEditorConflict;
+    const lotId = this.currentLotId;
+    if (this.saleEditorBusy || !lotId || !conflict || conflict.state !== "unavailable") return;
+    const draft = this.newSale;
+    const isCurrentScope = saleDraftScopes.get(draft) ?? captureSaleEditorScope(this);
+    if (!isCurrentScope()) {
+      this.saleEditorValidation = {
+        message: translateAppMessage(this.preferredLanguage, "saleEditorDraftScopeChanged")
+      };
+      return;
     }
-    return outcome;
+    const isOriginatingDraft = () => isCurrentScope() && this.newSale === draft;
+    this.saleEditorBusy = true;
+    try {
+      const outcome = await recoverSaleConflict(this, lotId, {
+        fetchSales: fetchAuthoritativeSales,
+        cacheSales: cacheAuthoritativeSales
+      }, isCurrentScope);
+      if (!isOriginatingDraft() || outcome.kind !== "conflict") return;
+      updateSaleConflict(this, outcome, conflict.pendingSaleId);
+      if (outcome.latestState === "loaded") refreshChartsForCurrentTab(this);
+    } finally {
+      this.saleEditorBusy = false;
+    }
   },
 
   editSale(sale: Sale): void {
     editSaleDraft(this, sale);
+    startSaleEditorSession(this);
   },
 
   async deleteSale(id: number): Promise<PersistenceOutcome> {
@@ -279,6 +407,8 @@ export const salesMethods = {
 
   cancelSale(): void {
     resetSaleDraft(this);
+    this.saleEditorConflict = null;
+    this.saleEditorValidation = null;
   },
 
   initSalesChart(): void {

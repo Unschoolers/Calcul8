@@ -21,6 +21,9 @@ for (const theme of ["unionArenaLight", "unionArenaDark"] as const) {
         const actions = (await dock.boundingBox())!;
         return bottom.y + bottom.height - actions.y;
       }).toBeLessThanOrEqual(1);
+      await expect.poll(() => cards.locator(".live-pricing-card__price").evaluateAll(prices =>
+        prices.filter(price => price.scrollWidth > price.clientWidth + 1).map(price => price.textContent)
+      )).toEqual([]);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     }

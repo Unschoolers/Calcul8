@@ -8,46 +8,75 @@
     content-class="singles-grid-card__content"
     divider
   >
-      <app-form-layout compact>
-      <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-3">
-        <div class="text-caption text-medium-emphasis app-text-wrap">{{ t('singlesDefaultPurchaseCurrencyLabel') }}</div>
-        <v-btn-toggle
-          v-model="currency"
-          mandatory
-          density="compact"
-          variant="tonal"
-          class="pill-toggle app-form-row"
-          @update:model-value="onPurchaseConfigChange"
-        >
-          <v-btn value="CAD" title="CAD">🇨🇦</v-btn>
-          <v-btn value="USD" title="USD">🇺🇸</v-btn>
-        </v-btn-toggle>
+      <div v-if="!isMobileInventory || showInventorySettings" :id="`${inventoryControlId}-settings`" class="singles-settings-panel" tabindex="-1">
+        <app-form-layout compact>
+          <div class="d-flex align-center justify-space-between flex-wrap ga-2 mb-3">
+            <div class="text-caption text-medium-emphasis app-text-wrap">{{ t('singlesDefaultPurchaseCurrencyLabel') }}</div>
+            <v-btn-toggle
+              v-model="currency"
+              mandatory
+              density="compact"
+              variant="tonal"
+              class="pill-toggle app-form-row"
+              @update:model-value="onPurchaseConfigChange"
+            >
+              <v-btn value="CAD" title="CAD">🇨🇦</v-btn>
+              <v-btn value="USD" title="USD">🇺🇸</v-btn>
+            </v-btn-toggle>
+          </div>
+          <v-text-field
+            v-if="currency !== sellingCurrency"
+            v-model.number="exchangeRate"
+            :label="t('singlesUsdToCadRateLabel')"
+            type="number"
+            variant="outlined"
+            density="compact"
+            step="0.01"
+            hide-details
+            @input="onPurchaseConfigChange"
+          ></v-text-field>
+          <v-alert v-if="conversionInfo" type="info" variant="tonal" density="compact">
+            {{ conversionInfo }}
+          </v-alert>
+          <v-alert
+            v-if="showSinglesInfoNotice"
+            type="info"
+            variant="tonal"
+            density="compact"
+            closable
+            @click:close="dismissSinglesInfoNotice"
+          >
+            {{ t('singlesInfoNotice') }}
+          </v-alert>
+        </app-form-layout>
+        <template v-if="isMobileInventory">
+          <div class="singles-settings-actions">
+            <app-action-button action="import" icon="mdi-file-delimited" :label="t('singlesImportCsvAction')" @click="importSinglesPurchasesCsv"></app-action-button>
+            <v-btn
+              prepend-icon="mdi-refresh"
+              variant="tonal"
+              :loading="isSinglesMarketRefreshBusy"
+              :disabled="isSinglesMarketRefreshBusy || !showCatalogSuggestions || singlesPurchases.length === 0"
+              @click="refreshSinglesMarketPricesFromCatalog"
+            >{{ t('singlesMarketRefreshAction') }}</v-btn>
+          </div>
+          <div class="singles-mobile-summary-panel singles-mobile-summary-panel__values">
+            <div class="singles-mobile-summary-panel__value">
+              <span>{{ t('singlesSummaryTotalCostLabel') }}</span>
+              <app-metric-value kind="money" tone="neutral">
+                ${{ fmtCurrency(singlesPurchaseTotalCost) }}
+              </app-metric-value>
+            </div>
+            <div class="singles-mobile-summary-panel__value">
+              <span>{{ t('singlesSummaryTotalMarketLabel') }}</span>
+              <app-metric-value kind="money" tone="positive">
+                ${{ fmtCurrency(singlesPurchaseTotalMarketValue) }}
+              </app-metric-value>
+            </div>
+          </div>
+          <slot name="mobile-settings"></slot>
+        </template>
       </div>
-      <v-text-field
-        v-if="currency !== sellingCurrency"
-        v-model.number="exchangeRate"
-        :label="t('singlesUsdToCadRateLabel')"
-        type="number"
-        variant="outlined"
-        density="compact"
-        step="0.01"
-        hide-details
-        @input="onPurchaseConfigChange"
-      ></v-text-field>
-      <v-alert v-if="conversionInfo" type="info" variant="tonal" density="compact">
-        {{ conversionInfo }}
-      </v-alert>
-      <v-alert
-        v-if="showSinglesInfoNotice"
-        type="info"
-        variant="tonal"
-        density="compact"
-        closable
-        @click:close="dismissSinglesInfoNotice"
-      >
-        {{ t('singlesInfoNotice') }}
-      </v-alert>
-      </app-form-layout>
       <app-toolbar-card card-class="singles-mobile-sticky-tools" content-class="singles-mobile-sticky-tools__content">
         <v-text-field
           v-model="singlesSearchQuery"
@@ -57,10 +86,23 @@
           prepend-inner-icon="mdi-magnify"
           class="singles-search-input app-form-row"
           :aria-label="t('singlesSearchPlaceholder')"
-          :placeholder="t('singlesSearchPlaceholder')"
+          :placeholder="t(isMobileInventory ? 'singlesMobileSearchPlaceholder' : 'singlesSearchPlaceholder')"
           @update:model-value="onSinglesSearchInput"
         ></v-text-field>
-        <div class="singles-search-actions">
+        <v-btn
+          v-if="isMobileInventory"
+          id="guided-onboarding-singles-add-fab"
+          data-driver-target="guided-onboarding-singles-add-fab"
+          icon="mdi-plus"
+          size="44"
+          color="primary"
+          variant="flat"
+          :title="t('shellAddSinglesPurchaseAction')"
+          :aria-label="t('shellAddSinglesPurchaseAction')"
+          :disabled="currentLotId == null"
+          @click="openSinglesRowEditor()"
+        ></v-btn>
+        <div v-else class="singles-search-actions">
           <v-tooltip :text="t('singlesImportCsvAction')" location="top">
             <template #activator="{ props }">
               <app-action-button
@@ -129,48 +171,65 @@
           </v-tooltip>
         </div>
 
-        <div
-          v-if="$vuetify?.display?.smAndDown && visibleSinglesPurchases.length > 0"
-          class="singles-mobile-toolbar"
-        >
-              <div class="singles-mobile-toolbar-copy">
-              <div class="singles-mobile-toolbar-count">
-                {{ visibleSinglesPurchases.length }} item{{ visibleSinglesPurchases.length === 1 ? '' : 's' }}
-              </div>
-              <div class="singles-mobile-toolbar-state">
-              {{ showFullySoldSingles ? t('singlesShowingSoldOutItems') : t('singlesInStockFocus') }}
-              </div>
-            </div>
+        <div v-if="isMobileInventory" class="singles-mobile-toolbar">
+          <div class="singles-mobile-toolbar-count">
+            {{ t(visibleSinglesPurchases.length === 1 ? 'singlesInventoryCountOne' : 'singlesInventoryCountOther', { count: visibleSinglesPurchases.length }) }}
+          </div>
           <v-btn
-            size="small"
-            variant="tonal"
-            class="singles-mobile-toolbar-sort"
-            prepend-icon="mdi-sort"
+            v-if="visibleSinglesPurchases.length"
+            icon="mdi-sort"
+            variant="text"
+            density="comfortable"
+            class="singles-search-action-btn"
+            :title="t('singlesMobileSortAction', { sort: mobileSortLabel })"
+            :aria-label="t('singlesMobileSortAction', { sort: mobileSortLabel })"
             @click="cycleMobileSort"
-          >
-            {{ mobileSortLabel }}
+          ></v-btn>
+          <v-btn
+            :icon="showFullySoldSingles ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+            variant="text"
+            density="comfortable"
+            class="singles-search-action-btn"
+            :aria-pressed="showFullySoldSingles"
+            :title="t('singlesToggleSoldOutVisibility')"
+            :aria-label="t('singlesToggleSoldOutVisibility')"
+            @click="toggleShowFullySoldSingles"
+          ></v-btn>
+          <v-btn
+            :icon="mobileSelectMode ? 'mdi-close-box-multiple-outline' : 'mdi-checkbox-multiple-marked-outline'"
+            variant="text"
+            density="comfortable"
+            class="singles-search-action-btn"
+            :color="mobileSelectMode ? 'primary' : undefined"
+            :disabled="!visibleSinglesPurchases.length && !mobileSelectMode"
+            :aria-pressed="mobileSelectMode"
+            :title="t('singlesMobileSelectRowsAction')"
+            :aria-label="t('singlesMobileSelectRowsAction')"
+            @click="toggleMobileSelectMode"
+          ></v-btn>
+          <v-btn
+            icon="mdi-tune-variant"
+            variant="text"
+            density="comfortable"
+            class="singles-search-action-btn"
+            :title="t('singlesInventorySettingsAction')"
+            :aria-label="t('singlesInventorySettingsAction')"
+            :aria-expanded="showInventorySettings"
+            :aria-controls="showInventorySettings ? `${inventoryControlId}-settings` : undefined"
+            @click="toggleInventorySettings"
+          ></v-btn>
+        </div>
+        <div v-if="isMobileInventory && mobileSelectMode" class="singles-mobile-batch-bar">
+          <span role="status">{{ t(selectedRows.length === 1 ? 'singlesSelectedCountOne' : 'singlesSelectedCountOther', { count: selectedRows.length }) }}</span>
+          <v-btn variant="tonal" color="primary" :disabled="selectedRows.length === 0" @click="openBatchReview">
+            {{ t('singlesBatchEditAction') }}
           </v-btn>
         </div>
-      </app-toolbar-card>
-      <div
-        v-if="$vuetify?.display?.smAndDown"
-        class="singles-mobile-summary-panel app-summary-panel"
-      >
-        <div class="singles-mobile-summary-panel__values">
-          <div class="singles-mobile-summary-panel__value">
-            <span>{{ t('singlesSummaryTotalCostLabel') }}</span>
-            <app-metric-value kind="money" tone="neutral">
-              ${{ fmtCurrency(singlesPurchaseTotalCost) }}
-            </app-metric-value>
-          </div>
-          <div class="singles-mobile-summary-panel__value">
-            <span>{{ t('singlesSummaryTotalMarketLabel') }}</span>
-            <app-metric-value kind="money" tone="positive">
-              ${{ fmtCurrency(singlesPurchaseTotalMarketValue) }}
-            </app-metric-value>
-          </div>
+        <div v-else-if="isMobileInventory && batchUndo" class="singles-mobile-batch-bar">
+          <span role="status">{{ t(canUndoBatch ? 'singlesBatchApplied' : 'singlesBatchUndoUnavailable') }}</span>
+          <v-btn variant="text" color="primary" :disabled="!canUndoBatch" @click="undoBatchChanges">{{ t('singlesBatchUndoAction') }}</v-btn>
         </div>
-      </div>
+      </app-toolbar-card>
       <app-empty-state
         v-if="singlesPurchases.length === 0"
         icon="mdi-cards-outline"
@@ -406,87 +465,73 @@
         </v-table>
       </div>
 
-      <div class="singles-mobile-list">
-        <v-list v-if="visibleSinglesPurchases.length > 0" density="compact" class="pa-0">
-          <v-list-item
+      <div v-if="isMobileInventory" class="singles-mobile-list">
+        <div v-if="visibleSinglesPurchases.length > 0" class="singles-mobile-rows" role="list">
+          <div
             v-for="entry in mobileRenderedSinglesPurchases"
-            :key="`mobile-${entry.id}`"
-            :class="['singles-mobile-item', { 'is-sold': isSinglesEntryFullySold(entry) }]"
-            lines="two"
-            @click="openSinglesRowEditor(entry)"
+            :key="entry.id"
+            role="listitem"
+            :class="['singles-mobile-item', { 'is-sold': isSinglesEntryFullySold(entry), 'is-selected': isMobileRowSelected(entry.id) }]"
           >
-            <template #prepend>
-              <button
-                type="button"
-                class="singles-mobile-thumb singles-thumb-button"
-                :aria-label="`${t('singlesPreviewImageAction')} ${entry.item || t('singlesPreviewImageFallback')}`"
-                @click.stop="openSinglesImagePreview(getSinglesEntryPreviewImage(entry), entry.item)"
+            <div v-if="mobileSelectMode" class="singles-mobile-checkbox">
+              <input
+                :id="`${inventoryControlId}-row-${entry.id}`"
+                type="checkbox"
+                :checked="isMobileRowSelected(entry.id)"
+                :aria-label="entry.cardNumber ? `${entry.item || t('singlesUnnamedItem')} #${entry.cardNumber}` : entry.item || t('singlesUnnamedItem')"
+                @change="toggleMobileRow(entry.id)"
               >
-                <img
-                  v-if="getSinglesEntryPreviewImage(entry)"
-                  :src="getSinglesEntryPreviewImage(entry)"
-                  alt=""
-                  loading="lazy"
+            </div>
+            <button
+              v-else
+              type="button"
+              class="singles-mobile-thumb singles-thumb-button"
+              :aria-label="`${t('singlesPreviewImageAction')} ${entry.item || t('singlesPreviewImageFallback')}`"
+              @click="openSinglesImagePreview(getSinglesEntryPreviewImage(entry), entry.item)"
+            >
+              <img
+                v-if="getSinglesEntryPreviewImage(entry)"
+                :src="getSinglesEntryPreviewImage(entry)"
+                alt=""
+                loading="lazy"
+              >
+              <v-icon v-else size="16">mdi-cards-outline</v-icon>
+            </button>
+            <component
+              :is="mobileSelectMode ? 'label' : 'button'"
+              :type="mobileSelectMode ? undefined : 'button'"
+              :for="mobileSelectMode ? `${inventoryControlId}-row-${entry.id}` : undefined"
+              class="singles-mobile-row-content"
+              @click="!mobileSelectMode && openSinglesRowEditor(entry)"
+            >
+              <span class="singles-mobile-row-heading">
+                <span class="singles-mobile-name" :title="entry.item">{{ entry.item || t('singlesUnnamedItem') }}</span>
+                <span
+                  class="singles-mobile-chip singles-mobile-chip--stock"
+                  :aria-label="t('singlesMobileStockLabel', { count: getSinglesEntryStockLabel(entry) })"
                 >
-                <v-icon v-else size="16">mdi-cards-outline</v-icon>
-              </button>
-            </template>
-            <v-list-item-title class="text-body-2 font-weight-medium singles-mobile-title">
-              <div class="singles-mobile-head">
-                <div class="singles-mobile-name-wrap">
-                  <v-icon
-                    v-if="isSinglesEntryFullySold(entry)"
-                    size="14"
-                    color="success"
-                    class="mr-1"
-                    :title="t('singlesFullySoldLabel')"
-                    :aria-label="t('singlesFullySoldLabel')"
-                  >mdi-check-circle</v-icon>
-                  <span class="singles-mobile-name">{{ entry.item || t('singlesUnnamedItem') }}</span>
-                  <span v-if="entry.cardNumber" class="singles-mobile-number">#{{ entry.cardNumber }}</span>
-                </div>
-              </div>
-            </v-list-item-title>
-            <v-list-item-subtitle class="text-caption singles-mobile-subtitle">
-              <div class="singles-mobile-meta-primary">
-                <span class="singles-mobile-chip singles-mobile-chip--stock">{{ getSinglesEntryStockLabel(entry) }}</span>
-                <span class="singles-mobile-value-pair">
-                  <span class="singles-mobile-value-label">{{ t('singlesMobileMarketAbbrev') }}</span>
-                  <app-metric-value class="singles-mobile-value" kind="money" tone="positive">
-                    ${{ fmtCurrency(getSinglesEntryMarketValueInSellingCurrency(entry)) }}
-                  </app-metric-value>
-                  <span class="singles-mobile-value-currency">{{ sellingCurrency }}</span>
-                  <span class="singles-mobile-value-label">{{ t('singlesMobileTotalMarketAbbrev') }}</span>
-                  <app-metric-value class="singles-mobile-value" kind="money" tone="positive">
-                    ${{ fmtCurrency(getSinglesEntryMarketTotalInSellingCurrency(entry)) }}
-                  </app-metric-value>
-                  <span class="singles-mobile-value-currency">{{ sellingCurrency }}</span>
+                  <v-icon v-if="isSinglesEntryFullySold(entry)" size="12" :aria-label="t('singlesFullySoldLabel')">mdi-check-circle</v-icon>
+                  {{ getSinglesEntryStockLabel(entry) }}
                 </span>
-                <span class="singles-mobile-value-pair singles-mobile-value-pair--muted">
-                  <span class="singles-mobile-value-label">{{ t('singlesMobileCostAbbrev') }}</span>
-                  <app-metric-value class="singles-mobile-value" kind="money" tone="neutral">
-                    ${{ fmtCurrency(Number(entry.cost) || 0) }}
-                  </app-metric-value>
-                  <span class="singles-mobile-value-label">{{ t('singlesMobileTotalCostAbbrev') }}</span>
-                  <app-metric-value class="singles-mobile-value" kind="money" tone="neutral">
-                    ${{ fmtCurrency((Number(entry.cost) || 0) * (Number(entry.quantity) || 0)) }}
-                  </app-metric-value>
-                  <span class="singles-mobile-value-currency">{{ entry.currency || currency }}</span>
-                </span>
-              </div>
-              <div
-                v-if="entry.condition || entry.language"
-                class="singles-mobile-meta-secondary"
-              >
+              </span>
+              <span v-if="entry.cardNumber || entry.condition || entry.language" class="singles-mobile-meta">
+                <span v-if="entry.cardNumber" class="singles-mobile-number">#{{ entry.cardNumber }}</span>
                 <span v-if="entry.condition">{{ conditionShortLabel(entry.condition) }}</span>
                 <span v-if="entry.language">{{ languageShortLabel(entry.language) }}</span>
-              </div>
-            </v-list-item-subtitle>
-            <template #append>
-            <v-icon size="18" class="singles-mobile-chevron">mdi-chevron-right</v-icon>
-          </template>
-        </v-list-item>
-      </v-list>
+              </span>
+              <span class="singles-mobile-meta">
+                <span>
+                  {{ t('singlesMobileMarketAbbrev') }}
+                  <strong>${{ fmtCurrency(getSinglesEntryMarketValueInSellingCurrency(entry)) }}</strong> {{ sellingCurrency }}
+                </span>
+                <span>
+                  {{ t('singlesMobileCostAbbrev') }}
+                  <strong>${{ fmtCurrency(entry.cost) }}</strong> {{ entry.currency || currency }}
+                </span>
+              </span>
+            </component>
+          </div>
+        </div>
       <div v-if="hasMoreMobileSinglesRows" class="singles-mobile-load-more">
         <v-btn
           variant="text"
@@ -500,7 +545,7 @@
       </div>
     </div>
 
-      <div class="singles-summary-row mt-2">
+      <div v-if="!isMobileInventory" class="singles-summary-row mt-2">
         <div class="singles-summary-pill singles-summary-pill--cost app-dense-metric">
           <span class="singles-summary-pill__lead">
             <span class="singles-summary-pill__icon" aria-hidden="true">
@@ -532,5 +577,43 @@
           </app-metric-value>
         </div>
       </div>
+      <app-dialog-shell
+        v-if="isMobileInventory"
+        :model-value="batchReview !== null"
+        :title="t('singlesBatchEditAction')"
+        :description="t('singlesBatchDescription', { count: batchReview?.length ?? 0 })"
+        variant="compact"
+        @update:model-value="!$event && closeBatchReview()"
+      >
+        <app-form-layout :responsive="false">
+          <v-text-field
+            v-model="batchPrice"
+            :label="t(batchPriceCurrency ? 'singlesBatchPriceLabel' : 'singlesBatchPriceLabelNoCurrency', { currency: batchPriceCurrency })"
+            inputmode="decimal"
+            variant="outlined"
+            :disabled="!batchPriceCurrency"
+            :hint="!batchPriceCurrency ? t('singlesBatchMixedCurrency') : undefined"
+            :persistent-hint="!batchPriceCurrency"
+            hide-details="auto"
+          ></v-text-field>
+          <v-text-field
+            v-model="batchQuantity"
+            :label="t('singlesBatchQuantityLabel')"
+            inputmode="numeric"
+            variant="outlined"
+            :hint="t('singlesBatchQuantityHint')"
+            persistent-hint
+          ></v-text-field>
+          <v-alert v-if="batchError" type="warning" variant="tonal" density="compact" role="alert">
+            {{ t(batchError) }}
+          </v-alert>
+        </app-form-layout>
+        <template #actions>
+          <v-btn variant="text" @click="closeBatchReview">{{ t('commonCancel') }}</v-btn>
+          <v-btn color="primary" variant="flat" :disabled="Boolean(batchError) || pendingChanges.length === 0" @click="applyBatchChanges">
+            {{ t('singlesBatchApplyAction') }}
+          </v-btn>
+        </template>
+      </app-dialog-shell>
   </app-section-card>
 </v-col>

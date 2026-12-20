@@ -241,7 +241,21 @@ export type GameSpectatorResultAnimation = SharedGameSpectatorResultAnimation;
 export type GameSpectatorSpinAnimation = GameSpectatorResultAnimation;
 export type GameSpectatorSnapshot = SharedGameSpectatorSnapshot;
 
+export interface SaleEditorConflict {
+  state: "review" | "unavailable" | "deleted" | "existing";
+  pendingSaleId: number;
+  latest: Sale | null;
+  cacheFailed: boolean;
+}
+
+export interface SaleEditorValidation {
+  message: string;
+  field?: "quantity" | "packsCount" | "price" | "buyerShipping" | "singlesPurchaseEntryId";
+  lineIndex?: number;
+}
+
 export interface NewSaleDraft {
+  liveOrigin?: { lotId: number; scopeKey: string };
   type: SaleType;
   quantity: number | null;
   packsCount: number | null;
@@ -328,6 +342,13 @@ export interface SinglesSaleCardOption {
   costBasis: number;
   profitablePrice: number;
   soldCount: number;
+}
+
+export interface FirstInventoryPurchaseDraft {
+  lotType: LotType;
+  totalCost: number;
+  quantity: number;
+  currency: CurrencyCode;
 }
 
 export interface SinglesPurchaseEntry {
@@ -636,6 +657,8 @@ export interface BuyerProfilePendingMutation {
 export interface AppState extends LotSetup {
   hasProAccess: boolean;
   preferredLanguage: string;
+  firstInventoryPurchaseDraft: FirstInventoryPurchaseDraft | null;
+  firstInventoryItemName: string;
   guidedOnboardingStatus: GuidedOnboardingStatus;
   guidedOnboardingLotType: LotType | null;
   guidedOnboardingTargetLotId: number | null;
@@ -733,6 +756,9 @@ export interface AppState extends LotSetup {
   sales: Sale[];
   salesByLotId: Map<number, Sale[]>;
   showAddSaleModal: boolean;
+  saleEditorConflict: SaleEditorConflict | null;
+  saleEditorValidation: SaleEditorValidation | null;
+  saleEditorBusy: boolean;
   editingSale: Sale | null;
   newSale: NewSaleDraft;
   salesChart: ChartJS | null;

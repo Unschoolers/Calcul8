@@ -119,54 +119,24 @@ test("whatnotReviewIdentityBadge labels repeat-safe import states", () => {
   );
 });
 
-test("whatnotReviewDecisionSummary exposes repeat-safe counts for the review header", () => {
-  const context = {
-    preferredLanguage: "en",
-    whatnotReviewRows: ([
-      {
-        rowId: "new",
-        externalSaleId: "ledger-1",
-        externalOrderId: "order-1",
-        externalOrderItemId: "ledger-1",
-        action: "create",
-        requiresManualReview: true,
-        skipImport: false
-      },
-      {
-        rowId: "already",
-        externalSaleId: "ledger-2",
-        externalOrderId: "order-2",
-        externalOrderItemId: "ledger-2",
-        action: "skip",
-        existingSaleId: "8",
-        targetKind: "whatnot_mapping",
-        targetSaleId: "8",
-        requiresManualReview: false,
-        skipImport: true
-      },
-      {
-        rowId: "changed",
-        externalSaleId: "ledger-3",
-        externalOrderId: "order-3",
-        externalOrderItemId: "ledger-3",
-        action: "update",
-        existingSaleId: "9",
-        targetKind: "whatnot_mapping",
-        targetSaleId: "9",
-        requiresManualReview: false,
-        skipImport: false
-      }
-    ] satisfies Partial<WhatnotImportReviewRow>[]).map(reviewRow)
-  };
+test("review queues distinguish safe rows, skips, and actions that need attention", () => {
+  const selection = { selectedLotId: 7, selectedSaleType: "pack" as const };
+  const identity = { externalSaleId: "ledger", externalOrderId: "order", externalOrderItemId: "ledger" };
+  const rows = [
+    reviewRow({ ...identity, ...selection, rowId: "ready" }),
+    reviewRow({ ...identity, ...selection, rowId: "changed", action: "update", existingSaleId: "9" }),
+    reviewRow({ ...identity, ...selection, rowId: "invalid", selectedSaleType: "rtyh" }),
+    reviewRow({ ...identity, ...selection, rowId: "skipped", action: "skip", existingSaleId: "8" })
+  ];
+  const queues = WhatnotReviewDialog.computed.reviewQueues.call({
+    whatnotReviewGroups: [{ rows }],
+    reviewedSelections: new Map()
+  });
 
-  const summary = WhatnotReviewDialog.computed.whatnotReviewDecisionSummary.call(context);
-
-  assert.equal(summary.readyCount, 2);
-  assert.equal(summary.createCount, 1);
-  assert.equal(summary.updateCount, 1);
-  assert.equal(summary.skipCount, 1);
-  assert.equal(summary.alreadyImportedCount, 1);
-  assert.equal(summary.changedCount, 1);
+  assert.deepEqual(queues.ready.map(row => row.rowId), ["ready"]);
+  assert.deepEqual(queues.attention.map(row => row.rowId), ["changed", "invalid"]);
+  assert.deepEqual(queues.skipped.map(row => row.rowId), ["skipped"]);
+  assert.equal(WhatnotReviewDialog.computed.skippedDuplicateCount.call({ reviewQueues: queues }), 1);
 });
 
 test("whatnotReviewChangeDiffs resolves the mapped sale from the selected lot", () => {

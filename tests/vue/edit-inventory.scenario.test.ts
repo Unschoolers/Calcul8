@@ -72,6 +72,32 @@ test("new lot receipt date is editable in the create dialog", async () => {
   expect(screen.getByText("Blank means received. Set a date for a preorder; past dates remain awaiting receipt.")).toBeTruthy();
 });
 
+test("guided inventory uses a compact mobile dialog while ordinary inventory stays fullscreen", async () => {
+  const originalWidth = vuetify.display.width.value;
+  vuetify.display.width.value = 390;
+  try {
+    const ctx = reactive({
+      ...createInitialState(), showNewLotModal: true, lotNameDraft: "", newLotPriceEstimate: null,
+      t: (key: string) => translateAppMessage("en", key), createNewLot: vi.fn(), stopGuidedOnboarding: vi.fn()
+    });
+    ctx.firstInventoryPurchaseDraft = { lotType: "bulk", totalCost: 96.5, quantity: 12, currency: "CAD" };
+    renderWithApp(defineComponent({ components: { AppDialogShell, AppFormLayout, LotImageEditor }, setup: () => ctx, template: newLotTemplate }));
+
+    const dialog = screen.getByRole("dialog", { name: "New inventory" });
+    expect(dialog.querySelector(".app-dialog-overlay")).toHaveClass("app-dialog-overlay--compact");
+    expect(dialog).not.toHaveClass("v-dialog--fullscreen");
+    expect(screen.getByRole("textbox", { name: "Inventory name" })).toBeVisible();
+    expect(dialog.querySelector(".v-input__details")).toBeNull();
+
+    ctx.firstInventoryPurchaseDraft = null;
+    await nextTick();
+    expect(dialog.querySelector(".app-dialog-overlay")).toHaveClass("app-dialog-overlay--standard");
+    expect(dialog).toHaveClass("v-dialog--fullscreen");
+  } finally {
+    vuetify.display.width.value = originalWidth;
+  }
+});
+
 test("edit dialog can mark an awaiting lot as received", async () => {
   const lot = { id: 8, name: "Preorder lot", expectedReceiptDate: "2027-01-15" };
   const ctx = reactive({

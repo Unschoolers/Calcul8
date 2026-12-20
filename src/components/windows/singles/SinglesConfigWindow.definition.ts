@@ -204,7 +204,7 @@ export type SinglesWindowThis = {
   cancelSinglesItemSearch(): void;
   requestSinglesCardSuggestions(query: string, signal?: AbortSignal): Promise<SinglesCardSuggestion[]>;
   refreshSinglesMarketPricesFromCatalog(): Promise<void>;
-  openSinglesRowEditor(entry: SinglesPurchaseEntry): void;
+  openSinglesRowEditor(entry?: SinglesPurchaseEntry): void;
   openSinglesImagePreview(image: unknown, title?: unknown): void;
   getSinglesEntryPreviewImage(entry: SinglesPurchaseEntry): string;
   confirmRemoveSinglesPurchaseRow(rowId: number, closeEditor?: boolean): void;
@@ -352,6 +352,7 @@ export const singlesConfigWindowDefinition = {
       showSinglesInfoNotice: true,
       isSinglesMarketRefreshBusy: false,
       showSinglesRowEditor: false,
+      singlesEditorSubmitted: false,
       showFullySoldSingles: false,
       singlesSearchQuery: "",
       isDesktopSelectMode: false,

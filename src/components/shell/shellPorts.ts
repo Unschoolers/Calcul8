@@ -13,10 +13,10 @@ import { resolveLotSelectorDisplayItem } from "./lotSelectorDisplay.ts";
 
 const shellPortKeys = [
   "activeScopeType", "activeWorkspaceId", "googleAuthEpoch", "lots", "sales", "getSalesStorageKey", "loadSalesForLotId", "availableWorkspaces", "googleAvatarLoadFailed", "hasProAccess",
-  "preferredLanguage", "showCreateWorkspaceModal", "showInstallPrompt", "showSystemConfigurationDialog",
+  "preferredLanguage", "systemPricingDefaults", "showCreateWorkspaceModal", "showInstallPrompt", "showSystemConfigurationDialog",
   "whatnotConnectionStatus", "whatnotConnectionSummary", "whatnotReviewBatchId", "whatnotSyncStatus",
   "shopifyConnectionStatus", "shopifyConnectionShop", "shopifyLastSyncedAt", "shopifySyncError", "shopifyShopDraft", "showShopifyConnectDialog",
-  "currentTab", "currentLotId", "guidedOnboardingStatus", "showNewLotModal", "showGoogleSignInFallback",
+  "currentTab", "currentLotId", "guidedOnboardingStatus", "firstInventoryPurchaseDraft", "showNewLotModal", "showGoogleSignInFallback",
   "showNativeGoogleSignInAction",
   "googleProfileName", "googleProfileEmail", "googleProfilePicture", "isDark", "accountSyncBadgeVisible",
   "accountSyncBadgeClass", "accountSyncIcon", "accountSyncIconSize", "accountSyncIconClass", "syncStatusTitle",
