@@ -34,62 +34,57 @@
       align-items: center;
       justify-content: center;
       background: #19171d;
+      color: #fff;
+      font-family: system-ui, sans-serif;
+      text-align: center;
+      opacity: 1;
+      transition: opacity 200ms ease-out;
+    }
+
+    body.app-ready #startup-splash {
+      opacity: 0;
+      pointer-events: none;
     }
 
     .splash-card {
-      position: relative;
       width: min(80vw, 320px);
-      min-height: 206px;
-      padding: 1.1rem 1.2rem 0.9rem;
-      border-radius: 24px;
-      border: 1px solid rgba(255, 208, 0, 0.4);
-      background: linear-gradient(170deg, rgba(255, 208, 0, 0.12), rgba(0, 0, 0, 0.58));
-      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
-      backdrop-filter: blur(4px);
-      text-align: center;
-      display: none;
     }
 
-    body.splash-rich .splash-card {
+    .splash-mark {
       display: block;
+      width: 104px;
+      height: 104px;
+      margin: 0 auto 0.75rem;
     }
 
-    .splash-logo {
-      width: 72px;
-      height: 72px;
-      border-radius: 16px;
-      display: block;
-      margin: 0 auto 0.55rem;
+    .splash-mark rect {
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      animation: card-growth 420ms ease-out backwards;
+    }
+
+    .splash-mark rect:nth-child(2) { animation-delay: 70ms; }
+    .splash-mark rect:nth-child(3) { animation-delay: 140ms; }
+
+    @keyframes card-growth {
+      from { opacity: 0; transform: translateY(8px) scaleY(0.8); }
+      to { opacity: 1; transform: translateY(0) scaleY(1); }
     }
 
     .splash-title {
       margin: 0;
+      color: #faf8f3;
+      font-size: 1.5rem;
       font-weight: 800;
-      letter-spacing: 0.02em;
-      color: #ffd166;
-      font-size: 1.25rem;
+      letter-spacing: -0.045em;
       line-height: 1.25;
     }
 
-    .splash-subtitle {
-      margin: 0.18rem 0 0.65rem;
-      font-size: 0.8rem;
-      color: rgba(255, 255, 255, 0.78);
-      line-height: 1.2;
-    }
+    .splash-title span { color: #ffd048; }
 
-    .splash-trend {
-      width: 100%;
-      height: 26px;
-      display: block;
-    }
-
-    .splash-trend path {
-      fill: none;
-      stroke: #ff914d;
-      stroke-width: 3;
-      stroke-linecap: round;
-      stroke-linejoin: round;
+    @media (prefers-reduced-motion: reduce) {
+      #startup-splash { transition: none; }
+      .splash-mark rect { animation: none; }
     }
 
     .splash-status {
@@ -132,14 +127,16 @@
 
 <body>
   <a href="#app-main" class="skip-link">Skip to main content</a>
-  <div id="startup-splash" aria-hidden="true">
+  <div id="startup-splash">
     <div class="splash-card">
-      <img src="icons/icon-192.png" alt="WhatFees" class="splash-logo" />
-      <p class="splash-title">WhatFees</p>
-      <p class="splash-subtitle">Track fees like a pro</p>
-      <svg class="splash-trend" viewBox="0 0 200 30" preserveAspectRatio="none" role="presentation">
-        <path pathLength="100" d="M4 22 L44 18 L78 21 L112 12 L148 14 L196 6"></path>
+      <svg class="splash-mark" viewBox="0 0 100 100" aria-hidden="true">
+        <g transform="rotate(-8 50 50)">
+          <rect x="8" y="52" width="24" height="40" rx="5" fill="#b25052"></rect>
+          <rect x="38" y="31" width="24" height="61" rx="5" fill="#f17b65"></rect>
+          <rect x="68" y="8" width="24" height="84" rx="5" fill="#ffd048"></rect>
+        </g>
       </svg>
+      <p class="splash-title">What<span>Fees</span></p>
       <p class="splash-status" id="startup-splash-status" aria-live="polite"></p>
       <div class="splash-actions" id="startup-splash-actions">
         <button type="button" class="splash-reload" id="startup-splash-reload">Reload now</button>

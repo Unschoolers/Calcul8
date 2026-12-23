@@ -10,7 +10,6 @@ function createSplashStatus(document) {
 
   function showSplashStatus(message, options) {
     const showActions = Boolean(options && options.showActions);
-    document.body.classList.add("splash-rich");
     if (statusElement) {
       statusElement.textContent = message;
       statusElement.setAttribute("data-visible", "true");
