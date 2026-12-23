@@ -306,15 +306,6 @@
     rgb(var(--v-theme-primary)) 0%,
     color-mix(in srgb, rgb(var(--v-theme-primary)) 74%, rgb(var(--v-theme-secondary))) 100%
   );
-  --app-splash-bg: #19171d;
-  --app-splash-stage-bg:
-    radial-gradient(90% 70% at 50% 30%, rgba(var(--v-theme-secondary), 0.2), transparent 70%),
-    linear-gradient(145deg, rgb(var(--v-theme-background)) 0%, rgb(var(--v-theme-surface)) 55%, rgb(var(--v-theme-surface-bright, var(--v-theme-surface))) 100%);
-  --app-splash-card-bg:
-    linear-gradient(170deg, rgba(var(--v-theme-secondary), 0.12), rgba(var(--v-theme-background), 0.58));
-  --app-splash-border: rgba(var(--v-theme-secondary), 0.4);
-  --app-splash-accent: color-mix(in srgb, var(--app-secondary-solid) 78%, rgb(var(--v-theme-on-surface)));
-  --app-splash-subtitle: rgba(var(--v-theme-on-surface), 0.78);
   --app-qr-code-bg: rgb(var(--v-theme-surface-bright, var(--v-theme-surface)));
   --app-success-gradient: linear-gradient(
     180deg,

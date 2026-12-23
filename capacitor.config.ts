@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   loggingBehavior: "debug",
   android: {
     path: "apps/android",
-    backgroundColor: "#000000"
+    backgroundColor: "#19171d"
   },
   server: {
     url: "https://app.whatfees.ca",
